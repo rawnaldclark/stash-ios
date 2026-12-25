@@ -6,6 +6,7 @@ struct Shell: View {
     @Environment(\.palette) private var palette
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @Environment(Updates.self) private var updates
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: StashTab = Shell.firstTab
     /// Tabs opened so far: a tab is built the first time it shows.
@@ -49,6 +50,11 @@ struct Shell: View {
             if !now { playerOpen = false; queueOpen = false } else if Shell.firstSheet == "queue" { queueOpen = true }
         }
         .sheet(isPresented: $queueOpen) { QueueSheet().followsAlbum(of: player).stashTheme() }
+        // On a view of its own: one view shows one sheet.
+        .background {
+            @Bindable var updates = updates
+            Color.clear.sheet(item: $updates.offered) { UpdateSheet(update: $0).followsAlbum(of: player).stashTheme() }
+        }
     }
 
     /// `-tab library -sheet player` opens there: the screenshots in CI use it.

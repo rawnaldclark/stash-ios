@@ -31,6 +31,13 @@ private actor PretendAccount: MusicService {
     func mixes() -> Remote<RemotePlaylist> { Remote([], isComplete: true) }
     func likedSongs() -> Remote<RemoteTrack> { Remote([], isComplete: true) }
     func tracks(of playlist: String) -> Remote<RemoteTrack> { Remote([], isComplete: true) }
+    func profiles() -> [ServiceProfile] { [ServiceProfile(name: secret), ServiceProfile(name: "Brand", identity: ProfileIdentity(page: "1234567890123456"))] }
+    /// Another profile has another library, and the account's own is still there to go back to.
+    nonisolated func acting(as identity: ProfileIdentity?) -> any MusicService {
+        let own = secret.components(separatedBy: " as ")[0]
+        let wanted = identity.map { "\(own) as \($0.page)" } ?? own
+        return wanted == secret ? self : PretendAccount(wanted)
+    }
 }
 
 /// Spotify itself as far as a sign-in goes, counting what it is asked.
@@ -209,12 +216,67 @@ final class AccountsTests: XCTestCase {
         XCTAssertEqual(b.state(.spotify), .connected(profile("Rawn")))
     }
 
+    private func sync(_ a: Accounts) throws -> SyncModel {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "accounts-tests")), folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defaults.removePersistentDomain(forName: "accounts-tests")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return SyncModel(folder: folder, accounts: a, defaults: defaults)
+    }
+
+    /// A Google account's music can be on another of its profiles: that one's library is synced from then on.
+    func testAnotherProfileOfTheAccountIsUsedAndStays() async throws {
+        let a = accounts(), sync = try sync(a)
+        await a.connect(.youtubeMusic, with: "Rawn")
+        XCTAssertEqual(a.account(.youtubeMusic), "rawn")
+        sync.start()
+        await sync.finish()
+        XCTAssertEqual(sync.playlists.map(\.ref), ["liked", "Rawn"])
+        await sync.pick(sync.playlists.map(\.id), true)
+        await sync.finish()
+
+        let found = await a.profiles(of: .youtubeMusic), brand = try XCTUnwrap(found?.last)
+        a.use(brand.identity, named: brand.name, of: .youtubeMusic)
+        sync.startAfterChoosing()
+        await sync.finish()
+        XCTAssertEqual(sync.playlists.map(\.ref), ["liked", "Rawn as 1234567890123456"])
+        XCTAssertEqual(sync.picked, [], "what was picked from the account's own profile isn't kept from this one")
+        XCTAssertEqual(a.state(.youtubeMusic), .connected(AccountProfile(id: "1234567890123456", name: "Brand")))
+        XCTAssertEqual(a.account(.youtubeMusic), "1234567890123456")
+        // After a restart, and after signing in again.
+        let b = accounts()
+        XCTAssertEqual(b.name(.youtubeMusic), "Brand")
+        XCTAssertEqual((b.client(.youtubeMusic) as? PretendAccount)?.secret, "Rawn as 1234567890123456")
+        await b.connect(.youtubeMusic, with: "rawn")
+        XCTAssertEqual((b.client(.youtubeMusic) as? PretendAccount)?.secret, "rawn as 1234567890123456")
+        XCTAssertEqual(b.identity(.youtubeMusic), brand.identity)
+
+        a.use(nil, named: nil, of: .youtubeMusic)
+        sync.startAfterChoosing()
+        await sync.finish()
+        XCTAssertEqual(sync.playlists.map(\.ref), ["liked", "Rawn"])
+        XCTAssertEqual(sync.picked.count, 2, "as it was left")
+    }
+
+    func testWhatIsHereBelongsToTheAccountThatIsConnected() async throws {
+        let a = accounts(), sync = try sync(a)
+        await a.connect(.spotify, with: "Rawn")
+        sync.start()
+        await sync.finish()
+        a.disconnect(.spotify)
+        XCTAssertNil(a.account(.spotify))
+        await a.connect(.spotify, with: "Someone")
+        sync.start()
+        await sync.finish()
+        XCTAssertEqual(sync.playlists.map(\.ref), ["liked", "Someone"])
+    }
+
     /// A sync can find out what is wrong with a sign-in: that is said when the page that shows the accounts is opened.
     func testWhatWentWrongBeforeIsSaidOnThePage() async throws {
         let a = accounts(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let sync = SyncModel(folder: .temporaryDirectory.appending(path: UUID().uuidString), accounts: a)
         await a.connect(.spotify, with: "dead")
         let title = try XCTUnwrap(a.problem?.title), window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: AccountsPage().stashTheme().environment(a))
+        window.rootViewController = UIHostingController(rootView: AccountsPage().stashTheme().environment(a).environment(sync))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         func said() -> String? { (window.rootViewController?.presentedViewController as? UIAlertController)?.title }

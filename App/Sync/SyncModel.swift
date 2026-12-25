@@ -18,6 +18,12 @@ final class SyncModel {
     private(set) var lastSync: Date?
     /// What the last sync couldn't do, for the line under the accounts.
     private(set) var trouble: String?
+    /// What "Undo last sync" would put back; nil when there is nothing.
+    private(set) var undoPoint: UndoPoint?
+    /// The listener undid a sync: Auto-sync would only bring it all back, so it waits until they sync themselves.
+    private(set) var isPaused: Bool {
+        didSet { defaults.set(isPaused, forKey: "autoSyncPaused") }
+    }
     /// When Auto-sync runs.
     var schedule: SyncSchedule {
         didSet {
@@ -35,9 +41,17 @@ final class SyncModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Something was picked while a sync was running: look once more when it ends.
     @ObservationIgnored private var pickedMeanwhile = false
+    /// Another profile was chosen while a sync was running: sync once more when it ends.
+    @ObservationIgnored private var syncsAgain = false
+    /// The service being read now. It is let go when its account changes: what the one before has is no longer wanted.
+    @ObservationIgnored private var reading: (service: Service, work: Task<SyncReport, any Error>)?
+    /// The library is being told whose lists it has.
+    @ObservationIgnored private var telling: Task<Void, Never>?
     @ObservationIgnored private let isOnWifi: () async -> Bool
     /// Told when what should be on this phone may have changed.
     @ObservationIgnored var onChange: () -> Void = {}
+    /// Told when songs that wait to be downloaded may not be wanted any more: their account has gone.
+    @ObservationIgnored var onLeave: () -> Void = {}
     /// When Auto-sync last tried, or picked playlists couldn't be read, so a service that's down isn't asked each time the app is opened.
     @ObservationIgnored private var lastTry = Date.distantPast
     /// The listener tapped Stop: what is left waits until they sync or pick again.
@@ -50,9 +64,12 @@ final class SyncModel {
         self.defaults = defaults
         self.isOnWifi = isOnWifi
         schedule = Self.schedule(in: defaults)
+        isPaused = defaults.bool(forKey: "autoSyncPaused")
         self.client = client ?? { accounts.client($0) }
         syncer = Self.syncer(in: folder)
         lastSync = defaults.object(forKey: "lastSync") as? Date
+        accounts.onChange = { [weak self] in self?.accountChanged($0) }
+        tellAccounts()
     }
 
     private static func schedule(in defaults: UserDefaults) -> SyncSchedule {
@@ -66,7 +83,9 @@ final class SyncModel {
         syncer = opened
         schedule = Self.schedule(in: defaults)
         lastSync = defaults.object(forKey: "lastSync") as? Date
+        isPaused = defaults.bool(forKey: "autoSyncPaused")
         trouble = nil
+        tellAccounts()
         Task { await load() }
     }
 
@@ -83,9 +102,10 @@ final class SyncModel {
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
-            let found = try await syncer.playlists(), likes = try await syncer.serviceLikes()
+            let found = try await syncer.playlists(), likes = try await syncer.serviceLikes(), undo = try await syncer.undoPoint()
             if found != playlists { playlists = found }
             if likes != serviceLikes { serviceLikes = likes }
+            if undo != undoPoint { undoPoint = undo }
         } catch { trouble = "Your playlists couldn't be read. \(error)" }
     }
 
@@ -95,12 +115,73 @@ final class SyncModel {
 
     func start() {
         isHeld = false
+        isPaused = false
         run(onlyPicked: false)
     }
 
+    // MARK: Accounts
+
+    /// Tells the library whose sign-ins these are, where they are known.
+    private func tellAccounts() { for service in Service.allCases where accounts.account(service) != nil { tell(service) } }
+
+    private func accountChanged(_ service: Service) {
+        if reading?.service == service { reading?.work.cancel() }
+        tell(service, isNew: true)
+    }
+
+    private func tell(_ service: Service, isNew: Bool = false) {
+        guard let syncer else { return }
+        let account = accounts.account(service)
+        telling = Task { [telling] in
+            await telling?.value
+            do {
+                guard let account else {
+                    try await syncer.signedOut(of: service.rawValue)
+                    return onLeave()
+                }
+                guard try await syncer.signedIn(account, to: service.rawValue) else {
+                    // Connected again: its songs are waited for again.
+                    if isNew { onChange() }
+                    return
+                }
+                Journal.shared.note("sync", "\(service.name): another account's playlists are put aside")
+                await load()
+                onLeave()
+            } catch { trouble = "That couldn't be saved. \(error)" }
+        }
+    }
+
+    /// Another profile of an account is in use: its library is brought in right away, after the sync that is running if there is one.
+    func startAfterChoosing() {
+        if isSyncing { (isHeld, syncsAgain) = (false, true) } else { start() }
+    }
+
+    // MARK: Stacks and undo
+
+    /// Whether a mix keeps every song it brings.
+    func setStacking(_ playlist: Int64, _ on: Bool) async {
+        do { try await syncer?.setStacking(playlist, on) } catch { trouble = "That couldn't be saved. \(error)" }
+        await load()
+    }
+
+    /// Puts the playlists back as they were before the last sync, and returns how many that was. Nil when it couldn't.
+    func undo() async -> Int? {
+        guard let syncer, !isSyncing else { return nil }
+        do {
+            let count = try await syncer.undo()
+            if count > 0 { isPaused = true }
+            Journal.shared.note("sync", "undone: \(count) playlists")
+            await load()
+            onChange()
+            return count
+        } catch { return nil }
+    }
+
+    // MARK: When it runs
+
     /// Runs an Auto-sync that has come round and hasn't happened yet.
     func catchUp(at now: Date = Date()) async {
-        guard schedule.isDue(at: now, lastSync: lastSync), now.timeIntervalSince(lastTry) > 600, !isSyncing else { return }
+        guard !isPaused, schedule.isDue(at: now, lastSync: lastSync), now.timeIntervalSince(lastTry) > 600, !isSyncing else { return }
         if schedule.wifiOnly, await !isOnWifi() { return }
         lastTry = now
         run(onlyPicked: false)
@@ -120,6 +201,7 @@ final class SyncModel {
     /// The listener's Stop.
     func stop() {
         isHeld = true
+        syncsAgain = false
         task?.cancel()
     }
 
@@ -149,7 +231,7 @@ final class SyncModel {
 
     private func run(onlyPicked: Bool) {
         guard phase == nil, let syncer else { return }
-        let services = Service.allCases.compactMap { s in client(s).map { (s, $0) } }
+        let services = Service.allCases.filter { client($0) != nil }
         guard !services.isEmpty else { return }
         phase = .fetching
         progress = 0
@@ -163,13 +245,24 @@ final class SyncModel {
             let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.cutOff() }
             var reports: [(Service, SyncReport)] = [], stopped = false, failure: String?
             do {
-                for (n, (service, client)) in services.enumerated() {
+                for (n, service) in services.enumerated() {
                     guard await accounts.isReady(service) else { continue }
+                    await telling?.value
+                    // Asked for only now: it may have been disconnected, or changed to another profile, since the sync began.
+                    guard let client = client(service) else { continue }
                     let step: @Sendable (Syncer.Progress) async -> Void = { [weak self] p in await self?.show(p, service: n, of: services.count) }
-                    let report = onlyPicked ? try await syncer.readNew(client, named: service.rawValue, progress: step)
-                        : try await syncer.sync(client, named: service.rawValue, progress: step)
-                    reports.append((service, report))
+                    let work = Task {
+                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, progress: step)
+                            : try await syncer.sync(client, named: service.rawValue, since: started, progress: step)
+                    }
+                    reading = (service, work)
+                    defer { reading = nil }
+                    do {
+                        reports.append((service, try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }))
+                    // Let go by itself, because its account changed: the other service goes on.
+                    } catch is CancellationError where !Task.isCancelled {}
                 }
+                if reports.isEmpty { stopped = true }
             } catch is CancellationError { stopped = true } catch {
                 failure = "The sync couldn't be saved on this phone. \(error)"
                 trouble = failure
@@ -201,7 +294,10 @@ final class SyncModel {
             UIApplication.shared.isIdleTimerDisabled = false
             onChange()
             UIApplication.shared.endBackgroundTask(background)
-            if pickedMeanwhile, !stopped { run(onlyPicked: true) }
+            if syncsAgain {
+                syncsAgain = false
+                start()
+            } else if pickedMeanwhile, !stopped { run(onlyPicked: true) }
         }
     }
 

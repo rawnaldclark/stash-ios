@@ -12,11 +12,22 @@ public protocol MusicService: Sendable {
     func mixes() async throws -> Remote<RemotePlaylist>
     func likedSongs() async throws -> Remote<RemoteTrack>
     func tracks(of playlist: String) async throws -> Remote<RemoteTrack>
+    /// The same, from where a read that was cut off got to (see `ReadPlace`).
+    func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack>
+    func tracks(of playlist: String, from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack>
+    /// The account's profiles, where each can have a library of its own; empty where there is only the one.
+    func profiles() async throws -> [ServiceProfile]
+    /// This service as one of the account's other profiles.
+    func acting(as identity: ProfileIdentity?) -> any MusicService
 }
 
 extension MusicService {
     /// Most say so only by answering.
     public var isSignedIn: Bool { get async { false } }
+    public func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> { try await likedSongs() }
+    public func tracks(of playlist: String, from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> { try await tracks(of: playlist) }
+    public func profiles() async throws -> [ServiceProfile] { [] }
+    public func acting(as identity: ProfileIdentity?) -> any MusicService { self }
 }
 
 /// What a sync did with one service.
@@ -38,7 +49,7 @@ public struct SyncReport: Equatable, Sendable {
 public actor Syncer {
     public enum Progress: Equatable, Sendable { case listing, reading(name: String, done: Int, total: Int) }
 
-    private let store: LibraryStore
+    let store: LibraryStore
     private let now: @Sendable () -> Date
 
     public init(path: String, now: @escaping @Sendable () -> Date = { Date() }) throws {
@@ -59,14 +70,24 @@ public actor Syncer {
     // MARK: Syncing
 
     /// Lists a service's playlists and mixes, then reads the songs of those switched on. New ones start switched off: the listener
-    /// picks what to keep. Throws only when the library can't be written, or the sync is cancelled.
-    public func sync(_ service: any MusicService, named name: String, progress: @Sendable (Progress) async -> Void = { _ in }) async throws -> SyncReport {
+    /// picks what to keep. Throws only when the library can't be written, or the sync is cancelled. [since] is when the whole sync began, where
+    /// this is one service of several: "Undo last sync" takes back all of them.
+    public func sync(_ service: any MusicService, named name: String, since: Date? = nil, progress: @Sendable (Progress) async -> Void = { _ in }) async throws -> SyncReport {
         var report = SyncReport()
         await progress(.listing)
+        let began = now()
         do {
-            // A list that can't be read costs neither the other one nor the songs of Liked Songs and what is picked already.
+            // A list that can't be read costs neither the other one nor the songs of Liked Songs and what is picked already. Each is filed as
+            // soon as it is here: a sync that is cut off has brought that much.
             var playlists = Remote<RemotePlaylist>([], isComplete: false), mixes = playlists, failure: (any Error)?
-            do { playlists = try await service.playlists() } catch {
+            do {
+                playlists = try await service.playlists()
+                try Task.checkCancellation()
+                // Only now that it brings something: one that reached nobody leaves the sync before it to undo.
+                try store.keepForUndo(at: since ?? began)
+                try store.list(Remote([RemotePlaylist(id: "liked", name: "Liked Songs")], isComplete: true), kind: .liked, of: name, at: now())
+                report.newPlaylists += try store.list(playlists, kind: .playlist, of: name, at: now())
+            } catch let error where !(error is DatabaseError) {
                 try Self.stop(on: error)
                 // No answer at all is the connection, not the list: anything more would only be waited for too.
                 if error is URLError { throw error }
@@ -85,6 +106,7 @@ public actor Syncer {
             if !playlists.isComplete { report.troubled.append("Playlists") }
             report.playlists = own.items.count + mixes.items.count
             let date = now()
+            try store.keepForUndo(at: since ?? began)
             try store.list(Remote([RemotePlaylist(id: "liked", name: "Liked Songs")], isComplete: true), kind: .liked, of: name, at: date)
             report.newPlaylists += try store.list(own, kind: .playlist, of: name, at: date)
             report.newPlaylists += try store.list(mixes, kind: .mix, of: name, at: date)
@@ -114,8 +136,12 @@ public actor Syncer {
             // Unchanged since it was last read whole.
             if let revision = revisions?[playlist.ref], try store.revision(of: playlist.id) == revision { continue }
             do {
-                let read = playlist.kind == .liked ? try await liked(service, playlist) : try await service.tracks(of: playlist.ref)
+                let place = try store.place(in: playlist.id, at: now()), keep: KeepPlace = { await self.keep($0, in: playlist.id) }
+                var read = playlist.kind == .liked ? try await service.likedSongs(from: place, keep: keep)
+                    : try await service.tracks(of: playlist.ref, from: place, keep: keep)
                 try Task.checkCancellation()
+                // Liked Songs in an order that holds still from one sync to the next.
+                if playlist.kind == .liked { read.items = likedOrder(read.items, before: try store.songs(in: playlist.id).map(\.song.id)) }
                 report.newSongs += try store.fill(playlist, with: read, at: now())
                 if !read.isComplete { report.troubled.append(playlist.name) }
             } catch let error where !(error is DatabaseError) {
@@ -125,12 +151,8 @@ public actor Syncer {
         }
     }
 
-    /// Liked Songs in an order that holds still from one sync to the next.
-    private func liked(_ service: any MusicService, _ playlist: Playlist) async throws -> Remote<RemoteTrack> {
-        var read = try await service.likedSongs()
-        read.items = likedOrder(read.items, before: try store.songs(in: playlist.id).map(\.song.id))
-        return read
-    }
+    /// Without it the next read starts over: no reason to stop this one.
+    private func keep(_ place: ReadPlace, in playlist: Int64) { try? store.keep(place, in: playlist, at: now()) }
 
     /// Throws when there is no point in asking for anything else: signed out, told to slow down, offline or stopped.
     private static func stop(on error: Error) throws {

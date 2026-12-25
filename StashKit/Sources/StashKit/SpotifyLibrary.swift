@@ -17,7 +17,7 @@ public struct RemotePlaylist: Equatable, Sendable {
 }
 
 /// A song as a service lists it.
-public struct RemoteTrack: Equatable, Sendable {
+public struct RemoteTrack: Codable, Equatable, Sendable {
     /// The service's id for it.
     public var id, title: String
     public var artists: [String]
@@ -70,8 +70,10 @@ extension SpotifyClient {
 
     /// A playlist's songs. Local files, podcasts and audiobooks are left out: Stash can't play them. So is what Spotify sends in
     /// place of a song it no longer has.
-    public func tracks(of playlist: String) async throws -> Remote<RemoteTrack> {
-        let read = try await walk(size: 100) { offset, size in
+    public func tracks(of playlist: String) async throws -> Remote<RemoteTrack> { try await tracks(of: playlist, from: nil) { _ in } }
+
+    public func tracks(of playlist: String, from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> {
+        let read = try await walk(size: 100, from: place, keep: keep) { offset, size in
             let v: [String: Any] = ["uri": "spotify:playlist:\(playlist)", "offset": offset, "limit": size, "enableWatchFeedEntrypoint": false]
             return Self.playlistPage(try await self.query(.fetchPlaylist, variables: Self.variables(v)), isFirst: offset == 0)
         }
@@ -81,8 +83,10 @@ extension SpotifyClient {
     }
 
     /// Liked Songs, in Spotify's order: see `likedOrder` for the one to keep.
-    public func likedSongs() async throws -> Remote<RemoteTrack> {
-        try await walk(size: 50) { offset, size in
+    public func likedSongs() async throws -> Remote<RemoteTrack> { try await likedSongs(from: nil) { _ in } }
+
+    public func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> {
+        try await walk(size: 50, from: place, keep: keep) { offset, size in
             Self.likedPage(try await self.query(.fetchLibraryTracks, variables: Self.variables(["offset": offset, "limit": size])))
         }
     }
@@ -122,6 +126,38 @@ extension SpotifyClient {
         var isUnsure = false
     }
 
+    /// Reads a list of songs, from [place] where an earlier read of it was cut off. When the list has changed since, from its start.
+    private func walk(size: Int, from place: ReadPlace?, keep: KeepPlace, _ page: (Int, Int) async throws -> Page<RemoteTrack>?) async throws -> Remote<RemoteTrack> {
+        var now = place ?? ReadPlace(next: "0")
+        if let offset = Int(now.next), offset > 0 {
+            let next = try? await page(offset, size)
+            if Task.isCancelled { throw CancellationError() }
+            if next == nil || next?.total != now.total || next?.revision != now.revision { now = ReadPlace(next: "0") }
+        }
+        while let offset = Int(now.next) {
+            do {
+                guard let p = try await page(offset, size) else { throw ServiceProblem.unreadable }
+                if offset == 0 { (now.total, now.revision) = (p.total, p.revision) }
+                now.songs += p.items
+                now.raw += p.raw
+                now.next = String(offset + size)
+                if p.isDamaged { now.isWhole = false }
+                if p.isUnsure { now.isUnsure = true }
+                if p.raw < size { break }
+                // Now and then too: an app that is closed on the screen is never told.
+                if offset / size % 10 == 9 { await keep(now) }
+                try Task.checkCancellation()
+            } catch {
+                if offset > 0, Task.isCancelled { await keep(now) }
+                try Self.giveUp(on: error)
+                if offset == 0 { throw error }
+                now.isWhole = false
+                break
+            }
+        }
+        return Self.judged(Remote(now.songs, isComplete: now.isWhole, revision: now.revision), raw: now.raw, total: now.total, isUnsure: now.isUnsure)
+    }
+
     /// Reads pages until one isn't full. When the first fails there is nothing to return, so it throws; a later one leaves the
     /// result incomplete.
     private func walk<Item>(size: Int, firstMustWork: Bool = true, _ page: (Int, Int) async throws -> Page<Item>?) async throws -> Remote<Item> {
@@ -143,6 +179,12 @@ extension SpotifyClient {
             }
             offset += size
         }
+        return Self.judged(result, raw: raw, total: total, isUnsure: isUnsure)
+    }
+
+    /// [result] as far as Spotify's own count of the list ([total]) bears it out.
+    private static func judged<Item>(_ result: Remote<Item>, raw: Int, total: Int?, isUnsure: Bool) -> Remote<Item> {
+        var result = result
         if let total { if raw < total { result.isComplete = false } } else if raw == 0 { result.isComplete = false }
         // What Spotify didn't give may be a song again next time: no revision, so the list is read again then. And it is no proof
         // that a list is empty.

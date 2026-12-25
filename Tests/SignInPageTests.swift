@@ -27,10 +27,11 @@ final class SignInPageTests: XCTestCase {
 
     private let page = SignInWeb(service: .youtubeMusic, loading: .constant(false), done: { _ in }).makeCoordinator()
 
+    /// The first page of all waits until the simulator has started WebKit's own processes, which has taken a busy Mac more than twenty seconds.
     private func wait(for what: String, _ met: () async throws -> Bool) async throws {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(90)
         while !(try await met()) {
-            guard Date() < end else { return XCTFail("Waited 20 s for: \(what)") }
+            guard Date() < end else { return XCTFail("Waited 90 s for: \(what)") }
             try await Task.sleep(for: .milliseconds(100))
         }
     }

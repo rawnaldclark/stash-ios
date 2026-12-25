@@ -20,13 +20,20 @@ struct PretendService: MusicService {
 
     func profile() async throws -> AccountProfile { AccountProfile(id: "demo", name: "Demo") }
 
+    func profiles() async throws -> [ServiceProfile] {
+        guard service == .youtubeMusic else { return [] }
+        return [ServiceProfile(name: "Demo", handle: "@demo", photo: Self.art(3), isSelected: true),
+                ServiceProfile(name: "Demo's Music", handle: "412 subscribers", photo: Self.art(6), identity: ProfileIdentity(page: "112233445566778899001"))]
+    }
+
     func playlists() async throws -> Remote<RemotePlaylist> {
         let isSpotify = service == .spotify
         let names = isSpotify ? ["Night Drive", "Sunday Kitchen", "Long Runs", "Quiet Hours", "Road Trip", "A very long playlist name that has to be cut off somewhere"] : ["Live Sessions", "Focus"]
         let found = names.enumerated().map { n, name in
             RemotePlaylist(id: name, name: name, artURL: n == 3 ? nil : Self.art(isSpotify ? n : n + 9), count: 24 + n * 31)
         }
-        return Remote(found, isComplete: true)
+        // `-fewer YES`: two of them have gone, for History's Undo.
+        return Remote(UserDefaults.standard.bool(forKey: "fewer") ? found.dropLast(2) : found, isComplete: true)
     }
 
     func mixes() async throws -> Remote<RemotePlaylist> {

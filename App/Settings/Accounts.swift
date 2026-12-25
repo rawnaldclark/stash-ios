@@ -66,9 +66,17 @@ final class Accounts {
         var expired = false
         /// The account that was connected before, for as long as it isn't known whose this sign-in is.
         var before: AccountProfile?
+        /// The profile of the account that is in use, where that isn't its own, and what it is called.
+        var identity: ProfileIdentity?
+        var identityName: String?
+
+        /// As the screens name it.
+        var shown: AccountProfile { AccountProfile(id: identity?.page ?? profile.id, name: identityName ?? profile.name) }
     }
 
     private(set) var states: [Service: State] = [:]
+    /// Told when another account or profile is in use for a service, or none is any more.
+    @ObservationIgnored var onChange: (Service) -> Void = { _ in }
     /// Why the last sign-in or sign-out didn't work, for an alert.
     var problem: Problem?
 
@@ -120,9 +128,12 @@ final class Accounts {
             }
             let old = signIns[service].map { $0.before ?? $0.profile }
             if isAnother(who, than: old, service) { return }
-            try keep(SignIn(secret: secret, profile: who, before: who.name.isEmpty ? old : nil), for: service)
-            clients[service] = client
+            // The same account again goes on with the profile it had.
+            let had = signIns[service]
+            try keep(SignIn(secret: secret, profile: who, before: who.name.isEmpty ? old : nil, identity: had?.identity, identityName: had?.identityName), for: service)
+            clients[service] = client.acting(as: had?.identity)
             Journal.shared.note("accounts", "\(service.name) connected\(who.name.isEmpty ? ", without a name" : "")")
+            onChange(service)
         } catch {
             Journal.shared.note("accounts", "\(service.name) didn't connect: \(Journal.words(error))")
             problem = Problem(title: "\(service.name) isn't connected", message: Self.explain(error, service))
@@ -136,8 +147,47 @@ final class Accounts {
             clients[service] = nil
             unread.remove(service)
             Journal.shared.note("accounts", "\(service.name) disconnected")
+            onChange(service)
         } catch { problem = Problem(title: "\(service.name) is still connected", message: "The sign-in couldn't be removed from this phone. Try again.") }
         show(service)
+    }
+
+    // MARK: Profiles
+
+    /// The profiles of the account on [service], each with a library of its own. Nil when they couldn't be read.
+    func profiles(of service: Service) async -> [ServiceProfile]? {
+        guard let found = try? await client(service)?.profiles() else { return nil }
+        // An account that is connected has at least its own.
+        return found.isEmpty && service == .youtubeMusic ? nil : found
+    }
+
+    /// The profile in use where that isn't the account's own.
+    func identity(_ service: Service) -> ProfileIdentity? { signIns[service]?.identity }
+
+    /// What the account or profile in use is called.
+    func name(_ service: Service) -> String { signIns[service]?.shown.name ?? "" }
+
+    /// Uses another of the account's profiles from now on; nil is its own.
+    func use(_ identity: ProfileIdentity?, named name: String?, of service: Service) {
+        guard var signIn = signIns[service], signIn.identity != identity else { return }
+        signIn.identity = identity
+        signIn.identityName = identity == nil ? nil : name
+        do { try keep(signIn, for: service) } catch {
+            problem = Problem(title: "That couldn't be saved", message: "The profile couldn't be saved on this phone. Try again.")
+            return
+        }
+        clients[service] = clients[service]?.acting(as: identity)
+        Journal.shared.note("accounts", "\(service.name): \(identity == nil ? "the account's own profile" : "another of its profiles") is in use")
+        show(service)
+        onChange(service)
+    }
+
+    /// Who is signed in to [service], as one name for the same account each time: empty while that isn't known, and nil when nobody is.
+    func account(_ service: Service) -> String? {
+        guard let signIn = signIns[service] else { return nil }
+        // Another account's playlists would be taken for those of the one that was here before.
+        if signIn.before != nil { return "" }
+        return signIn.identity?.page ?? (signIn.profile.id.isEmpty ? signIn.profile.name : signIn.profile.id)
     }
 
     /// Whether [who] is another account than [old], as far as both are known. Says so then.
@@ -158,7 +208,7 @@ final class Accounts {
                 let who = try await client.profile()
                 // Only a name that was missing is new.
                 guard signIn.profile.name.isEmpty else { continue }
-                signIn = SignIn(secret: asked.secret, profile: who)
+                (signIn.profile, signIn.before) = (who, nil)
             } catch ServiceProblem.signedOut { signIn.expired = true } catch { continue }
             // Unless it was disconnected or signed in again meanwhile.
             guard signIns[service] == asked, state(service) != .connecting else { continue }
@@ -170,6 +220,7 @@ final class Accounts {
             }
             try? keep(signIn, for: service)
             show(service)
+            if signIn.profile != asked.profile { onChange(service) }
         }
     }
 
@@ -184,7 +235,7 @@ final class Accounts {
     /// The service, signed in: the same one each time. Nil when it isn't connected, or its sign-in no longer works.
     func client(_ service: Service) -> (any MusicService)? {
         guard let signIn = signIns[service], !signIn.expired else { return nil }
-        if clients[service] == nil { clients[service] = try? make(service, signIn.secret) }
+        if clients[service] == nil { clients[service] = try? make(service, signIn.secret).acting(as: signIn.identity) }
         return clients[service]
     }
 
@@ -195,7 +246,7 @@ final class Accounts {
     }
 
     private func show(_ service: Service) {
-        states[service] = signIns[service].map { $0.expired ? .expired($0.profile) : .connected($0.profile) } ?? .signedOut
+        states[service] = signIns[service].map { $0.expired ? .expired($0.shown) : .connected($0.shown) } ?? .signedOut
     }
 
     private static func explain(_ error: Error, _ service: Service) -> String {

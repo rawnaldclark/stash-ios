@@ -7,7 +7,10 @@ public struct PlayQueue: Equatable, Sendable {
     public struct Entry: Identifiable, Equatable, Sendable {
         public let id: UUID
         public let track: Track
-        public init(_ track: Track) { id = UUID(); self.track = track }
+        /// Put here with Play next.
+        let isNext: Bool
+        public init(_ track: Track) { self.init(track, isNext: false) }
+        init(_ track: Track, isNext: Bool) { id = UUID(); self.track = track; self.isNext = isNext }
     }
 
     /// In the order they play.
@@ -79,7 +82,12 @@ public struct PlayQueue: Equatable, Sendable {
         return true
     }
 
-    public mutating func playNext(_ track: Track) { insert(Entry(track), at: entries.isEmpty ? 0 : index + 1) }
+    /// After the playing song, behind those put there before it: several play in the order they were added.
+    public mutating func playNext(_ track: Track) {
+        var place = entries.isEmpty ? 0 : index + 1
+        while place < entries.count, place > 0, entries[place].isNext { place += 1 }
+        insert(Entry(track, isNext: !entries.isEmpty), at: place)
+    }
     public mutating func append(_ track: Track) { insert(Entry(track), at: entries.count) }
 
     private mutating func insert(_ entry: Entry, at place: Int) {

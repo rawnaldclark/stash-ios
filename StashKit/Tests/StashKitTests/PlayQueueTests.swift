@@ -83,6 +83,18 @@ final class PlayQueueTests: XCTestCase {
         XCTAssertEqual(ids(q), [0, 1, 50, 2, 3, 60])
     }
 
+    func testSeveralSongsPutNextPlayInTheOrderTheyWereAdded() {
+        var q = queue(3)
+        for id in [50, 51] { q.playNext(song(id)) }
+        XCTAssertEqual(ids(q), [0, 50, 51, 1, 2])
+        q.advance(skipping: true)
+        q.playNext(song(52))
+        XCTAssertEqual(ids(q), [0, 50, 51, 52, 1, 2], "behind what still waits from before")
+        while q.current?.track.id != 1 { q.advance(skipping: true) }
+        q.playNext(song(53))
+        XCTAssertEqual(ids(q), [0, 50, 51, 52, 1, 53, 2])
+    }
+
     func testTheSameSongTwiceIsTwoPlaces() {
         var q = queue(2)
         q.playNext(song(0))

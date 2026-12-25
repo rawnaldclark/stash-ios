@@ -217,9 +217,14 @@ struct ScheduleSheet: View {
 struct SyncHistoryPage: View {
     @Environment(SyncModel.self) private var sync
     @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
     @State private var runs: [SyncRun]?
     @State private var opened: Int64?
+    @State private var isAsking = false
+    @State private var isUndoing = false
+    /// What came of an undo, for an alert.
+    @State private var undone: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -231,6 +236,15 @@ struct SyncHistoryPage: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 8)
             ScrollView {
+                if let point = sync.undoPoint, !sync.isSyncing { undoCard(point) }
+                if sync.isPaused {
+                    Text("Auto-sync paused after Undo. Tap Sync to resume.")
+                        .stashFont(.bodySmall)
+                        .foregroundStyle(Color(palette.textSecondary))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                }
                 if let runs {
                     if runs.isEmpty {
                         Text("No syncs yet.").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).padding(32)
@@ -252,6 +266,47 @@ struct SyncHistoryPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: sync.isSyncing) { runs = await sync.history() }
+        .alert("Undo last sync?", isPresented: $isAsking) {
+            Button("Cancel", role: .cancel) {}
+            Button("Undo sync") { undo() }
+        } message: {
+            Text("Your library goes back to how it was before the last sync: playlists it hid come back, playlists it added are hidden, and playlists it emptied are refilled in their original order.\n\nSongs you've picked or taken off this phone since stay as they are. Files that were already deleted can't be brought back.\n\nAuto-sync then pauses until you tap Sync, so it doesn't redo it.")
+        }
+        .alert("Undo last sync", isPresented: Binding { undone != nil } set: { if !$0 { undone = nil } }, presenting: undone) { _ in Button("OK") {} } message: { Text($0) }
+    }
+
+    /// Takes the last sync's changes back (Android's UndoSyncCard).
+    private func undoCard(_ point: UndoPoint) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Undo last sync").font(.custom("Inter-SemiBold", size: 16, relativeTo: .body))
+                Text("Puts back the \(counted(point.changed, "playlist", "playlists")) it changed, as they were \(point.at.formatted(.relative(presentation: .named)))")
+                    .stashFont(.bodySmall)
+                    .foregroundStyle(Color(palette.textSecondary))
+            }
+            Spacer(minLength: 0)
+            Button { isAsking = true } label: {
+                Text(isUndoing ? "Undoing…" : "Undo").stashFont(.bodyStrong).foregroundStyle(album.ink).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(Pressed())
+            .disabled(isUndoing)
+        }
+        .padding(16)
+        .glassCard()
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private func undo() {
+        isUndoing = true
+        Task {
+            undone = switch await sync.undo() {
+            case nil: "Couldn't undo that sync. Nothing was changed."
+            case 0?: "Nothing to undo."
+            case let count?: "\(count == 1 ? "1 playlist is back to how it was" : "\(count.formatted()) playlists are back to how they were") before that sync. Auto-sync is paused until you tap Sync."
+            }
+            isUndoing = false
+        }
     }
 
     private func row(_ run: SyncRun) -> some View {

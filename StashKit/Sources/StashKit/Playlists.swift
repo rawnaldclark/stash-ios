@@ -16,6 +16,8 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     /// Switched on: its songs are kept up to date, and downloaded.
     public let isOn: Bool
     public let syncedAt: Date?
+    /// A mix that keeps every song it brings (`Stacking.swift`).
+    public var stacks = false
 }
 
 /// A song in a synced playlist, whether or not it is on the phone yet.
@@ -36,12 +38,13 @@ extension LibraryStore {
         try db.query("""
             SELECT id, service, ref, name, kind, art_url, is_on, synced_at,
                 CASE WHEN synced_at IS NULL THEN listed_count ELSE (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = playlists.id) END,
-                (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL)
+                (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks
             FROM playlists WHERE is_gone = 0 AND service <> 'stash'
             ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 ELSE 2 END, id
             """) { r in
             Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
-                     artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)))
+                     artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)),
+                     stacks: r.int(10) == 1)
         }
     }
 
@@ -69,19 +72,20 @@ extension LibraryStore {
     // MARK: What a sync brings
 
     /// Files the playlists of [kind] a service listed, and returns how many are new. Those it didn't list are gone only when the
-    /// list is whole. A mix that is switched on never is: a service shows some mixes one day and others the next.
+    /// list is whole. A mix that is switched on never is: a service shows some mixes one day and others the next. A mix stays one when it is
+    /// listed among the playlists too, as one the listener has saved is. Another account's (2) stay aside until they are listed.
     @discardableResult
     func list(_ listed: Remote<RemotePlaylist>, kind: Playlist.Kind, of service: String, at date: Date) throws -> Int {
         try db.transaction {
             let known = Set(try db.query("SELECT ref FROM playlists WHERE service = ?", [.text(service)]) { $0.text(0) ?? "" })
             if listed.isComplete {
-                try db.run("UPDATE playlists SET is_gone = NOT (kind = 'mix' AND is_on) WHERE service = ? AND kind = ?", [.text(service), .text(kind.rawValue)])
+                try db.run("UPDATE playlists SET is_gone = NOT (kind = 'mix' AND is_on) WHERE service = ? AND kind = ? AND is_gone < 2", [.text(service), .text(kind.rawValue)])
             }
             for p in listed.items {
                 // The picture stays when the service leaves it out this time.
                 try db.run("""
                     INSERT INTO playlists (service, ref, name, kind, art_url, listed_count, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (service, ref) DO UPDATE SET name = excluded.name, kind = excluded.kind, listed_count = excluded.listed_count,
+                    ON CONFLICT (service, ref) DO UPDATE SET name = excluded.name, kind = CASE kind WHEN 'mix' THEN kind ELSE excluded.kind END, listed_count = excluded.listed_count,
                         art_url = COALESCE(excluded.art_url, art_url), is_gone = 0
                     """, [.text(service), .text(p.id), .text(p.name), .text(kind.rawValue), p.artURL.map { .text($0) } ?? .null, .int(Int64(p.count)),
                           .real(date.timeIntervalSince1970)])
@@ -105,7 +109,10 @@ extension LibraryStore {
             var ids: [Int64] = []
             for s in read.items { ids.append(try file(s, of: playlist.service)) }
             let new = Set(ids).subtracting(had).count
-            if !read.isComplete { ids = before + ids.filter { !had.contains($0) } }
+            if !read.isComplete || playlist.stacks {
+                var listed = had
+                ids = before + ids.filter { listed.insert($0).inserted }
+            }
             if ids != before {
                 try db.run("DELETE FROM playlist_songs WHERE playlist_id = ?", [.int(playlist.id)])
                 for (n, id) in ids.enumerated() {
@@ -113,6 +120,7 @@ extension LibraryStore {
                 }
             }
             let revision = read.isComplete ? read.revision : nil
+            try forgetPlace(in: playlist.id)
             try db.run("UPDATE playlists SET synced_at = ?, revision = ? WHERE id = ?",
                        [.real(date.timeIntervalSince1970), revision.map { .text($0) } ?? .null, .int(playlist.id)])
             return new

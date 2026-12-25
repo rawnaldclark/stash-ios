@@ -89,6 +89,29 @@ final class YouTubeLibraryTests: XCTestCase {
         XCTAssertEqual(read, Remote([], isComplete: true))
     }
 
+    func testALongPlaylistIsReadOnFromWhereItWasCutOff() async throws {
+        let kept = Places()
+        @Sendable func page(_ what: String) -> String? {
+            let n = what == "VLPL1" ? 0 : Int(what.dropFirst())!
+            let rows = [Self.song(n)] + (n < 14 ? [Self.more("p\(n + 1)")] : [])
+            return n == 0 ? Self.first(rows, count: "15 songs") : Self.later(rows)
+        }
+        let (whole, _) = youtube { what, _ in page(what) }
+        _ = try await whole.tracks(of: "PL1", from: nil) { await kept.keep($0) }
+        let places = await kept.all, place = try XCTUnwrap(places.first)
+        XCTAssertEqual(place.songs.count, 10)
+        XCTAssertEqual(place.next, "p10")
+        let (client, web) = youtube { what, _ in page(what) }
+        var read = try await client.tracks(of: "PL1", from: place) { _ in }
+        XCTAssertTrue(read.isComplete)
+        XCTAssertEqual(read.items.map(\.id), (0..<15).map { "v\($0)" })
+        XCTAssertEqual(web.requests.count, 5)
+        // YouTube no longer knows the place: from the start.
+        let (forgetful, _) = youtube { what, before in what == "p10" && before == 0 ? "{}" : page(what) }
+        read = try await forgetful.tracks(of: "PL1", from: place) { _ in }
+        XCTAssertEqual(read.items.map(\.id), (0..<15).map { "v\($0)" })
+    }
+
     func testARadioIsOnePageAndAListThatRepeatsEnds() async throws {
         let (radio, web) = youtube { _, _ in Self.first([Self.song(1), Self.more("again")]) }
         let read = try await radio.tracks(of: "RDTMAK5uy_x")

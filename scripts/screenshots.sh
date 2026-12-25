@@ -35,12 +35,14 @@ shot dark-library-connected 4 -tab library -accounts YES -connected YES -pretend
 shot dark-sync-running 8 -tab sync -accounts YES -connected YES -pretend slow
 shot dark-sync 8 -tab sync -accounts YES -connected YES -pretend YES
 shot dark-sync-choose 6 -tab sync -accounts YES -connected YES -pretend YES -choose spotify
+shot dark-sync-mixes 6 -tab sync -accounts YES -connected YES -pretend YES -choose spotify -list mixes
 shot dark-sync-schedule 5 -tab sync -accounts YES -connected YES -sheet schedule
 shot dark-sync-history 5 -tab sync -accounts YES -connected YES -page history
 shot dark-downloads 5 -tab sync -accounts YES -connected YES -pretend slow -page downloads
 shot dark-downloads-history 5 -tab sync -accounts YES -connected YES -pretend slow -page downloads -list history
 shot dark-playlists 5 -tab library -chip playlists
 shot dark-playlist 5 -tab library -chip playlists -playlist 'Night Drive'
+shot dark-sync-undo 8 -tab sync -accounts YES -connected YES -pretend YES -fewer YES -page history
 DATA=$(xcrun simctl get_app_container "$PHONE" $ID data)
 mkdir -p "$DATA/Documents/Demo" && cp "$HERE"/demo/* "$DATA/Documents/Demo/"
 shot dark-library 12 -tab library -demo YES
@@ -62,12 +64,15 @@ shot dark-search-artist 7 -tab search -search 'marlow vane' -artist YES
 shot dark-search-nothing 5 -tab search -search 'nothing here'
 shot dark-search-offline 6 -tab search -search offline -demo YES
 shot dark-accounts 5 -tab settings -page accounts
+shot dark-accounts-profile 5 -tab settings -page accounts -accounts YES -connected YES
+shot dark-accounts-profiles 5 -tab settings -page accounts -accounts YES -connected YES -sheet profile
 shot dark-settings-lossless 5 -tab settings -lossless YES
 shot dark-audio 5 -tab settings -page audio -lossless YES
 shot dark-audio-quality 5 -tab settings -page audio -sheet quality -lossless YES
 shot dark-audio-flac 5 -tab settings -page audio -sheet flac -lossless YES
 shot dark-about 5 -tab settings -page about
 shot dark-about-notices 5 -tab settings -page about -sheet notices
+shot dark-update 5 -tab settings -page about -update YES
 shot dark-diagnostics 7 -tab settings -page diagnostics -accounts YES -demo YES -pretend YES
 shot dark-downloads-spent 6 -tab sync -accounts YES -connected YES -pretend slow -page downloads -lossless spent
 shot dark-signin-spotify 12 -tab settings -page accounts -signin spotify

@@ -12,6 +12,7 @@ struct StashApp: App {
     @State private var downloads: Downloads
     @State private var downloadSettings: DownloadSettings
     @State private var search: Search
+    @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
     /// iOS can start Stash before the phone is unlocked for the first time after a restart: ahead of time, or because downloads have come in.
     /// Nothing Stash keeps can be read then, and the listener is later shown that same start. So each time Stash comes on the screen or
@@ -49,8 +50,14 @@ struct StashApp: App {
         let search = Search(catalog: .youTube(send: Downloads.youTube))
         #endif
         _search = State(initialValue: search)
+        #if DEBUG
+        _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
+        #else
+        _updates = State(initialValue: Updates())
+        #endif
         _downloads = State(initialValue: downloads)
         sync.onChange = { downloads.start() }
+        sync.onLeave = { downloads.letGo() }
         downloads.onArrival = { Task { await sync.load() } }
         openAgain = {
             let isBack = library.open()
@@ -81,6 +88,7 @@ struct StashApp: App {
                 .environment(downloads)
                 .environment(downloadSettings)
                 .environment(search)
+                .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
                     openAgain()
                     Crashes.shared.isOnScreen = now == .active
@@ -89,6 +97,7 @@ struct StashApp: App {
                     case .active:
                         downloads.start()
                         Task { await sync.comeBack() }
+                        Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()
                     default: break
@@ -152,6 +161,18 @@ enum DebugLaunch {
             return isSpent ? TidalTrack(id: "td:1", song: song, best: "lossless") : nil
         }, sound: { _, _ in throw TidalProblem.spent(until: resets) }, pieces: { _ in "" },
            allowance: { _ in Allowance(used: isSpent ? 300 : 212, limit: 300, resetsAt: resets) })
+    }
+
+    /// `-update YES`: a newer Stash is out. Otherwise no screenshot and no test looks for one by itself.
+    static func updates() -> Updates? {
+        let isOut = UserDefaults.standard.bool(forKey: "update")
+        guard isOut || UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        let nobody = UserDefaults(suiteName: "pretend-updates")!
+        nobody.removePersistentDomain(forName: "pretend-updates")
+        return Updates(defaults: nobody) {
+            guard isOut else { throw URLError(.notConnectedToInternet) }
+            return Data(#"{"apps":[{"versions":[{"version":"9.0.0","buildVersion":"900","size":4200000,"localizedDescription":"Songs play right away, without a download first.","downloadURL":"https://github.com/rawnaldclark/stash-ios/releases/download/v9/Stash.ipa"}]}]}"#.utf8)
+        }
     }
 
     /// A made-up catalogue: no screenshot may ask the real YouTube.

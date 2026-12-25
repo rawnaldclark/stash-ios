@@ -5,7 +5,7 @@ import FoundationNetworking
 @testable import StashKit
 
 /// A service whose library the test sets.
-private actor FakeService: MusicService {
+actor FakeService: MusicService {
     var lists: Remote<RemotePlaylist>
     var mixed = Remote<RemotePlaylist>([], isComplete: true)
     var liked = Remote<RemoteTrack>([], isComplete: true)

@@ -42,6 +42,7 @@ public final class LibraryStore {
         ],
         downloadsSchema,
         lostSchema,
+        accountsSchema + stackingSchema + undoSchema + halfReadSchema,
     ]
 
     let db: Database

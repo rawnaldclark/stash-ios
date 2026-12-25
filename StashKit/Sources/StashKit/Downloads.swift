@@ -11,7 +11,8 @@ public struct Download: Identifiable, Equatable, Sendable {
 }
 
 /// The queue isn't a list of its own: it is every song in a playlist that's kept on this phone and has no file here, except those that
-/// failed or that the listener took off. So it can't fall out of step with the library, whatever interrupts it.
+/// failed or that the listener took off, and those of an account that isn't connected any more. So it can't fall out of step with the
+/// library, whatever interrupts it.
 extension LibraryStore {
     static let downloadsSchema = [
         // Why a song that should be here isn't: it failed, or the listener didn't want it. `detail` is in words, for the failed.
@@ -26,6 +27,7 @@ extension LibraryStore {
     private static let wanted = """
         FROM songs s JOIN playlist_songs l ON l.song_id = s.id JOIN playlists p ON p.id = l.playlist_id
         WHERE p.is_on = 1 AND p.is_gone = 0 AND s.track_id IS NULL AND NOT EXISTS (SELECT 1 FROM left_out o WHERE o.song_id = s.id)
+            AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.service = p.service AND a.is_in = 0)
         """
     private static let songColumns = "s.id, s.service, s.ref, s.title, s.artists, s.album, s.art_url, s.duration_ms, s.explicit, s.added_at, s.track_id"
 
@@ -39,6 +41,13 @@ extension LibraryStore {
     func waitingCount() throws -> Int { Int(try db.query("SELECT COUNT(DISTINCT s.id) \(Self.wanted)") { $0.int(0) }.first ?? 0) }
 
     func failedCount() throws -> Int { Int(try db.query("SELECT COUNT(*) FROM left_out WHERE detail IS NOT NULL") { $0.int(0) }.first ?? 0) }
+
+    /// Those of [songs] that aren't waited for any more.
+    func unwanted(_ songs: [Int64]) throws -> [Int64] {
+        guard !songs.isEmpty else { return [] }
+        let wanted = Set(try db.query("SELECT DISTINCT s.id \(Self.wanted) AND s.id IN (\(songs.map(String.init).joined(separator: ",")))") { $0.int(0) })
+        return songs.filter { !wanted.contains($0) }
+    }
 
     /// What was downloaded and what failed, the newest first.
     func ended(limit: Int) throws -> [Download] {
@@ -146,6 +155,7 @@ public actor DownloadQueue {
     }
 
     public func ended(limit: Int = 100) throws -> [Download] { try store.ended(limit: limit) }
+    public func unwanted(_ songs: [Int64]) throws -> [Int64] { try store.unwanted(songs) }
     /// `waiting` counts those being downloaded too.
     public func counts() throws -> (waiting: Int, failed: Int) { (try store.waitingCount(), try store.failedCount()) }
 

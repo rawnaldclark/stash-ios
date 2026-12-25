@@ -7,7 +7,8 @@ struct ChoosePage: View {
     @Environment(SyncModel.self) private var sync
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
-    @State private var tab = Playlist.Kind.playlist
+    /// `-list mixes`: for the screenshots.
+    @State private var tab = UserDefaults.standard.string(forKey: "list") == "mixes" ? Playlist.Kind.mix : .playlist
     @State private var query = ""
     @State private var opened: Playlist?
 
@@ -24,6 +25,13 @@ struct ChoosePage: View {
                 search.row()
                 tabs(all).row(sides: 0)
                 if shown.isEmpty { nothing.row() }
+                // What Stack means, once, above the mixes that have it.
+                if shown.contains(where: canStack) {
+                    Text("Stack a mix to keep every song it brings you. Each sync adds the new ones and removes none.")
+                        .stashFont(.bodySmall)
+                        .foregroundStyle(Color(palette.textSecondary))
+                        .row()
+                }
                 ForEach(shown) { row($0).row() }
             }
             .stashList()
@@ -114,10 +122,18 @@ struct ChoosePage: View {
 
     private func row(_ playlist: Playlist) -> some View {
         HStack(spacing: 10) {
-            Button { opened = playlist } label: { PlaylistText(playlist: playlist) }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 0) {
+                Button { opened = playlist } label: { PlaylistText(playlist: playlist) }.buttonStyle(.plain)
+                if canStack(playlist) {
+                    StackPill(playlist: playlist) { Task { await sync.setStacking(playlist.id, !playlist.stacks) } }.padding(.leading, 70)
+                }
+            }
             SaveCircle(isOn: playlist.isOn, name: playlist.name) { save([playlist.id], !playlist.isOn) }
         }
     }
+
+    /// One that stacks keeps its switch, whatever the service calls it now.
+    private func canStack(_ playlist: Playlist) -> Bool { playlist.isStackable || playlist.stacks }
 
     private func save(_ ids: [Int64], _ on: Bool) { Task { await sync.pick(ids, on) } }
 }
@@ -138,6 +154,34 @@ struct PlaylistText: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// A mix's Stack switch: an outline while the mix has this week's songs only, filled while it keeps them all (Android's StackPill).
+private struct StackPill: View {
+    let playlist: Playlist
+    let toggle: () -> Void
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 5) {
+                Image(systemName: "square.stack.3d.up.fill").font(.system(size: 11))
+                Text(playlist.stacks ? "Stacking" : "Stack").font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption))
+            }
+            .foregroundStyle(playlist.stacks ? album.ink : Color(palette.textSecondary))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(playlist.stacks ? album.accent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { if !playlist.stacks { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(palette.textSecondary).opacity(0.4)) } }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stack: \(playlist.name)")
+        .accessibilityValue(playlist.stacks ? "Keeps every song" : "Shows this week's songs only")
+        .accessibilityAddTraits(.isToggle)
     }
 }
 

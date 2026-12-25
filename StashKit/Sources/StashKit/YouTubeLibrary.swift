@@ -11,19 +11,53 @@ extension YouTubeMusicClient {
     }
 
     public func likedSongs() async throws -> Remote<RemoteTrack> { try await tracks(of: "LM") }
+    public func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> { try await tracks(of: "LM", from: place, keep: keep) }
+    public func tracks(of playlist: String) async throws -> Remote<RemoteTrack> { try await tracks(of: playlist, from: nil) { _ in } }
 
     /// A playlist's songs. A radio never ends: only its first page (about 100 songs) is read.
-    public func tracks(of playlist: String) async throws -> Remote<RemoteTrack> {
+    public func tracks(of playlist: String, from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> {
         let isRadio = playlist.hasPrefix("RD")
-        let (pages, whole) = try await browse("VL" + playlist, most: isRadio ? 1 : 200)
-        let rows = pages.flatMap(\.items), songs = rows.compactMap(Self.track)
+        var (now, page) = try await open("VL" + playlist, from: isRadio ? nil : place), seen = Set<String>()
+        while true {
+            let rows = page.items
+            now.songs += rows.compactMap(Self.track)
+            now.raw += rows.count { $0["musicResponsiveListItemRenderer"] != nil }
+            if page.shelves.isEmpty { now.isWhole = false }
+            guard !isRadio, let token = page.next, seen.insert(token).inserted else { break }
+            now.next = token
+            guard seen.count < 200 else { now.isWhole = false; break }
+            // Now and then too: an app that is closed on the screen is never told.
+            if seen.count % 10 == 0 { await keep(now) }
+            do {
+                try Task.checkCancellation()
+                page = Page(try await fetch(next: token))
+            } catch {
+                if Task.isCancelled { await keep(now) }
+                try giveUp(on: error)
+                now.isWhole = false
+                break
+            }
+        }
         // Rows, but none a song Stash can read: YouTube has changed them, the playlist isn't empty.
-        if songs.isEmpty, rows.contains(where: { $0["musicResponsiveListItemRenderer"] != nil }) { throw ServiceProblem.unreadable }
-        let expected = pages[0].songCount
-        var complete = (isRadio || whole) && pages.allSatisfy { !$0.shelves.isEmpty }
+        if now.songs.isEmpty, now.raw > 0 { throw ServiceProblem.unreadable }
         // The header counts videos that are gone too, so a few may be missing. Empty must be what it says.
-        if let expected { complete = complete && Double(songs.count) >= Double(expected) * 0.95 } else if songs.isEmpty { complete = false }
-        return Remote(songs, isComplete: complete)
+        let enough = now.total.map { Double(now.songs.count) >= Double($0) * 0.95 } ?? !now.songs.isEmpty
+        return Remote(now.songs, isComplete: now.isWhole && enough)
+    }
+
+    /// The first page to read: the one after [place], or the list's own when there is none or YouTube no longer knows the place.
+    private func open(_ id: String, from place: ReadPlace?) async throws -> (ReadPlace, Page) {
+        if let place {
+            do {
+                let page = Page(try await fetch(next: place.next))
+                if !page.shelves.isEmpty { return (place, page) }
+            } catch { try giveUp(on: error) }
+        }
+        let page = Page(try await fetch(["browseId": id]))
+        guard !page.shelves.isEmpty else { throw ServiceProblem.unreadable }
+        var start = ReadPlace(next: "")
+        start.total = page.songCount
+        return (start, page)
     }
 
     /// The mixes and radios on the home page, which YouTube makes for this listener. It is read a few pages deep: "Mixed for you"

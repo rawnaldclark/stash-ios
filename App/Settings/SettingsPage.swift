@@ -88,6 +88,8 @@ struct AccountsPage: View {
     @Environment(\.dismiss) private var dismiss
     @State private var signingIn = UserDefaults.standard.string(forKey: "signin").flatMap(Service.init)
     @State private var disconnecting: Service?
+    @State private var choosesProfile = UserDefaults.standard.string(forKey: "sheet") == "profile"
+    @Environment(SyncModel.self) private var sync
 
     var body: some View {
         VStack(spacing: 0) {
@@ -120,7 +122,12 @@ struct AccountsPage: View {
         .fullScreenCover(item: $signingIn) { service in
             SignInPage(service: service, done: { secret in
                 signingIn = nil
-                Task { await accounts.connect(service, with: secret) }
+                Task {
+                    await accounts.connect(service, with: secret)
+                    // Asked right away, where there is something to choose.
+                    if service == .youtubeMusic, case .connected = accounts.state(service), accounts.identity(service) == nil,
+                       await accounts.profiles(of: service)?.count ?? 0 > 1 { choosesProfile = true }
+                }
             }, cancel: { signingIn = nil })
             .stashTheme()
         }
@@ -128,7 +135,14 @@ struct AccountsPage: View {
             Button("Cancel", role: .cancel) {}
             Button("Disconnect", role: .destructive) { accounts.disconnect(service) }
         } message: { service in
-            Text("Stash signs out of \(service.name) on this phone and stops syncing it.\n\nSongs you've already downloaded stay in your library, and you can reconnect any time.")
+            Text("Stash signs out of \(service.name) on this phone and stops syncing it. Songs from \(service.name) still waiting to download are dropped from the queue.\n\nSongs you've already downloaded stay in your library, and you can reconnect any time.")
+        }
+        .sheet(isPresented: $choosesProfile) {
+            ProfileSheet { profile, name in
+                accounts.use(profile, named: name, of: .youtubeMusic)
+                sync.startAfterChoosing()
+            }
+            .stashTheme()
         }
         .alert(accounts.problem?.title ?? "", isPresented: Binding { accounts.problem != nil } set: { if !$0 { accounts.problem = nil } }, presenting: accounts.problem) { _ in
             Button("OK") {}
@@ -138,29 +152,53 @@ struct AccountsPage: View {
     private func card(_ service: Service) -> some View {
         let brand = Color(service == .spotify ? Palette.spotify : Palette.youtube)
         let (status, color) = self.status(service)
-        return HStack(spacing: 12) {
-            Image(service == .spotify ? "BrandSpotify" : "BrandYouTubeMusic").resizable().frame(width: 27, height: 27).frame(width: 32, height: 32)
-                .foregroundStyle(brand)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(service.name).stashFont(.titleSmall)
-                Text(status).stashFont(.bodySmall).foregroundStyle(color).lineLimit(3)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            switch accounts.state(service) {
-            case .connecting: ProgressView().tint(brand)
-            case .signedOut: connect("Connect", service, brand)
-            case .connected: disconnect(service)
-            case .expired:
-                VStack(alignment: .trailing, spacing: 0) {
-                    connect("Reconnect", service, brand)
-                    disconnect(service)
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(service == .spotify ? "BrandSpotify" : "BrandYouTubeMusic").resizable().frame(width: 27, height: 27).frame(width: 32, height: 32)
+                    .foregroundStyle(brand)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(service.name).stashFont(.titleSmall)
+                    Text(status).stashFont(.bodySmall).foregroundStyle(color).lineLimit(3)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                switch accounts.state(service) {
+                case .connecting: ProgressView().tint(brand)
+                case .signedOut: connect("Connect", service, brand)
+                case .connected: disconnect(service)
+                case .expired:
+                    VStack(alignment: .trailing, spacing: 0) {
+                        connect("Reconnect", service, brand)
+                        disconnect(service)
+                    }
                 }
             }
+            .padding(16)
+            if service == .youtubeMusic, case .connected = accounts.state(service) { profileRow }
         }
-        .padding(16)
         .glassCard()
+    }
+
+    /// Which of the Google account's profiles is synced.
+    private var profileRow: some View {
+        Button { choosesProfile = true } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Profile").stashFont(.body)
+                    Text("The profile Stash syncs your library from").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                }
+                Spacer(minLength: 0)
+                Text(accounts.identity(.youtubeMusic) == nil ? "Your account" : accounts.name(.youtubeMusic)).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).lineLimit(1)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { Color(palette.glassBorder).frame(height: 1) }
     }
 
     private func status(_ service: Service) -> (String, Color) {

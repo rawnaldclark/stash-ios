@@ -9,11 +9,14 @@ private actor PretendLibrary: MusicService {
     func set(isOut: Bool) { self.isOut = isOut }
     func set(waits: Bool) { self.waits = waits }
     func set(fails: Bool) { self.fails = fails }
+    /// The service's playlists.
+    private var names = ["p", "q"]
+    func set(names: [String]) { self.names = names }
 
     func profile() throws -> AccountProfile { AccountProfile(id: "a", name: "A") }
     func playlists() throws -> Remote<RemotePlaylist> {
         if isOut { throw ServiceProblem.signedOut }
-        return Remote(["p", "q"].map { RemotePlaylist(id: $0, name: $0, count: 9) }, isComplete: true)
+        return Remote(names.map { RemotePlaylist(id: $0, name: $0, count: 9) }, isComplete: true)
     }
     func mixes() -> Remote<RemotePlaylist> { Remote([], isComplete: true) }
     func likedSongs() -> Remote<RemoteTrack> { Remote([RemoteTrack(id: "l", title: "L", artists: ["A"], durationMs: 200_000)], isComplete: true) }
@@ -300,6 +303,60 @@ final class SyncModelTests: XCTestCase {
         XCTAssertTrue(m.trouble?.contains("Spotify") == true)
         outcomes = await m.history().map(\.outcome)
         XCTAssertEqual(outcomes, [.failed, .stopped])
+    }
+
+    func testUndoingASyncPausesAutoSyncUntilTheListenerSyncs() async throws {
+        let m = model(), tomorrow = Date() + 86_400
+        m.schedule.isOn = true
+        m.start()
+        await m.finish()
+        m.start()
+        await m.finish()
+        XCTAssertNil(m.undoPoint, "the last one changed nothing")
+        await service.set(names: ["q", "new"])
+        m.start()
+        await m.finish()
+        XCTAssertEqual(m.undoPoint?.changed, 2)
+        let count = await m.undo()
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(m.playlists.map(\.ref), ["liked", "p", "q"])
+        XCTAssertNil(m.undoPoint)
+        // It would bring back what was undone.
+        for m in [m, model()] {
+            XCTAssertTrue(m.isPaused)
+            await m.catchUp(at: tomorrow)
+            XCTAssertFalse(m.isSyncing)
+        }
+        m.start()
+        await m.finish()
+        XCTAssertFalse(m.isPaused)
+        XCTAssertEqual(m.playlists.map(\.ref), ["liked", "q", "new"])
+        await m.catchUp(at: tomorrow)
+        XCTAssertTrue(m.isSyncing)
+        await m.finish()
+    }
+
+    /// The other service goes on when one's account is disconnected in the middle of a sync.
+    func testDisconnectingEndsOnlyThatServicesPart() async throws {
+        let store = MemoryStore(), one = PretendLibrary(), other = PretendLibrary()
+        let accounts = Accounts(store: store, isFresh: false) { service, _ in service == .spotify ? one : other }
+        for service in Service.allCases { await accounts.connect(service, with: "x") }
+        let m = SyncModel(folder: folder, accounts: accounts, defaults: defaults)
+        m.start()
+        await m.finish()
+        await one.set(waits: true)
+        let mine = try XCTUnwrap(m.playlists(of: .spotify).first { $0.ref == "p" }).id, theirs = try XCTUnwrap(m.playlists(of: .youtubeMusic).first { $0.ref == "q" }).id
+        var hasLeft = false
+        m.onLeave = { hasLeft = true }
+        await m.pick([mine, theirs], true)
+        for _ in 0..<200 where await one.read.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        accounts.disconnect(.spotify)
+        await m.finish()
+        let read = await other.read
+        XCTAssertEqual(read, ["q"])
+        XCTAssertEqual(m.picked.map { $0.syncedAt == nil }, [true, false])
+        XCTAssertTrue(hasLeft)
+        XCTAssertNil(m.trouble)
     }
 
     func testAMissedAutoSyncRunsOnceWhenTheAppOpens() async throws {

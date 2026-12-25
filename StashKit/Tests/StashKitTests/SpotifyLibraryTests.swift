@@ -4,6 +4,12 @@ import FoundationNetworking
 #endif
 @testable import StashKit
 
+/// The places a read has told of.
+actor Places {
+    private(set) var all: [ReadPlace] = []
+    func keep(_ place: ReadPlace) { all.append(place) }
+}
+
 final class SpotifyLibraryTests: XCTestCase {
     /// A signed-in Spotify whose queries are answered by [answer] (nil = a server error).
     private func spotify(_ answer: @escaping @Sendable (_ operation: String, _ variables: JSON) -> String?) -> (SpotifyClient, FakeWeb) {
@@ -66,6 +72,46 @@ final class SpotifyLibraryTests: XCTestCase {
 
     private static func odd(_ wrapper: String, _ data: String) -> String { "{\"itemV2\":{\"__typename\":\"\(wrapper)\",\"data\":\(data)}}" }
     private static func odd(_ wrapper: String, type: String) -> String { odd(wrapper, "{\"__typename\":\"\(type)\"}") }
+
+    /// iOS stops a sync half a minute after Stash is left: the next one goes on where it was.
+    func testALongPlaylistIsReadOnFromWhereItWasCutOff() async throws {
+        let items = (0..<1250).map { Self.item($0) }
+        let (down, _) = spotify { _, v in Self.playlist(Self.page(items, v), total: 1250) }
+        let kept = Places()
+        _ = try await down.tracks(of: "p", from: nil) { await kept.keep($0) }
+        let places = await kept.all, place = try XCTUnwrap(places.first)
+        XCTAssertEqual(places.count, 1)
+        XCTAssertEqual(place.next, "1000")
+        XCTAssertEqual(place.songs.count, 1000)
+        XCTAssertEqual(try JSONDecoder().decode(ReadPlace.self, from: JSONEncoder().encode(place)), place)
+
+        let (client, web) = spotify { _, v in Self.playlist(Self.page(items, v), total: 1250) }
+        let read = try await client.tracks(of: "p", from: place) { _ in }
+        XCTAssertTrue(read.isComplete)
+        XCTAssertEqual(read.revision, "r1")
+        XCTAssertEqual(read.items.map(\.id), (0..<1250).map { "t\($0)" })
+        XCTAssertEqual(web.requests(to: "/pathfinder/v1/query").count, 4, "one to see that it is the same list, and the three pages left")
+
+        // It has changed since: from the start.
+        let (changed, _) = spotify { _, v in Self.playlist(Self.page(Array(items.dropFirst()), v), total: 1249) }
+        let anew = try await changed.tracks(of: "p", from: place) { _ in }
+        XCTAssertTrue(anew.isComplete)
+        XCTAssertEqual(anew.items.map(\.id), (1..<1250).map { "t\($0)" })
+    }
+
+    func testAReadThatIsStoppedSaysHowFarItGot() async throws {
+        let items = (0..<500).map { Self.item($0) }, kept = Places()
+        let (client, _) = spotify { _, v in
+            if v["offset"] == .number(300) { withUnsafeCurrentTask { $0?.cancel() } }
+            return Self.playlist(Self.page(items, v), total: 500)
+        }
+        do {
+            _ = try await Task { try await client.tracks(of: "p", from: nil) { await kept.keep($0) } }.value
+            XCTFail("it was stopped")
+        } catch is CancellationError {}
+        let next = await kept.all.last?.next
+        XCTAssertTrue(["300", "400"].contains(next), next ?? "no place")
+    }
 
     func testWhatSpotifyNoLongerHasDoesntMakeAPlaylistIncomplete() async throws {
         let gone = [Self.odd("TrackResponseWrapper", type: "NotFound"), Self.odd("LocalTrackResponseWrapper", type: "LocalTrack"),

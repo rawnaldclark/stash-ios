@@ -28,7 +28,7 @@ public extension Sequence where Element == Track {
         case .artist: byKey { [fold($0.artist), fold($0.album), fold($0.title)] }
         case .album: byKey { [fold($0.album), fold($0.title)] }
         case .mostPlayed: sorted { ($0.playCount, $0.addedAt, $0.id) > ($1.playCount, $1.addedAt, $1.id) }
-        case .duration: sorted { ($0.durationMs, $0.id) < ($1.durationMs, $1.id) }
+        case .duration: sorted { ($0.durationMs, $0.id) > ($1.durationMs, $1.id) }
         }
     }
 

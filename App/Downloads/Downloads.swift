@@ -243,6 +243,15 @@ final class Downloads {
         }
     }
 
+    /// Stops the songs that nobody waits for any more, as when the account they come from has gone.
+    func letGo() {
+        guard let queue else { return }
+        Task {
+            for id in (try? await queue.unwanted(Array(works.keys))) ?? [] { works[id]?.cancel() }
+            await load()
+        }
+    }
+
     /// iOS is taking its time back: what is under way waits for the next start.
     func suspend() {
         startAgain = false

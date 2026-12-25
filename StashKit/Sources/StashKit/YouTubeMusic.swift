@@ -34,10 +34,14 @@ public actor YouTubeMusicClient: MusicService {
     private let now: @Sendable () -> Date
     /// How long to wait, in seconds, before each new try of a request that failed.
     let retryAfter: [Double]
+    /// The profile the requests are made as; nil is the account's own.
+    private let identity: ProfileIdentity?
     private var visitor: String?
 
-    public init(cookies: YouTubeCookies, send: @escaping Send, now: @escaping @Sendable () -> Date = { Date() }, retryAfter: [Double] = [0.5, 1.5]) {
+    public init(cookies: YouTubeCookies, as identity: ProfileIdentity? = nil, send: @escaping Send, now: @escaping @Sendable () -> Date = { Date() },
+                retryAfter: [Double] = [0.5, 1.5]) {
         self.cookies = cookies
+        self.identity = identity
         self.send = send
         self.now = now
         self.retryAfter = retryAfter
@@ -45,16 +49,25 @@ public actor YouTubeMusicClient: MusicService {
 
     /// The account's own profile, or the one it has picked. Throws `signedOut` when YouTube doesn't take the sign-in.
     public func profile() async throws -> AccountProfile {
-        let answer = try await post("account/accounts_list")
-        let items = answer.all(["accountItem", "accountItemRenderer"])
-        guard let item = items.first(where: { $0["isSelected"]?.isTrue ?? false }) ?? items.first, let name = Self.text(item["accountName"]) else {
-            throw ServiceProblem.signedOut
-        }
-        return AccountProfile(id: Self.text(item["channelHandle"]) ?? Self.text(item["accountByline"]) ?? "", name: name)
+        let all = ServiceProfile.items(in: try await post("account/accounts_list", as: nil)).map(\.profile)
+        guard let own = all.first(where: \.isSelected) ?? all.first else { throw ServiceProblem.signedOut }
+        // Without a handle the line under the name may count subscribers: that isn't who it is.
+        return AccountProfile(id: own.handle.flatMap { $0.contains("@") ? $0 : nil } ?? "", name: own.name)
+    }
+
+    /// Asked as the account itself, whichever profile is in use.
+    public func profiles() async throws -> [ServiceProfile] { ServiceProfile.all(in: try await post("account/accounts_list", as: nil)) }
+
+    nonisolated public func acting(as identity: ProfileIdentity?) -> any MusicService {
+        YouTubeMusicClient(cookies: cookies, as: identity, send: send, now: now, retryAfter: retryAfter)
+    }
+
+    func post(_ action: String, _ fields: [String: Any] = [:], next: String? = nil) async throws -> JSON {
+        try await post(action, fields, next: next, as: identity)
     }
 
     /// Posts to one of the API's actions; [fields] go beside the context every request carries. [next] is the place of a list's next page.
-    func post(_ action: String, _ fields: [String: Any] = [:], next: String? = nil) async throws -> JSON {
+    private func post(_ action: String, _ fields: [String: Any] = [:], next: String? = nil, as identity: ProfileIdentity?) async throws -> JSON {
         let more = next.map { "&ctoken=\($0)&continuation=\($0)&type=next" } ?? ""
         guard let url = URL(string: "https://music.youtube.com/youtubei/v1/\(action)?prettyPrint=false\(more)") else { throw ServiceProblem.unreadable }
         let date = now()
@@ -62,18 +75,19 @@ public actor YouTubeMusicClient: MusicService {
         var client: [String: Any] = ["clientName": "WEB_REMIX", "clientVersion": version, "hl": "en", "gl": "US"]
         if let visitor { client["visitorData"] = visitor }
         var body = fields
-        body["context"] = ["client": client, "user": [String: Any]()] as [String: Any]
+        body["context"] = ["client": client, "user": identity.map { ["onBehalfOfUser": $0.page] } ?? [:]] as [String: Any]
 
         var r = URLRequest(url: url, timeoutInterval: 15)
         r.httpMethod = "POST"
         r.httpShouldHandleCookies = false
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
         for (name, value) in ["Content-Type": "application/json", "Cookie": cookies.header, "Authorization": cookies.authorization(at: date),
-                              "Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/", "X-Goog-AuthUser": "0",
+                              "Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/", "X-Goog-AuthUser": String(identity?.owner ?? 0),
                               "X-YouTube-Client-Name": "67", "X-YouTube-Client-Version": version,
                               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"] {
             r.setValue(value, forHTTPHeaderField: name)
         }
+        if let identity { r.setValue(identity.page, forHTTPHeaderField: "X-Goog-PageId") }
         if let visitor { r.setValue(visitor, forHTTPHeaderField: "X-Goog-Visitor-Id") }
         let (data, response) = try await send(r)
         if response.statusCode == 401 { throw ServiceProblem.signedOut }

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Settings › About & Help (Android's SettingsAboutScreen).
 struct AboutPage: View {
+    @Environment(Updates.self) private var updates
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var diagnosticsOpen = UserDefaults.standard.string(forKey: "page") == "diagnostics"
@@ -17,6 +18,8 @@ struct AboutPage: View {
                     label("About")
                     VStack(spacing: 0) {
                         info("Version", "\(Diagnostics.version) (\(Diagnostics.build))")
+                        line
+                        Button { Task { await updates.lookNow() } } label: { row("Check for updates", updateLine, opens: false) }.disabled(updates.isChecking)
                         line
                         info("License", "GPL-3.0")
                         line
@@ -45,6 +48,16 @@ struct AboutPage: View {
         .navigationDestination(isPresented: $diagnosticsOpen) { DiagnosticsPage() }
         .sheet(isPresented: $noticesOpen) { NoticesSheet().stashTheme() }
         .onAppear { crash = Crashes.shared.files.first }
+    }
+
+    private var updateLine: String {
+        if updates.isChecking { return "Checking…" }
+        return switch updates.answer {
+        case nil: "Once a day Stash looks by itself"
+        case .latest?: "You're on the latest version (\(Diagnostics.version))"
+        case .found(let update)?: "Update available: \(update.version)"
+        case .failed?: "Couldn't check for updates. Try again later."
+        }
     }
 
     private var line: some View { Rectangle().fill(Color(palette.glassBorder)).frame(height: 1) }

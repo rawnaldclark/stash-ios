@@ -13,7 +13,7 @@ public struct AccountProfile: Codable, Equatable, Sendable {
     /// Compares ids only: two accounts can share a name.
     public func isSameAccount(as other: AccountProfile) -> Bool { Self.key(id) == Self.key(other.id) }
 
-    private static func key(_ id: String) -> String {
+    static func key(_ id: String) -> String {
         let k = id.trimmingCharacters(in: .whitespaces).lowercased()
         return k.hasPrefix("spotify:user:") ? String(k.dropFirst(13)) : k
     }
