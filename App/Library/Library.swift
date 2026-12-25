@@ -5,7 +5,11 @@ import StashKit
 /// The songs on this phone, as the screens see them. The files are in Application Support; the database says what they are.
 @MainActor @Observable
 final class Library {
-    private(set) var tracks: [Track] = []
+    private(set) var tracks: [Track] = [] { didSet { songs = tracks + streams } }
+    /// The services' songs that have no file here, while Stash is Online.
+    private(set) var streams: [Track] = [] { didSet { songs = tracks + streams } }
+    /// Everything there is to play.
+    private(set) var songs: [Track] = []
     /// What went wrong or what was done, for the notice at the bottom of the screen.
     var message: String?
     /// A chip the Library tab is asked to open on: Home's Liked Songs card sets it.
@@ -14,6 +18,12 @@ final class Library {
     private(set) var importing: (done: Int, total: Int)?
 
     @ObservationIgnored private var store: LibraryStore?
+    /// Services' songs that came to this phone since Stash started, and their file's `Track`: a list or a queue may still have the old one.
+    @ObservationIgnored private var arrivals: [Int64: Int64] = [:]
+    /// Told when a song that was streaming has a file now.
+    @ObservationIgnored var onArrival: (Int64, Track) -> Void = { _, _ in }
+    /// Told when a song was deleted: it may be on a service's playlist still.
+    @ObservationIgnored var onDelete: () -> Void = {}
     @ObservationIgnored private let files: MusicFiles
     @ObservationIgnored let folder: URL
     /// Stash had no folder when it started: it has just been put on this phone.
@@ -79,18 +89,65 @@ final class Library {
         message = parts.joined(separator: " · ")
     }
 
-    /// A song the downloads brought in.
-    func arrived(_ track: Track) { if !tracks.contains(where: { $0.id == track.id }) { tracks.insert(track, at: 0) } }
-
-    func toggleLike(_ id: Int64) {
-        guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
-        let date = tracks[i].isLiked ? nil : Date()
-        change { try $0.setLiked(id, at: date); tracks[i].likedAt = date }
+    /// A service's song that the downloads brought in.
+    func arrived(_ track: Track, for song: Int64) {
+        arrivals[song] = track.id
+        if !tracks.contains(where: { $0.id == track.id }) { tracks.insert(track, at: 0) }
+        if streams.contains(where: { $0.id == -song }) { streams.removeAll { $0.id == -song } }
+        onArrival(song, track)
     }
 
-    func countPlay(_ id: Int64) {
-        guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
-        change { try $0.countPlay(id); tracks[i].playCount += 1 }
+    func toggleLike(_ track: Track) {
+        let now = current(track), date = now.isLiked ? nil : Date()
+        change {
+            if let song = now.stream?.id {
+                try $0.setLiked(song: song, at: date)
+                keep(now) { $0.likedAt = date }
+            } else if let i = tracks.firstIndex(where: { $0.id == now.id }) {
+                try $0.setLiked(now.id, at: date)
+                tracks[i].likedAt = date
+            }
+        }
+    }
+
+    func countPlay(_ track: Track) {
+        let now = current(track)
+        change {
+            if let song = now.stream?.id {
+                try $0.countPlay(song: song)
+                keep(now) { $0.playCount += 1 }
+            } else if let i = tracks.firstIndex(where: { $0.id == now.id }) {
+                try $0.countPlay(now.id)
+                tracks[i].playCount += 1
+            }
+        }
+    }
+
+    /// Changes a song that streams. One that is liked is in the library from then on, wherever it was found.
+    private func keep(_ track: Track, _ change: (inout Track) -> Void) {
+        var new = track
+        change(&new)
+        if let i = streams.firstIndex(where: { $0.id == track.id }) { streams[i] = new } else if new.isLiked { streams.append(new) }
+    }
+
+    // MARK: Songs that stream
+
+    /// What the services' playlists have that isn't on this phone; nothing while Stash is Offline.
+    func show(streams new: [Track]) { if new != streams { streams = new } }
+
+    /// Files songs of a service, and returns what plays for each: its file here, or the song itself, to stream.
+    func file(_ found: [RemoteTrack], from service: String = "youtubeMusic") -> [Track] {
+        guard let store, let filed = try? store.file(found, from: service) else { return [] }
+        let here = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let known = Dictionary(((try? store.streams(filed.map(\.id))) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return filed.map { song in song.trackID.flatMap { here[$0] } ?? known[-song.id] ?? Track(streaming: song) }
+    }
+
+    /// What a saved queue is put back from: the songs, and which of those that streamed have come to this phone since.
+    func songs(for saved: SavedQueue) -> (songs: [Track], files: [Int64: Int64]) {
+        let ids = saved.streams
+        guard let store, !ids.isEmpty else { return (tracks, [:]) }
+        return (tracks + ((try? store.streams(ids)) ?? []), (try? store.files(of: ids)) ?? [:])
     }
 
     func delete(_ track: Track) {
@@ -99,11 +156,22 @@ final class Library {
             tracks.removeAll { $0.id == track.id }
             files.deleteMusic(track.fileName)
             if let art = track.artName, !tracks.contains(where: { $0.artName == art }) { files.deleteCover(art) }
+            arrivals = arrivals.filter { $0.value != track.id }
+            onDelete()
         }
     }
 
-    /// The song as it is now: the queue holds copies.
-    func current(_ track: Track) -> Track { tracks.first { $0.id == track.id } ?? track }
+    /// The song, or its file where that has come in since a list was made.
+    func arrival(_ track: Track) -> Track {
+        guard let song = track.stream?.id, let id = arrivals[song] else { return track }
+        return tracks.first { $0.id == id } ?? track
+    }
+
+    /// The song as it is now: the queue holds copies, and one that was streaming may have a file since.
+    func current(_ track: Track) -> Track {
+        let id = track.stream.flatMap { arrivals[$0.id] } ?? track.id
+        return (id > 0 ? tracks : streams).first { $0.id == id } ?? track
+    }
 
     private func change(_ work: (LibraryStore) throws -> Void) {
         guard let store else { return }

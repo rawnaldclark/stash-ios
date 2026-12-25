@@ -23,7 +23,7 @@ struct NowPlaying: View {
                     }
                     .padding(.horizontal, 8)
                     Spacer(minLength: 8).frame(maxHeight: 20)
-                    Cover(name: track.artName, side: side, corner: 12)
+                    SongCover(track: track, side: side, corner: 12)
                         .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                     Spacer(minLength: 16).frame(maxHeight: 36)
                     VStack(alignment: .leading, spacing: 0) {
@@ -57,7 +57,7 @@ struct NowPlaying: View {
         Text(track.album.isEmpty ? track.artist : "\(track.artist) • \(track.album)")
             .font(.custom("Inter-Regular", size: 15, relativeTo: .body))
             .foregroundStyle(Color(palette.text).opacity(0.7))
-        Text(track.format)
+        Text(track.isHere ? track.format : player.about?.line ?? "")
             .stashFont(.bodySmall)
             .foregroundStyle(Color(palette.text).opacity(0.5))
             .padding(.top, 6)
@@ -71,6 +71,16 @@ struct NowPlaying: View {
             .onEnded { end in
                 if pull > 0, end.predictedEndTranslation.height > 240 { close() } else { withAnimation(.spring(duration: 0.3)) { pull = 0 } }
             }
+    }
+}
+
+extension SoundAbout {
+    /// "FLAC · 24-bit/96.0 kHz", "AAC · via YT": Android's quality line. Only YouTube is named.
+    var line: String {
+        var parts = [codec]
+        if codec == "FLAC", let bitDepth, let sampleRate { parts.append("\(bitDepth)-bit/\(String(format: "%.1f", Double(sampleRate) / 1000)) kHz") }
+        if source == "youtube" { parts.append("via YT") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -132,7 +142,7 @@ struct LikeButton: View {
     @Environment(\.album) private var album
 
     var body: some View {
-        Button { library.toggleLike(track.id) } label: {
+        Button { library.toggleLike(track) } label: {
             Image(systemName: track.isLiked ? "checkmark.circle.fill" : "plus.circle")
                 .font(.system(size: 23))
                 .foregroundStyle(track.isLiked ? album.accent : Color(palette.text))

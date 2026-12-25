@@ -237,7 +237,7 @@ final class DownloadsTests: XCTestCase {
         XCTAssertFalse(try isLeftOut(library.fileURL(own)))
 
         // A phone restored from its backup has the list of songs, but not this file: the song comes in again, and is still liked.
-        library.toggleLike(song.id)
+        library.toggleLike(song)
         try FileManager.default.removeItem(at: library.fileURL(song))
         library = Library(folder: library.folder)
         XCTAssertNil(library.message)

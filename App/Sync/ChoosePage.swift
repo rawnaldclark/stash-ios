@@ -211,12 +211,13 @@ struct SaveCircle: View {
     }
 }
 
-/// A playlist's songs. Those whose file is here play; the rest wait, dimmed, for their download.
+/// A playlist's songs. Those whose file is here play. The rest stream while Stash is Online; Offline they wait, dimmed, for their download.
 struct PlaylistPage: View {
     let playlist: Playlist
     @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     /// Nil until they've been read from the library.
@@ -226,8 +227,9 @@ struct PlaylistPage: View {
 
     var body: some View {
         let now = now
-        let tracks = Dictionary(library.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let here = (songs ?? []).compactMap { $0.trackID.flatMap { tracks[$0] } }
+        let tracks = Dictionary(library.songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), isOnline = streams.isOnline
+        let rows: [(SyncedSong, Track?)] = (songs ?? []).map { song in (song, song.trackID.flatMap { tracks[$0] } ?? (isOnline ? tracks[-song.id] ?? Track(streaming: song) : nil)) }
+        let here = rows.compactMap(\.1)
         VStack(spacing: 0) {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
@@ -237,12 +239,12 @@ struct PlaylistPage: View {
             .padding(.horizontal, 8)
             List {
                 header(now, here).songRow()
-                if let songs {
-                    if songs.isEmpty { waiting(now).songRow() }
-                    ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
-                        if let track = song.trackID.flatMap({ tracks[$0] }) {
+                if songs != nil {
+                    if rows.isEmpty { waiting(now).songRow() }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        if let track = row.1 {
                             SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0) }
-                        } else { waitingRow(song.song).songRow() }
+                        } else { waitingRow(row.0.song).songRow() }
                     }
                 }
             }
@@ -250,7 +252,10 @@ struct PlaylistPage: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: now) { songs = await sync.songs(in: now.id) }
+        .task(id: now) {
+            songs = await sync.songs(in: now.id)
+            if isOnline, now.syncedAt == nil { await sync.read(now) }
+        }
     }
 
     private func header(_ now: Playlist, _ here: [Track]) -> some View {
@@ -264,7 +269,7 @@ struct PlaylistPage: View {
     }
 
     private func waiting(_ now: Playlist) -> some View {
-        let text = if now.syncedAt != nil { "This playlist is empty." } else if now.isOn { "Its songs show up here once they've been read." } else {
+        let text = if now.syncedAt != nil { "This playlist is empty." } else if now.isOn || streams.isOnline { "Its songs show up here once they've been read." } else {
             "Tap the arrow to keep this playlist on your phone."
         }
         return Text(text).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center).padding(.top, 12).frame(maxWidth: .infinity)

@@ -67,7 +67,10 @@ extension LibraryStore {
     }
 
     /// Says that [song] is the file [track], which was here already: that one wasn't downloaded for it.
-    func link(_ song: Int64, to track: Int64) throws { try db.run("UPDATE songs SET track_id = ?, downloaded_at = NULL WHERE id = ?", [.int(track), .int(song)]) }
+    func link(_ song: Int64, to track: Int64) throws {
+        try handOver(song, to: track)
+        try db.run("UPDATE songs SET track_id = ?, downloaded_at = NULL WHERE id = ?", [.int(track), .int(song)])
+    }
 
     /// The files that downloads brought in, not the listener's own: these can come in again, so the iPhone's backup leaves them out.
     public func downloadedFiles() throws -> Set<String> {
@@ -106,7 +109,12 @@ extension LibraryStore {
                 track.playCount = Int(r.int(2))
             }
             try db.run("DELETE FROM lost WHERE song_id = ?", [.int(song)])
-            let added = try add(track)
+            var added = try add(track)
+            if let (liked, plays) = try db.query("SELECT liked_at, play_count FROM songs WHERE id = ?", [.int(song)], { ($0.real(0), Int($0.int(1))) }).first {
+                added.likedAt = added.likedAt ?? liked.map(Date.init(timeIntervalSince1970:))
+                added.playCount += plays
+            }
+            try handOver(song, to: added.id)
             try db.run("UPDATE songs SET track_id = ?, downloaded_at = ? WHERE id = ?", [.int(added.id), .real(date.timeIntervalSince1970), .int(song)])
             return added
         }

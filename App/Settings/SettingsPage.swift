@@ -5,17 +5,22 @@ import SwiftUI
 struct SettingsPage: View {
     @Environment(Accounts.self) private var accounts
     @Environment(DownloadSettings.self) private var downloads
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @State private var accountsOpen = UserDefaults.standard.string(forKey: "page") == "accounts"
     @State private var audioOpen = UserDefaults.standard.string(forKey: "page") == "audio"
+    @State private var playbackOpen = UserDefaults.standard.string(forKey: "page") == "playback"
+    @State private var storageOpen = UserDefaults.standard.string(forKey: "page") == "storage"
     @State private var aboutOpen = ["about", "diagnostics"].contains(UserDefaults.standard.string(forKey: "page"))
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                row("play.fill", "Playback", streams.isOnline ? "Online" : "Offline") { playbackOpen = true }
                 // Only where there is something to choose: a build without Stash's Tidal downloads from YouTube alone.
                 if downloads.source != nil { row("waveform", "Audio & Quality", downloads.summary) { audioOpen = true } }
                 row("person.fill", "Accounts & Sync", summary) { accountsOpen = true }
+                row("folder.fill", "Library & Storage", "Song cache") { storageOpen = true }
                 row("info.circle.fill", "About & Help", "v\(Diagnostics.version)") { aboutOpen = true }
             }
             .padding(16)
@@ -23,6 +28,8 @@ struct SettingsPage: View {
         .clearsChrome()
         .navigationDestination(isPresented: $accountsOpen) { AccountsPage() }
         .navigationDestination(isPresented: $audioOpen) { AudioQualityPage() }
+        .navigationDestination(isPresented: $playbackOpen) { PlaybackPage() }
+        .navigationDestination(isPresented: $storageOpen) { StoragePage() }
         .navigationDestination(isPresented: $aboutOpen) { AboutPage() }
     }
 

@@ -1,13 +1,15 @@
 import StashKit
 import SwiftUI
 
-/// Home (Android's HomeScreen): the wordmark, then rails of what is kept on this phone: the playlists, and the services' mixes on the
-/// rails Android puts them on. Android's discovery sections need a recommendations engine and streaming, which the iPhone doesn't have yet.
+/// Home (Android's HomeScreen): the wordmark, then rails of what there is to play: the playlists, and the services' mixes on the rails
+/// Android puts them on. Offline that is what is kept on this phone. Android's discovery sections need a recommendations engine, which the
+/// iPhone doesn't have yet.
 struct HomePage: View {
     let openTab: (StashTab) -> Void
     @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
     @Environment(Accounts.self) private var accounts
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var opened: Playlist?
@@ -17,19 +19,24 @@ struct HomePage: View {
     private static let railLimit = 12
 
     var body: some View {
-        let picked = sync.picked
+        let picked = sync.shown
         let playlists = picked.filter { $0.kind == .playlist }
         // One card for all liked songs, as on Android: it opens the Library's Liked list, which has the services' too.
-        let likes = Set(sync.serviceLikes), liked = library.tracks.filter { $0.isLiked || likes.contains($0.id) }.count
+        let likes = Set(sync.serviceLikes), liked = library.songs.filter { $0.isLiked || likes.contains($0.id) }.count
         let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Image("Wordmark").resizable().scaledToFit().frame(height: 37)
-                    .foregroundStyle(album.isPlaying ? album.ink : Color(palette.text))
-                    .accessibilityLabel("Stash")
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
+                HStack {
+                    Image("Wordmark").resizable().scaledToFit().frame(height: 37)
+                        .foregroundStyle(album.isPlaying ? album.ink : Color(palette.text))
+                        .accessibilityLabel("Stash")
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    ModeChip()
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 12)
+                .padding(.vertical, 12)
                 if picked.isEmpty && liked == 0 { personalize }
                 if !playlists.isEmpty || hasLiked {
                     HomeRail(title: "Your playlists") {
@@ -54,16 +61,16 @@ struct HomePage: View {
         .task { await sync.load() }
     }
 
-    /// Android's PersonalizeCard: nothing is kept on this phone yet. A sync alone doesn't fill Home here, so it says what is still to do.
+    /// Android's PersonalizeCard: nothing is here yet. Offline a sync alone doesn't fill Home, so it says what is still to do.
     private var personalize: some View {
-        let isConnected = !accounts.connected.isEmpty
+        let isConnected = !accounts.connected.isEmpty, isOnline = streams.isOnline
         return VStack(alignment: .leading, spacing: 10) {
             Text("Personalize your Home").stashFont(.titleSmall)
-            Text(isConnected ? "Choose playlists in Sync and they show up here."
-                 : "Connect Spotify or YouTube Music, then choose the playlists to keep on this phone.")
+            Text(isOnline ? (isConnected ? "Sync once and your playlists show up here, ready to play." : "Connect Spotify or YouTube Music and your playlists show up here, ready to play.")
+                 : isConnected ? "Choose playlists in Sync and they show up here." : "Connect Spotify or YouTube Music, then choose the playlists to keep on this phone.")
                 .stashFont(.body).foregroundStyle(Color(palette.textSecondary))
             Button { openTab(.sync) } label: {
-                Text(isConnected ? "Choose playlists" : "Get started").stashFont(.bodyStrong).foregroundStyle(album.onAccent).padding(.horizontal, 20).frame(height: 40).background(album.accent, in: Capsule())
+                Text(!isConnected ? "Get started" : isOnline ? "Open Sync" : "Choose playlists").stashFont(.bodyStrong).foregroundStyle(album.onAccent).padding(.horizontal, 20).frame(height: 40).background(album.accent, in: Capsule())
             }
             .buttonStyle(Pressed())
             .padding(.top, 2)
@@ -165,7 +172,7 @@ private struct MixGridPage: View {
             .padding(.horizontal, 8)
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)], spacing: 20) {
-                    ForEach(sync.picked.filter { $0.rail == rail }) { p in
+                    ForEach(sync.shown.filter { $0.rail == rail }) { p in
                         Button { opened = p } label: { HomeCard(playlist: p, side: 140) }.buttonStyle(Pressed())
                     }
                 }

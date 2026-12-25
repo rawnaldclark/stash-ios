@@ -6,6 +6,7 @@ import SwiftUI
 struct SearchPage: View {
     @Environment(Search.self) private var search
     @Environment(Downloads.self) private var downloads
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @FocusState private var typing: Bool
@@ -93,7 +94,7 @@ struct SearchPage: View {
         .padding(.bottom, 8)
     }
 
-    private var prompt: some View { say("magnifyingglass", "Search YouTube Music", "Find any song or artist and download it to your library") }
+    private var prompt: some View { say("magnifyingglass", "Search YouTube Music", streams.isOnline ? "Find any song or artist and play it, or download it to your library" : "Find any song or artist and download it to your library") }
 
     private func say(_ icon: String, _ title: String, _ detail: String) -> some View {
         words(icon, title, detail).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).clearsChrome()
@@ -286,14 +287,17 @@ private struct TopCard: View {
     }
 }
 
-/// A song YouTube Music lists. A tap plays it when it is on this phone, and downloads it when it isn't; the button at its end says where
+/// A song YouTube Music lists. A tap plays it; Offline, one that isn't on this phone is downloaded instead. The button at its end says where
 /// it stands.
 struct FoundSongRow: View {
     let song: RemoteTrack
     let standing: Standing?
     /// Its place on an album, shown instead of a cover.
     var number: Int?
+    /// The songs it is one of, which play on after it: an album's, or an artist's.
+    var among: [RemoteTrack] = []
     @Environment(Downloads.self) private var downloads
+    @Environment(Streams.self) private var streams
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
@@ -305,7 +309,7 @@ struct FoundSongRow: View {
     }
 
     var body: some View {
-        let track = track, isCurrent = track != nil && player.current?.id == track?.id
+        let track = track, playing = player.current, isCurrent = playing != nil && (playing?.id == track?.id || playing?.stream?.ref == song.id)
         let isBusy = downloads.active.contains { $0.item.song.service == "youtubeMusic" && $0.item.song.song.id == song.id }
         HStack(spacing: 4) {
             Button(action: tapped) {
@@ -329,12 +333,18 @@ struct FoundSongRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint(track == nil ? "Downloads it" : "Plays it")
+            .accessibilityHint(track == nil && !streams.isOnline ? "Downloads it" : "Plays it")
             end(isBusy: isBusy)
         }
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 4))
         .listRowBackground(isCurrent ? album.ink.opacity(0.06) : Color.clear)
         .listRowSeparator(.hidden)
+        .contextMenu {
+            if track != nil || streams.isOnline {
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
+                Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
+            }
+        }
     }
 
     /// On an album every row has the album's name: there the artists are enough.
@@ -343,7 +353,10 @@ struct FoundSongRow: View {
     }
 
     private func tapped() {
-        if let track { player.play([track]) } else if standing == nil || isFailed { downloads.pick([song]) }
+        if streams.isOnline {
+            let songs = among.isEmpty ? [song] : among
+            player.play(library.file(songs), from: songs.firstIndex { $0.id == song.id } ?? 0)
+        } else if let track { player.play([track]) } else if standing == nil || isFailed { downloads.pick([song]) }
     }
 
     private var isFailed: Bool { if case .failed = standing { true } else { false } }

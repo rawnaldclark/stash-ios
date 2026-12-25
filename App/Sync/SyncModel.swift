@@ -9,7 +9,8 @@ final class SyncModel {
     enum Phase: Equatable { case fetching, reading(name: String, done: Int, total: Int) }
 
     private(set) var playlists: [Playlist] = []
-    /// The songs on this phone that are liked on a service whose liked songs are kept, as `Track` ids.
+    /// The songs that are liked on a service, as `Track` ids: those on this phone, of a service whose liked songs are kept, and while Stash is
+    /// Online all of them.
     private(set) var serviceLikes: [Int64] = []
     /// Nil when no sync is running.
     private(set) var phase: Phase?
@@ -52,6 +53,10 @@ final class SyncModel {
     @ObservationIgnored var onChange: () -> Void = {}
     /// Told when songs that wait to be downloaded may not be wanted any more: their account has gone.
     @ObservationIgnored var onLeave: () -> Void = {}
+    /// Whether songs that aren't on this phone play: then every playlist shows, and its songs are read.
+    @ObservationIgnored var isOnline: () -> Bool = { false }
+    /// Told what the services' playlists have that isn't on this phone.
+    @ObservationIgnored var onStreams: ([Track]) -> Void = { _ in }
     /// When Auto-sync last tried, or picked playlists couldn't be read, so a service that's down isn't asked each time the app is opened.
     @ObservationIgnored private var lastTry = Date.distantPast
     /// The listener tapped Stop: what is left waits until they sync or pick again.
@@ -86,7 +91,10 @@ final class SyncModel {
         isPaused = defaults.bool(forKey: "autoSyncPaused")
         trouble = nil
         tellAccounts()
-        Task { await load() }
+        Task {
+            await load()
+            await loadStreams()
+        }
     }
 
     /// `StashApp.openAgain`, for when iOS wakes Stash for a sync.
@@ -97,16 +105,40 @@ final class SyncModel {
 
     var isSyncing: Bool { phase != nil }
     var picked: [Playlist] { playlists.filter(\.isOn) }
+    /// The playlists to play from: those kept on this phone, and all of them while Stash is Online.
+    var shown: [Playlist] { isOnline() ? playlists : picked }
     func playlists(of service: Service) -> [Playlist] { playlists.filter { $0.service == service.rawValue } }
 
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
-            let found = try await syncer.playlists(), likes = try await syncer.serviceLikes(), undo = try await syncer.undoPoint()
+            let found = try await syncer.playlists(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
             if found != playlists { playlists = found }
             if likes != serviceLikes { serviceLikes = likes }
             if undo != undoPoint { undoPoint = undo }
         } catch { trouble = "Your playlists couldn't be read. \(error)" }
+    }
+
+    /// Reads which songs there are to stream: after a sync, and when the listener goes Online or Offline.
+    func loadStreams() async {
+        guard let syncer, isOnline() else { return onStreams([]) }
+        if let found = try? await syncer.streams(), isOnline() { onStreams(found) }
+    }
+
+    /// The listener went Online or Offline. Online, the songs of every playlist are there to play: those never read are read now.
+    func modeChanged() async {
+        await load()
+        await loadStreams()
+        guard isOnline(), !isSyncing, !isHeld, hasUnread else { return }
+        run(onlyPicked: true)
+    }
+
+    /// Reads the songs of a playlist that was opened before a sync has come to it.
+    func read(_ playlist: Playlist) async {
+        guard let syncer, !isSyncing, playlist.syncedAt == nil, let service = Service(rawValue: playlist.service), await accounts.isReady(service), let client = client(service) else { return }
+        _ = try? await syncer.readNew(client, named: service.rawValue, only: playlist.id)
+        await load()
+        await loadStreams()
     }
 
     func songs(in playlist: Int64) async -> [SyncedSong] { (try? await syncer?.songs(in: playlist)) ?? [] }
@@ -146,6 +178,7 @@ final class SyncModel {
                 }
                 Journal.shared.note("sync", "\(service.name): another account's playlists are put aside")
                 await load()
+                await loadStreams()
                 onLeave()
             } catch { trouble = "That couldn't be saved. \(error)" }
         }
@@ -172,6 +205,7 @@ final class SyncModel {
             if count > 0 { isPaused = true }
             Journal.shared.note("sync", "undone: \(count) playlists")
             await load()
+            await loadStreams()
             onChange()
             return count
         } catch { return nil }
@@ -212,7 +246,7 @@ final class SyncModel {
     }
 
     /// Something picked from a connected service has never been read.
-    private var hasUnread: Bool { Service.allCases.contains { s in playlists(of: s).contains { $0.isOn && $0.syncedAt == nil } && client(s) != nil } }
+    private var hasUnread: Bool { Service.allCases.contains { s in playlists(of: s).contains { ($0.isOn || isOnline()) && $0.syncedAt == nil } && client(s) != nil } }
 
     /// Picks playlists to keep on this phone, or lets them go. The songs of one that's new are read right away.
     func pick(_ ids: [Int64], _ on: Bool) async {
@@ -236,6 +270,7 @@ final class SyncModel {
         phase = .fetching
         progress = 0
         pickedMeanwhile = false
+        let all = isOnline()
         // A phone that locks itself would stop the sync half a minute later. iOS heeds this only while Stash is on the screen.
         UIApplication.shared.isIdleTimerDisabled = true
         let started = Date()
@@ -252,8 +287,8 @@ final class SyncModel {
                     guard let client = client(service) else { continue }
                     let step: @Sendable (Syncer.Progress) async -> Void = { [weak self] p in await self?.show(p, service: n, of: services.count) }
                     let work = Task {
-                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, progress: step)
-                            : try await syncer.sync(client, named: service.rawValue, since: started, progress: step)
+                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, all: all, progress: step)
+                            : try await syncer.sync(client, named: service.rawValue, since: started, all: all, progress: step)
                     }
                     reading = (service, work)
                     defer { reading = nil }
@@ -269,6 +304,7 @@ final class SyncModel {
                 stopped = true
             }
             await load()
+            await loadStreams()
             if !stopped || failure != nil, hasUnread { lastTry = Date() }
             if !stopped {
                 trouble = Self.describe(reports)

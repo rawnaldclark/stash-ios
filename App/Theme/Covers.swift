@@ -24,8 +24,10 @@ final class Covers: @unchecked Sendable {
     }
 
     /// The colours of a cover, from a 32 by 32 copy, as Android and the web read it.
-    func palette(_ name: String) -> CoverPalette? {
-        guard let image = load(name, side: 64)?.cgImage else { return nil }
+    func palette(_ name: String) -> CoverPalette? { load(name, side: 64).flatMap { Self.palette(of: $0) } }
+
+    static func palette(of image: UIImage) -> CoverPalette? {
+        guard let image = image.cgImage else { return nil }
         var bytes = [UInt8](repeating: 0, count: 32 * 32 * 4)
         let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -85,6 +87,24 @@ struct Cover: View {
     }
 }
 
+/// A song's cover, wherever the song is: from this phone, or from the service it streams from.
+struct SongCover: View {
+    let track: Track?
+    let side: CGFloat
+    var corner: CGFloat = 8
+
+    var body: some View {
+        if let track, track.artName == nil, let url = track.stream?.artURL {
+            RemoteCover(url: url, corner: corner, size: side).frame(width: side, height: side)
+        } else { Cover(name: track?.artName, side: side, corner: corner) }
+    }
+}
+
+extension Track {
+    /// What a cover is known by, here or at its service.
+    var art: String? { artName ?? stream?.artURL }
+}
+
 // MARK: The album's colour, app-wide
 
 struct AlbumLook: Equatable {
@@ -118,9 +138,13 @@ private struct FollowsAlbum: ViewModifier {
         content
             .environment(\.album, look)
             .animation(.easeInOut(duration: reduceMotion ? 0.2 : 0.8), value: look)
-            .task(id: player.current?.artName) {
-                guard let name = player.current?.artName else { cover = nil; return }
-                let read = await Task.detached { Covers.shared.palette(name) }.value
+            .task(id: player.current?.art) {
+                guard let track = player.current, let art = track.art else { cover = nil; return }
+                let isHere = track.artName != nil
+                let read = await Task.detached { () -> CoverPalette? in
+                    if isHere { return Covers.shared.palette(art) }
+                    return await RemoteCovers.shared.load(art, side: 64).flatMap { Covers.palette(of: $0) }
+                }.value
                 if !Task.isCancelled { cover = read }
             }
     }

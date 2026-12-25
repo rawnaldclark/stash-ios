@@ -17,6 +17,7 @@ private struct Fetched<Page: Sendable, Content: View>: View {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
                 Spacer()
+                ModeChip()
             }
             .padding(.horizontal, 8)
             if let page { content(page) } else if let problem {
@@ -41,11 +42,13 @@ private struct Fetched<Page: Sendable, Content: View>: View {
     }
 }
 
-/// An album on YouTube Music: its songs in order, each to download, or all at once (Android's AlbumDiscoveryScreen).
+/// An album on YouTube Music: its songs in order, to play, and to download one by one or all at once (Android's AlbumDiscoveryScreen).
 struct AlbumView: View {
     let album: FoundAlbum
     @Environment(Search.self) private var search
     @Environment(Downloads.self) private var downloads
+    @Environment(Library.self) private var library
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @Environment(\.album) private var look
     @State private var next: SearchPage.Place?
@@ -55,7 +58,7 @@ struct AlbumView: View {
             Standings(videos: page.songs.map(\.id)) { standing in
                 List {
                     head(page, standing)
-                    ForEach(Array(page.songs.enumerated()), id: \.element.id) { n, song in FoundSongRow(song: song, standing: standing[song.id], number: n + 1) }
+                    ForEach(Array(page.songs.enumerated()), id: \.element.id) { n, song in FoundSongRow(song: song, standing: standing[song.id], number: n + 1, among: page.songs) }
                     if let about = page.about {
                         Text(about).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).searchItem().padding(.top, 12)
                     }
@@ -88,6 +91,7 @@ struct AlbumView: View {
             }
             Text([page.album.kind ?? "Album", page.album.year ?? "", (page.length ?? "").replacingOccurrences(of: " \u{2022} ", with: " · ")].filter { !$0.isEmpty }.joined(separator: " · "))
                 .stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+            if streams.isOnline { PlayButtons(found: { library.file(page.songs) }) }
             Button { downloads.pick(missing) } label: {
                 Label(missing.isEmpty ? (here == page.songs.count ? "Downloaded" : onTheWay) : (wanted == 0 ? "Download all" : "Download the rest"),
                       systemImage: missing.isEmpty && here == page.songs.count ? "checkmark" : "arrow.down")
@@ -114,6 +118,8 @@ struct AlbumView: View {
 struct ArtistView: View {
     let artist: FoundArtist
     @Environment(Search.self) private var search
+    @Environment(Library.self) private var library
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @State private var next: SearchPage.Place?
 
@@ -125,6 +131,7 @@ struct ArtistView: View {
                         RemoteCover(url: page.artist.picture ?? artist.picture, corner: 80, size: 160).frame(width: 160, height: 160).padding(.bottom, 10)
                         Text(page.artist.name).stashFont(.headline).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                         if let audience = page.artist.audience { Text(audience).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
+                        if streams.isOnline, !page.songs.isEmpty { PlayButtons(found: { library.file(page.songs) }) }
                     }
                     .frame(maxWidth: .infinity)
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 8, trailing: 20))
@@ -132,7 +139,7 @@ struct ArtistView: View {
                     .listRowSeparator(.hidden)
                     if !page.songs.isEmpty {
                         SectionTitle("Popular")
-                        ForEach(page.songs, id: \.id) { FoundSongRow(song: $0, standing: standing[$0.id]) }
+                        ForEach(page.songs, id: \.id) { FoundSongRow(song: $0, standing: standing[$0.id], among: page.songs) }
                     }
                     if !page.albums.isEmpty {
                         SectionTitle("Albums")

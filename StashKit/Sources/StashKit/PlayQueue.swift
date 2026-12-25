@@ -6,7 +6,7 @@ public enum RepeatMode: String, CaseIterable, Sendable { case off, all, one }
 public struct PlayQueue: Equatable, Sendable {
     public struct Entry: Identifiable, Equatable, Sendable {
         public let id: UUID
-        public let track: Track
+        public internal(set) var track: Track
         /// Put here with Play next.
         let isNext: Bool
         public init(_ track: Track) { self.init(track, isNext: false) }
@@ -103,6 +103,11 @@ public struct PlayQueue: Equatable, Sendable {
         entries.remove(at: i)
         unshuffled.removeAll { $0 == id }
         if i < index { index -= 1 }
+    }
+
+    /// A song that was streaming has come to this phone, or the other way round: every place that has it has the new one.
+    public mutating func replace(_ id: Int64, with track: Track) {
+        for i in entries.indices where entries[i].track.id == id { entries[i].track = track }
     }
 
     /// Moves the upcoming song at [from] to [to], both counted in [upNext].

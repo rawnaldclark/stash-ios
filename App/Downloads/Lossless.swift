@@ -3,17 +3,6 @@ import Foundation
 import Observation
 import StashKit
 
-/// Stash's Tidal, as the downloads ask it. Tests and screenshots put their own in its place.
-struct Lossless: Sendable {
-    var find: @Sendable (RemoteTrack) async throws -> TidalTrack?
-    /// Where a song's sound is. This is what the day's allowance counts.
-    var sound: @Sendable (String, DownloadChoice) async throws -> TidalSound
-    /// The list of a sound's pieces, as it is written.
-    var pieces: @Sendable (URL) async throws -> String
-    /// How much of today's allowance is used: as last heard, or [asking] the source now.
-    var allowance: @Sendable (_ asking: Bool) async -> Allowance?
-}
-
 extension Lossless {
     /// The one this build was given: where Stash's signed config is and the key that checks it are put in when the app is built. A build
     /// without them has no Tidal, and downloads from YouTube alone.

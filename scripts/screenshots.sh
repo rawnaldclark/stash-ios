@@ -30,6 +30,7 @@ shot dark-library-empty 4 -tab library
 shot dark-playlists-empty 4 -tab library -chip playlists
 shot dark-sync-first 4 -tab sync
 shot dark-sync-ready 4 -tab sync -accounts YES -connected YES -pretend waits
+shot dark-sync-arrival 5 -tab sync -accounts YES -connected YES -pretend waits -sheet arrival
 shot dark-home-connected 4 -tab home -accounts YES -connected YES -pretend waits
 shot dark-library-connected 4 -tab library -accounts YES -connected YES -pretend waits
 shot dark-sync-running 8 -tab sync -accounts YES -connected YES -pretend slow
@@ -99,6 +100,16 @@ shot dark-downloads-metered 5 -tab sync -page downloads -metered YES
 shot dark-downloads-youtube 5 -tab sync -page downloads -youtube busy
 shot dark-album-tidal 7 -tab search -search 'marlow vane' -album YES -lossless busy
 shot dark-downloads-tidal 5 -tab sync -page downloads -lossless busy
+shot dark-home-online 10 -tab home -accounts YES -connected YES -pretend YES -online YES -onlineExplained YES
+shot dark-mode 6 -tab home -accounts YES -connected YES -pretend YES -online YES -sheet mode
+shot dark-library-online 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES
+shot dark-player-online 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES -sheet player
+shot dark-playlist-online 9 -tab library -chip playlists -playlist 'Quiet Hours' -accounts YES -connected YES -pretend YES -online YES
+shot dark-search-online 6 -tab search -search 'marlow vane' -online YES
+shot dark-search-album-online 7 -tab search -search 'marlow vane' -album YES -online YES
+shot dark-settings-playback 5 -tab settings -page playback -online YES
+shot dark-settings-storage 6 -tab settings -page storage -online YES
+shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless YES
 shot dark-home-liked 12 -tab home -accounts YES -connected YES -pretend YES -likes YES
 # Liked on Spotify only: they came first in the queue at this start.
 shot dark-liked-service 12 -tab library -chip liked -accounts YES -connected YES -pretend YES

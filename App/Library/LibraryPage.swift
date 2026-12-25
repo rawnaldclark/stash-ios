@@ -23,6 +23,7 @@ struct LibraryPage: View {
     @Environment(Player.self) private var player
     @Environment(SyncModel.self) private var sync
     @Environment(Accounts.self) private var accounts
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @AppStorage("library.sort") private var sort = SongSort.recentlyAdded
@@ -45,7 +46,7 @@ struct LibraryPage: View {
             let found = want.tracks.matching(want.query)
             songs = found.sorted(by: want.sort)
             liked = found.liked(and: want.serviceLikes)
-            recent = want.query.isEmpty ? Array(want.tracks.prefix(12)) : []
+            recent = want.query.isEmpty ? Array(want.tracks.sorted(by: .recentlyAdded).prefix(12)) : []
             artists = found.byArtist()
             albums = found.byAlbum()
         }
@@ -61,9 +62,9 @@ struct LibraryPage: View {
             chips
             if let lists { list(lists) } else { Spacer() }
         }
-        .task(id: Wanted(tracks: library.tracks, serviceLikes: sync.serviceLikes, query: query, sort: sort)) {
+        .task(id: Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sort: sort)) {
             // Off the main thread: a library of tens of thousands takes long enough to make typing stutter.
-            let want = Wanted(tracks: library.tracks, serviceLikes: sync.serviceLikes, query: query, sort: sort)
+            let want = Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sort: sort)
             let made = await Task.detached(priority: .userInitiated) { Lists(want) }.value
             guard !Task.isCancelled else { return }
             lists = made
@@ -87,7 +88,7 @@ struct LibraryPage: View {
         .task {
             await sync.load()
             #if DEBUG
-            if let name = UserDefaults.standard.string(forKey: "playlist") { openedPlaylist = sync.picked.first { $0.name == name } }
+            if let name = UserDefaults.standard.string(forKey: "playlist") { openedPlaylist = sync.shown.first { $0.name == name } }
             #endif
         }
     }
@@ -97,7 +98,7 @@ struct LibraryPage: View {
             Spacer()
             IconButton("shuffle", "Shuffle", size: 19) { player.shuffle((chip == .liked ? lists?.liked : lists?.songs) ?? []) }
                 .foregroundStyle(album.accent)
-                .disabled(library.tracks.isEmpty)
+                .disabled(library.songs.isEmpty)
             IconButton("plus", "Import audio files", size: 21) { picking = true }
                 .disabled(library.importing != nil)
             IconButton("magnifyingglass", "Search library", size: 19) {
@@ -196,8 +197,9 @@ struct LibraryPage: View {
             }
         case .liked:
             if lists.liked.isEmpty, !query.isEmpty { empty } else if lists.liked.isEmpty {
-                let isComing = sync.picked.contains { $0.kind == .liked }
-                nothing("No liked songs yet", isComing ? "Your liked songs show up here once they're downloaded." : "Songs you like show up here.")
+                let isComing = sync.shown.contains { $0.kind == .liked }
+                nothing("No liked songs yet", !isComing ? "Songs you like show up here." : streams.isOnline ? "Your liked songs show up here once they've been read."
+                        : "Your liked songs show up here once they're downloaded.")
             } else {
                 List { songRows(lists.liked) }.stashList()
             }
@@ -207,12 +209,13 @@ struct LibraryPage: View {
         }
     }
 
-    /// The playlists kept on this phone. The others are on the Sync tab.
+    /// The playlists kept on this phone, and all of them while Online. The others are on the Sync tab.
     @ViewBuilder private var playlists: some View {
-        let shown = sync.picked.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        let shown = sync.shown.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
         if shown.isEmpty {
             if query.isEmpty {
-                nothing("No playlists yet", accounts.connected.isEmpty ? "Connect Spotify or YouTube Music in the Sync tab, then choose the playlists to keep on this phone."
+                nothing("No playlists yet", streams.isOnline ? "Connect Spotify or YouTube Music in the Sync tab and sync, and your playlists show up here."
+                        : accounts.connected.isEmpty ? "Connect Spotify or YouTube Music in the Sync tab, then choose the playlists to keep on this phone."
                         : "Playlists you save from the Sync tab show up here.")
             } else { empty }
         } else {
@@ -260,7 +263,7 @@ struct LibraryPage: View {
 
     private func recentCard(_ track: Track) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Cover(name: track.artName, side: 144, corner: 12).padding(.bottom, 4)
+            SongCover(track: track, side: 144, corner: 12).padding(.bottom, 4)
             Text(track.title).stashFont(.body)
             Text(track.artist).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
         }
@@ -276,14 +279,14 @@ struct LibraryPage: View {
             ScrollView {
                 VStack(spacing: 12) {
                     Text("No songs yet").stashFont(.title)
-                    Text(isConnected ? "Songs from the playlists you save in the Sync tab show up here. You can also find songs in Search, or import audio files from this phone."
+                    Text(isConnected ? "Songs from \(streams.isOnline ? "your playlists" : "the playlists you save in the Sync tab") show up here. You can also find songs in Search, or import audio files from this phone."
                          : "Connect Spotify or YouTube Music and your playlists' songs show up here. You can also find songs in Search, or import audio files from this phone.")
                         .stashFont(.body)
                         .foregroundStyle(Color(palette.textSecondary))
                         .multilineTextAlignment(.center)
                         .padding(.bottom, 8)
                     Button { openTab(.sync) } label: {
-                        Text(isConnected ? "Choose playlists" : "Connect a music service")
+                        Text(!isConnected ? "Connect a music service" : streams.isOnline ? "Open Sync" : "Choose playlists")
                             .stashFont(.bodyStrong)
                             .foregroundStyle(album.onAccent)
                             .padding(.horizontal, 24)

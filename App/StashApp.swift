@@ -11,6 +11,7 @@ struct StashApp: App {
     @State private var sync: SyncModel
     @State private var downloads: Downloads
     @State private var downloadSettings: DownloadSettings
+    @State private var streams: Streams
     @State private var search: Search
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -26,8 +27,6 @@ struct StashApp: App {
         let ended = Crashes.shared.isOnScreen ? "; the last time it ended while it was on the screen" : ""
         Journal.shared.note("app", "started: \(Diagnostics.version) (\(Diagnostics.build)), \(Diagnostics.model), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)\(ended)")
         MXMetricManager.shared.add(Crashes.shared)
-        let player = Player(library: library)
-        _player = State(initialValue: player)
         #if DEBUG
         let accounts = DebugLaunch.accounts() ?? Accounts(isFresh: library.isNew), client = DebugLaunch.client()
         #else
@@ -45,6 +44,14 @@ struct StashApp: App {
         #endif
         _downloadSettings = State(initialValue: downloadSettings)
         #if DEBUG
+        let streams = DebugLaunch.streams(downloadSettings.source) ?? Streams(source: downloadSettings.source)
+        #else
+        let streams = Streams(source: downloadSettings.source)
+        #endif
+        _streams = State(initialValue: streams)
+        let player = Player(library: library, streams: streams)
+        _player = State(initialValue: player)
+        #if DEBUG
         let search = Search(catalog: DebugLaunch.catalog() ?? .youTube(send: Downloads.youTube))
         #else
         let search = Search(catalog: .youTube(send: Downloads.youTube))
@@ -58,6 +65,17 @@ struct StashApp: App {
         _downloads = State(initialValue: downloads)
         sync.onChange = { downloads.start() }
         sync.onLeave = { downloads.letGo() }
+        sync.isOnline = { streams.isOnline }
+        sync.onStreams = { library.show(streams: $0) }
+        streams.onModeChange = { Task { await sync.modeChanged() } }
+        streams.aacWhenNoFlac = { downloadSettings.choice.aacWhenNoFlac }
+        library.onDelete = {
+            Task {
+                await sync.load()
+                await sync.loadStreams()
+            }
+        }
+        Task { await sync.loadStreams() }
         downloads.onArrival = { Task { await sync.load() } }
         openAgain = {
             let isBack = library.open()
@@ -69,6 +87,7 @@ struct StashApp: App {
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
             downloadSettings.read()
+            streams.read()
             search.read()
             player.restore()
         }
@@ -87,6 +106,7 @@ struct StashApp: App {
                 .environment(sync)
                 .environment(downloads)
                 .environment(downloadSettings)
+                .environment(streams)
                 .environment(search)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -175,6 +195,21 @@ enum DebugLaunch {
         }
     }
 
+    /// `-online YES`: songs stream, and every one of them is three minutes of silence. No screenshot may ask the real YouTube, or Tidal.
+    static func streams(_ source: Lossless?) -> Streams? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil else { return nil }
+        let file = URL.temporaryDirectory.appending(path: "silence.m4a"), format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+        let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100 * 180)!
+        silence.frameLength = silence.frameCapacity
+        try? AVAudioFile(forWriting: file, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]).write(from: silence)
+        let sound = (try? Data(contentsOf: file)) ?? Data()
+        let finder = StreamFinder(tidal: nil, youtube: { _ in SoundFile(url: URL(string: "https://stash.invalid/silence")!, length: sound.count) }, send: { request in
+            let bounds = request.value(forHTTPHeaderField: "Range")?.dropFirst(6).split(separator: "-").compactMap { Int($0) } ?? [0, sound.count - 1]
+            return (sound.subdata(in: bounds[0]..<min(bounds[1] + 1, sound.count)), HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: nil, headerFields: nil)!)
+        }, cache: SongCache(folder: .temporaryDirectory.appending(path: "Songs"), limit: 500 << 20))
+        return Streams(source: source, finder: finder, watchesNetwork: false)
+    }
+
     /// A made-up catalogue: no screenshot may ask the real YouTube.
     static func catalog() -> Catalog? {
         guard UserDefaults.standard.string(forKey: "tab") != nil else { return nil }
@@ -232,18 +267,26 @@ enum DebugLaunch {
         guard let how = pretend, how != "waits" else { return }
         sync.start()
         if how == "slow" { try? await Task.sleep(for: .seconds(1)) } else { await sync.finish() }
-        if sync.picked.isEmpty { await sync.pick(sync.playlists(of: .spotify).filter { $0.kind == .playlist }.prefix(3).map(\.id), true) }
+        // Online every playlist is there without being picked.
+        if sync.picked.isEmpty, !UserDefaults.standard.bool(forKey: "online") { await sync.pick(sync.playlists(of: .spotify).filter { $0.kind == .playlist }.prefix(3).map(\.id), true) }
         // `-likes YES`: Spotify's liked songs are kept too.
         if UserDefaults.standard.bool(forKey: "likes") { await sync.pick(sync.playlists(of: .spotify).filter { $0.kind == .liked }.map(\.id), true) }
     }
 
     static func run(_ library: Library, _ player: Player, _ sync: SyncModel) async {
         await pretendSync(sync)
+        // `-stream YES`: the first song that isn't on this phone plays, from partway in.
+        if UserDefaults.standard.bool(forKey: "stream") {
+            await sync.loadStreams()
+            player.play(Array(library.streams.sorted { $0.title < $1.title }.prefix(20)))
+            for _ in 0..<50 where player.isBuffering { try? await Task.sleep(for: .milliseconds(100)) }
+            player.seek(to: player.duration * 0.4)
+        }
         guard UserDefaults.standard.bool(forKey: "demo") else { return }
         let files = (try? FileManager.default.contentsOfDirectory(at: .documentsDirectory.appending(path: "Demo"), includingPropertiesForKeys: nil)) ?? []
         if library.tracks.isEmpty {
             await library.add(files.sorted { $0.lastPathComponent < $1.lastPathComponent })
-            for t in library.tracks.prefix(2) { library.toggleLike(t.id) }
+            for t in library.tracks.prefix(2) { library.toggleLike(t) }
         }
         player.play(library.tracks, from: 1)
         player.seek(to: player.duration * 0.4)
@@ -252,7 +295,7 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "home") == "full" else { return }
         await sync.load()
         await sync.pick(sync.playlists.filter { $0.kind == .mix && !$0.isOn }.map(\.id), true)
-        if !library.tracks.contains(where: \.isLiked) { for t in library.tracks.prefix(2) { library.toggleLike(t.id) } }
+        if !library.tracks.contains(where: \.isLiked) { for t in library.tracks.prefix(2) { library.toggleLike(t) } }
     }
 }
 #endif

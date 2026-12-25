@@ -10,7 +10,7 @@ struct SongText: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Cover(name: track.artName, side: 48)
+            SongCover(track: track, side: 48)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(track.title).stashFont(.body).foregroundStyle(isCurrent ? album.ink : Color(palette.text))
@@ -48,6 +48,7 @@ struct SongRow: View {
     let play: () -> Void
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @Environment(Downloads.self) private var downloads
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var deleting = false
@@ -92,9 +93,11 @@ struct SongRow: View {
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(track) }
         Button("Add to queue", systemImage: "text.append") { player.addToQueue(track) }
         Button(track.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs", systemImage: track.isLiked ? "checkmark.circle.fill" : "plus.circle") {
-            library.toggleLike(track.id)
+            library.toggleLike(track)
         }
-        Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+        if let song = track.stream?.id {
+            Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) }
+        } else { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
     }
 }
 

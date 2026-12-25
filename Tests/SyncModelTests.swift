@@ -81,6 +81,34 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(songs.map(\.song.id), ["sq"])
     }
 
+    /// Online every playlist shows and is read; Offline only what is kept on this phone does.
+    func testOnlineEveryPlaylistIsThereWithItsSongs() async throws {
+        var isOnline = false, streams: [Track] = []
+        let m = model()
+        m.isOnline = { isOnline }
+        m.onStreams = { streams = $0 }
+        m.start()
+        await m.finish()
+        XCTAssertEqual(m.shown, [])
+        XCTAssertEqual(streams, [])
+        isOnline = true
+        await m.modeChanged()
+        await m.finish()
+        XCTAssertEqual(m.shown.map(\.ref), ["liked", "p", "q"])
+        XCTAssertEqual(m.picked, [])
+        XCTAssertEqual(Set(streams.map { $0.stream?.ref }), ["l", "sp", "sq"])
+        XCTAssertEqual(m.serviceLikes, streams.filter { $0.title == "L" }.map(\.id))
+        // A sync reads what is new, without its being picked.
+        await service.set(names: ["p", "q", "r"])
+        m.start()
+        await m.finish()
+        XCTAssertEqual(streams.count, 4)
+        isOnline = false
+        await m.modeChanged()
+        XCTAssertEqual(streams, [])
+        XCTAssertEqual(m.serviceLikes, [])
+    }
+
     /// Library's Liked list shows them.
     func testAServicesLikedSongsAreKnownOnceTheyAreHere() async throws {
         let path = folder.appending(path: "library.db").path(percentEncoded: false), m = model()

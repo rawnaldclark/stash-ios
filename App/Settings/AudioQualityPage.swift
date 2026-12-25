@@ -1,16 +1,15 @@
 import StashKit
 import SwiftUI
 
-/// Settings › Audio & Quality: what downloads are (Android's SettingsAudioQualityScreen, the part an iPhone has so far).
+/// Settings › Audio & Quality: what streams and downloads are (Android's SettingsAudioQualityScreen, the part an iPhone has so far).
 struct AudioQualityPage: View {
     @Environment(DownloadSettings.self) private var settings
+    @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
-    @Environment(\.album) private var album
-    @Environment(\.dismiss) private var dismiss
     @State private var sheet = UserDefaults.standard.string(forKey: "sheet").flatMap(Sheet.init)
 
     private enum Sheet: String, Identifiable {
-        case quality, flac
+        case quality, flac, wifi, cellular
         var id: Self { self }
     }
 
@@ -18,35 +17,23 @@ struct AudioQualityPage: View {
         @Bindable var settings = settings
         let choice = settings.choice
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                IconButton("chevron.left", "Back", size: 19) { dismiss() }
-                Text("Audio & Quality").stashFont(.title).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 8)
+            PageHeader(title: "Audio & Quality")
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Downloads")
-                        .textCase(.uppercase)
-                        .stashFont(.section)
-                        .kerning(1)
-                        .foregroundStyle(album.ink)
-                        .padding(.horizontal, 4)
-                        .padding(.top, 18)
-                        .padding(.bottom, 8)
-                        .accessibilityAddTraits(.isHeader)
+                    SettingsLabel("Streaming")
+                    streaming(choice)
+                    SettingsLabel("Downloads")
                     VStack(spacing: 0) {
-                        value("Download quality", Self.name(choice.quality)) { sheet = .quality }
+                        SettingsValueRow(title: "Download quality", now: Self.name(choice.quality)) { sheet = .quality }
                         if choice.quality == .lossless {
-                            line
-                            value("FLAC quality", choice.hiRes ? "Hi-Res" : "CD") { sheet = .flac }
-                            line
-                            toggle("Tidal AAC when no FLAC", "Tidal's 320 kbps AAC when there's no FLAC", $settings.choice.aacWhenNoFlac)
+                            SettingsLine()
+                            SettingsValueRow(title: "FLAC quality", now: choice.hiRes ? "Hi-Res" : "CD") { sheet = .flac }
+                            SettingsLine()
+                            SettingsToggleRow("Tidal AAC when no FLAC", "Tidal's 320 kbps AAC when there's no FLAC", $settings.choice.aacWhenNoFlac)
                         }
                         if choice.quality != .youtube {
-                            line
-                            toggle("Lossy fallback", choice.quality == .aac ? "YouTube, when Tidal has no AAC" : "YouTube, when there's no lossless match",
+                            SettingsLine()
+                            SettingsToggleRow("Lossy fallback", choice.quality == .aac ? "YouTube, when Tidal has no AAC" : "YouTube, when there's no lossless match",
                                    $settings.choice.youtubeFallback)
                         }
                     }
@@ -71,15 +58,20 @@ struct AudioQualityPage: View {
                         .init(.aac, Self.name(.aac), "Tidal's 320 kbps. Uses your daily allowance."),
                         .init(.youtube, Self.name(.youtube), "YouTube's AAC. Smallest files."),
                     ], selected: choice.quality) { settings.choice.quality = $0 }
-                case .flac:
-                    ChoiceSheet(title: "FLAC quality", choices: [
-                        .init(true, "Hi-Res (24-bit/96 kHz)", "~70 MB / 4 min"),
-                        .init(false, "CD (16-bit/44.1 kHz)", "~28 MB / 4 min"),
-                    ], selected: choice.hiRes) { settings.choice.hiRes = $0 }
+                case .flac: flac("FLAC quality", choice.hiRes) { settings.choice.hiRes = $0 }
+                case .wifi: flac("Streaming on Wi-Fi", streams.wifiHiRes) { streams.wifiHiRes = $0 }
+                case .cellular: flac("Streaming on cellular", streams.cellularHiRes) { streams.cellularHiRes = $0 }
                 }
             }
             .stashTheme()
         }
+    }
+
+    private func flac(_ title: String, _ hiRes: Bool, _ pick: @escaping (Bool) -> Void) -> some View {
+        ChoiceSheet(title: title, choices: [
+            .init(true, "Hi-Res (24-bit/96 kHz)", "~70 MB / 4 min"),
+            .init(false, "CD (16-bit/44.1 kHz)", "~28 MB / 4 min"),
+        ], selected: hiRes, pick: pick)
     }
 
     static func name(_ quality: DownloadChoice.Quality) -> String {
@@ -90,36 +82,32 @@ struct AudioQualityPage: View {
         }
     }
 
-    private var line: some View { Rectangle().fill(Color(palette.glassBorder)).frame(height: 1) }
-
-    /// A row that says what is picked and opens the choices (Android's SettingsValueRow).
-    private func value(_ title: String, _ now: String, _ open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                Text(title).stashFont(.body).foregroundStyle(Color(palette.text))
-                Spacer(minLength: 0)
-                Text(now).stashFont(.body).foregroundStyle(album.ink).lineLimit(1)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
+    /// How songs that aren't on this phone sound (Android's Streaming section).
+    private func streaming(_ choice: DownloadChoice) -> some View {
+        @Bindable var settings = settings
+        @Bindable var streams = streams
+        return VStack(spacing: 0) {
+            SettingsToggleRow("Lossless", streams.isLossless ? "Streams in FLAC" : "Off: songs play from YouTube", $streams.isLossless)
+            if streams.isLossless {
+                SettingsLine()
+                SettingsValueRow(title: "On Wi-Fi", now: streams.wifiHiRes ? "Hi-Res" : "CD") { sheet = .wifi }
+                SettingsLine()
+                // Data saver has the say on mobile data: there is no FLAC then.
+                SettingsValueRow(title: "On cellular", now: streams.savesData ? "Data saver" : streams.cellularHiRes ? "Hi-Res" : "CD", isOn: !streams.savesData) { sheet = .cellular }
             }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 14)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// A row with a switch (Android's SettingsToggleRow).
-    private func toggle(_ title: String, _ note: String, _ isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).stashFont(.body).foregroundStyle(Color(palette.text))
-                Text(note).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+            SettingsLine()
+            SettingsToggleRow("Data saver", "On mobile data: lower quality streams. Downloads unaffected.", $streams.savesData)
+            if streams.isLossless {
+                SettingsLine()
+                SettingsToggleRow("Prefer Tidal AAC while streaming", "Smaller streams when Tidal has the song", $streams.prefersAAC)
+                // One switch for streams and downloads: with lossless downloads it is among theirs.
+                if choice.quality != .lossless {
+                    SettingsLine()
+                    SettingsToggleRow("Tidal AAC when no FLAC", "Tidal's 320 kbps AAC when there's no FLAC", $settings.choice.aacWhenNoFlac)
+                }
             }
         }
-        .tint(album.accent)
-        .padding(.horizontal, 15)
-        .padding(.vertical, 14)
+        .glassCard()
     }
 }
 

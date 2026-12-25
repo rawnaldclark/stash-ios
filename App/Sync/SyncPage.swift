@@ -12,7 +12,11 @@ struct SyncPage: View {
     @State private var historyOpen = UserDefaults.standard.string(forKey: "page") == "history"
     @State private var downloadsOpen = UserDefaults.standard.string(forKey: "page") == "downloads"
     @Environment(Downloads.self) private var downloads
+    @Environment(Streams.self) private var streams
     @State private var scheduleOpen = UserDefaults.standard.string(forKey: "sheet") == "schedule"
+    @State private var arrivalOpen = UserDefaults.standard.string(forKey: "sheet") == "arrival"
+    /// The listener has said how their music is to arrive.
+    @AppStorage("arrivalChosen") private var isArrivalChosen = false
 
     private var expired: [Service] { accounts.connected.filter { if case .expired = accounts.state($0) { true } else { false } } }
 
@@ -65,7 +69,7 @@ struct SyncPage: View {
             Spacer()
             if sync.isSyncing {
                 Button("Stop") { sync.stop() }.stashFont(.bodyStrong).frame(minWidth: 44, minHeight: 44)
-            }
+            } else { ModeChip().padding(.trailing, -8) }
         }
         .frame(minHeight: 44)
         .padding(.top, 12)
@@ -109,9 +113,18 @@ struct SyncPage: View {
         VStack(alignment: .leading, spacing: 10) {
             title("Bring your music in", size: 34)
             note("Tap Sync, then choose the playlists, mixes and liked songs to keep on this phone.").padding(.bottom, 12)
-            Pill(title: "Sync now") { sync.start() }
+            Pill(title: "Sync now") { if isArrivalChosen { sync.start() } else { arrivalOpen = true } }
         }
         .padding(.top, 40)
+        .sheet(isPresented: $arrivalOpen) { ArrivalSheet(services: accounts.connected) { arrive(streaming: $0) }.stashTheme() }
+    }
+
+    /// The first sync begins either way. Without streaming nothing would show for it, so the playlists to save are opened meanwhile.
+    private func arrive(streaming: Bool) {
+        isArrivalChosen = true
+        streams.isOnline = streaming
+        sync.start()
+        if !streaming { choosing = accounts.connected.first }
     }
 
     private func onThisPhone(_ connected: [Service]) -> some View {
@@ -120,7 +133,7 @@ struct SyncPage: View {
             title("On this phone").padding(.bottom, 6)
             // Read again each minute, so it doesn't stay as it was first drawn.
             TimelineView(.everyMinute) { _ in note(summary(picked)) }.padding(.bottom, 16)
-            if picked.isEmpty { note("Nothing saved yet.") }
+            if picked.isEmpty { note(streams.isOnline ? "Nothing saved yet. Your music streams, and what you save here plays without a connection too." : "Nothing saved yet.") }
             ForEach(picked.prefix(5)) { playlist in
                 Button { opened = playlist } label: { savedRow(playlist) }.buttonStyle(Pressed())
             }

@@ -6,6 +6,13 @@ public struct DashPlan: Equatable, Sendable {
     public let pieces: [URL]
     /// How long the pieces play, when the list says: a 30-second preview shows here before anything is fetched.
     public let durationMs: Int?
+    /// How long each piece plays, in [timescale]ths of a second; empty when the list leaves one out.
+    public let ticks: [Int]
+    public let timescale: Int
+
+    public init(first: URL, pieces: [URL], durationMs: Int?, ticks: [Int] = [], timescale: Int = 1) {
+        self.first = first; self.pieces = pieces; self.durationMs = durationMs; self.ticks = ticks; self.timescale = timescale
+    }
 }
 
 /// A list of pieces Stash can't read, in words. The download fails then; it never guesses.
@@ -42,7 +49,7 @@ public enum Dash {
         guard let open = tag(b, "segmenttimeline", in: 0..<b.count), let close = tag(b, "segmenttimeline", closing: true, in: open.end..<b.count) else {
             throw DashProblem("no SegmentTimeline")
         }
-        var count = 0, units: Int? = 0, at = open.end
+        var count = 0, ticks: [Int]? = [], at = open.end
         while let s = tag(b, "s", in: at..<close.start) {
             at = s.end
             let said = attributes(b, s.attributes)
@@ -56,13 +63,13 @@ public enum Dash {
             count += 1 + again
             guard count <= most else { throw DashProblem("too many pieces") }
             // One piece without a length leaves the whole length unknown, not the plan.
-            if let d = said["d"].flatMap({ Int($0) }), (1...longest).contains(d), let so = units { units = so + d * (1 + again) } else { units = nil }
+            if let d = said["d"].flatMap({ Int($0) }), (1...longest).contains(d), ticks != nil { ticks! += repeatElement(d, count: 1 + again) } else { ticks = nil }
         }
         guard count > 0 else { throw DashProblem("an empty SegmentTimeline") }
 
         let base = try self.base(b, address)
         return DashPlan(first: try whole(first, base), pieces: try (0..<count).map { try whole(try numbered(media, start + $0), base) },
-                        durationMs: timescale > 0 ? units.map { $0 * 1000 / timescale } : nil)
+                        durationMs: timescale > 0 ? ticks.map { $0.reduce(0, +) * 1000 / timescale } : nil, ticks: ticks ?? [], timescale: timescale)
     }
 
     // MARK: The text

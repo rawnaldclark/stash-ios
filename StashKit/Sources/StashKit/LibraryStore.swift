@@ -43,6 +43,7 @@ public final class LibraryStore {
         downloadsSchema,
         lostSchema,
         accountsSchema + stackingSchema + undoSchema + halfReadSchema,
+        streamsSchema,
     ]
 
     let db: Database
@@ -100,6 +101,7 @@ public final class LibraryStore {
     public func remove(_ id: Int64) throws {
         try db.transaction {
             for song in try db.query("SELECT id FROM songs WHERE track_id = ?", [.int(id)], { $0.int(0) }) { try leaveOut(song, because: nil, at: Date()) }
+            try takeBack(from: id)
             try db.run("DELETE FROM tracks WHERE id = ?", [.int(id)])
         }
     }

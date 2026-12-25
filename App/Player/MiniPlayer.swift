@@ -16,7 +16,7 @@ struct MiniPlayer: View {
         if let track = player.current {
             HStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Cover(name: track.artName, side: 44, corner: 6)
+                    SongCover(track: track, side: 44, corner: 6)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(track.title).stashFont(.bodyStrong)
                         Text(track.artist).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
@@ -89,14 +89,17 @@ struct PlayButton: View {
 
     var body: some View {
         Button { player.toggle() } label: {
-            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: glyph))
-                .foregroundStyle(album.onAccent)
-                .frame(width: side, height: side)
-                .background(album.accent, in: Circle())
+            ZStack {
+                if player.isBuffering { ProgressView().tint(album.onAccent) } else {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: glyph)).foregroundStyle(album.onAccent)
+                }
+            }
+            .frame(width: side, height: side)
+            .background(album.accent, in: Circle())
         }
         .buttonStyle(Pressed())
         .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+        .accessibilityValue(player.isBuffering ? "Loading" : "")
     }
 }
 

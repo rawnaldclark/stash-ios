@@ -13,7 +13,7 @@ struct GroupRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Cover(name: group.tracks.first { $0.artName != nil }?.artName, side: 56, corner: group.artist == nil ? 28 : 8)
+            SongCover(track: group.tracks.first { $0.art != nil }, side: 56, corner: group.artist == nil ? 28 : 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.name).stashFont(.body)
                 Text(describe(group, count: group.tracks.count)).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
@@ -36,7 +36,7 @@ struct GroupPage: View {
     /// As the library has them now: one may have been liked or deleted since the page opened.
     private var tracks: [Track] {
         let ids = Set(group.tracks.map(\.id))
-        return library.tracks.filter { ids.contains($0.id) }.sorted(by: group.artist == nil ? .album : .title)
+        return library.songs.filter { ids.contains($0.id) }.sorted(by: group.artist == nil ? .album : .title)
     }
 
     var body: some View {
@@ -62,7 +62,7 @@ struct GroupPage: View {
 
     private func header(_ tracks: [Track]) -> some View {
         VStack(spacing: 6) {
-            Cover(name: tracks.first { $0.artName != nil }?.artName, side: 200, corner: group.artist == nil ? 100 : 12)
+            SongCover(track: tracks.first { $0.art != nil }, side: 200, corner: group.artist == nil ? 100 : 12)
             Text(group.name)
                 .stashFont(.headline)
                 .multilineTextAlignment(.center)
@@ -77,18 +77,22 @@ struct GroupPage: View {
 
 /// Play and Shuffle, over a list of songs.
 struct PlayButtons: View {
-    let tracks: [Track]
+    let tracks: () -> [Track]
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
+
+    init(tracks: [Track]) { self.tracks = { tracks } }
+    /// [found]: songs that are looked up in the library only when they are to play.
+    init(found: @escaping () -> [Track]) { tracks = found }
 
     var body: some View {
         HStack(spacing: 12) {
             button("Play", "play.fill", fill: album.accent, ink: album.onAccent) {
                 player.setShuffled(false)
-                player.play(tracks)
+                player.play(tracks())
             }
-            button("Shuffle", "shuffle", fill: Color(palette.elevated), ink: Color(palette.text)) { player.shuffle(tracks) }
+            button("Shuffle", "shuffle", fill: Color(palette.elevated), ink: Color(palette.text)) { player.shuffle(tracks()) }
         }
         .padding(.top, 10)
     }

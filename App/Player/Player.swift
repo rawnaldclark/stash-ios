@@ -3,22 +3,38 @@ import MediaPlayer
 import Observation
 import StashKit
 
-/// Plays the queue through AVAudioEngine, so the equalizer and tuning can sit in the chain later, as on Android.
+/// Plays the queue through AVAudioEngine, so the equalizer and tuning can sit in the chain later, as on Android. A song's sound comes from its
+/// file on this phone, or streams (`StreamReader`).
 /// The next song is handed over a few seconds early, so songs of one format run together without a gap.
 @MainActor @Observable
 final class Player {
     private(set) var queue = PlayQueue()
+    /// The listener wants it to play. While the sound of a song that streams isn't here yet, `isBuffering` is true too.
     private(set) var isPlaying = false
+    private(set) var isBuffering = false
     private(set) var position = 0.0
     private(set) var duration = 0.0
+    /// What the playing song's sound is, when it streams.
+    private(set) var about: SoundAbout?
 
     var current: Track? { queue.current?.track }
 
     @ObservationIgnored private let library: Library
+    @ObservationIgnored private let streams: Streams?
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let node = AVAudioPlayerNode()
-    @ObservationIgnored private var sounding: Sounding?
-    @ObservationIgnored private var handedOver: (id: UUID, file: AVAudioFile)?
+    @ObservationIgnored private var sounding: Voice?
+    @ObservationIgnored private var handedOver: Voice?
+    /// The song that streams next, being found while this one still plays.
+    @ObservationIgnored private var ahead: Ahead?
+    /// Finds the sound of the song that is to stream now.
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    /// How many seconds of a stream have to be here before it plays: more after it ran dry.
+    @ObservationIgnored private var enough = Player.toStart
+    /// How many songs in a row couldn't be played.
+    @ObservationIgnored private var misses = 0
+    /// The place in the queue whose stream was opened once more, because it stopped working.
+    @ObservationIgnored private var openedAgain: UUID?
     /// Raised whenever what was scheduled is thrown away: the ends it reports no longer count.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var resumeAfterInterruption = false
@@ -28,16 +44,80 @@ final class Player {
     @ObservationIgnored private var keptQueue: SavedQueue?
     @ObservationIgnored private var keptPosition = 0.0
 
-    /// The song in the engine: where in the file it began, and which of the node's own samples that was.
-    private struct Sounding { let file: AVAudioFile; let start: AVAudioFramePosition; let nodeStart: AVAudioFramePosition }
+    private static let toStart = 0.8, toGoOn = 4.0
 
-    init(library: Library) {
+    /// A song in the engine, everything counted in its own samples.
+    @MainActor private final class Voice {
+        /// Its place in the queue.
+        let id: UUID
+        let format: AVAudioFormat
+        /// Where in the song it began, and how long the song is.
+        let start, length: AVAudioFramePosition
+        /// Which of the node's own samples it began at.
+        var nodeStart: AVAudioFramePosition
+        /// How much of it the engine has been given, and whether that is all there is.
+        var given: AVAudioFramePosition = 0
+        var isWhole = false
+        /// What gives it its sound, when it streams, and who fetches it.
+        let reader: StreamReader?
+        var feeding: Task<Void, Never>?
+
+        init(_ id: UUID, _ format: AVAudioFormat, start: AVAudioFramePosition, length: AVAudioFramePosition, nodeStart: AVAudioFramePosition, reader: StreamReader? = nil) {
+            self.id = id; self.format = format; self.start = start; self.length = length; self.nodeStart = nodeStart; self.reader = reader
+        }
+
+        var seconds: Double { Double(length) / format.sampleRate }
+
+        func end() {
+            feeding?.cancel()
+            if let reader { Task { await reader.close() } }
+        }
+    }
+
+    @MainActor private final class Ahead {
+        let id: UUID, track: Int64
+        let work: Task<StreamReader, any Error>
+        var reader: StreamReader?
+
+        init(_ id: UUID, _ track: Track, _ streams: Streams) {
+            self.id = id
+            self.track = track.id
+            work = Task {
+                let reader = try await streams.open(track)
+                try await reader.prepare()
+                return reader
+            }
+            Task { [weak self, work] in
+                let found = try? await work.value
+                self?.reader = found
+            }
+        }
+
+        func end() {
+            work.cancel()
+            Task { [work] in
+                let found = try? await work.value
+                await found?.close()
+            }
+        }
+    }
+
+    init(library: Library, streams: Streams? = nil) {
         self.library = library
+        self.streams = streams
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: nil)
         listen()
         takeRemoteCommands()
+        library.onArrival = { [weak self] in self?.arrived($0, $1) }
         restore()
+    }
+
+    /// A song of the queue that streams has a file now. What plays goes on as it is.
+    private func arrived(_ song: Int64, _ track: Track) {
+        guard queue.entries.contains(where: { $0.track.id == -song }) else { return }
+        queue.replace(-song, with: track)
+        keepQueue()
     }
 
     // MARK: Between launches
@@ -48,8 +128,9 @@ final class Player {
 
     /// The last queue, on its song and place, paused.
     func restore() {
-        guard current == nil, let data = try? Data(contentsOf: queueFile), let saved = try? JSONDecoder().decode(SavedQueue.self, from: data),
-              let (found, keptSong) = PlayQueue.restored(saved, from: library.tracks) else { return }
+        guard current == nil, let data = try? Data(contentsOf: queueFile), let saved = try? JSONDecoder().decode(SavedQueue.self, from: data) else { return }
+        let known = library.songs(for: saved)
+        guard let (found, keptSong) = PlayQueue.restored(saved, from: known.songs, files: known.files) else { return }
         queue = found
         keptQueue = saved
         let kept = (try? Data(contentsOf: positionFile)).flatMap { try? JSONDecoder().decode(KeptPosition.self, from: $0) }
@@ -73,8 +154,9 @@ final class Player {
     func play(_ tracks: [Track], from start: Int = 0) {
         guard !tracks.isEmpty else { return }
         var rng = SystemRandomNumberGenerator()
-        queue.play(tracks, from: start, using: &rng)
-        load(playing: true)
+        queue.play(tracks.map(library.arrival), from: start, using: &rng)
+        misses = 0
+        load(playing: true, isAsked: true)
     }
 
     func shuffle(_ tracks: [Track]) {
@@ -86,7 +168,7 @@ final class Player {
 
     func resume() {
         guard current != nil, !isPlaying else { return }
-        if sounding == nil { load(at: position, playing: true) } else { start() }
+        if sounding == nil, opening == nil { load(at: position, playing: true, isAsked: true) } else { start() }
     }
 
     func pause() {
@@ -95,6 +177,7 @@ final class Player {
         node.pause()
         engine.pause()
         isPlaying = false
+        isBuffering = false
         stopTicking()
         publish()
     }
@@ -106,11 +189,12 @@ final class Player {
         if now() > 3 || !queue.goBack() { seek(to: 0) } else { load(playing: isPlaying) }
     }
 
-    func jump(to id: UUID) { if queue.jump(to: id) { load(playing: true) } }
+    func jump(to id: UUID) { if queue.jump(to: id) { misses = 0; load(playing: true, isAsked: true) } }
 
     func seek(to seconds: Double) {
         guard current != nil else { return }
-        load(at: min(max(0, seconds), max(0, duration - 0.05)), playing: isPlaying)
+        let place = duration > 0 ? min(max(0, seconds), max(0, duration - 0.05)) : max(0, seconds)
+        if let voice = sounding, voice.reader != nil { again(voice, at: place) } else { load(at: place, playing: isPlaying) }
     }
 
     func setShuffled(_ on: Bool) {
@@ -141,6 +225,7 @@ final class Player {
 
     private func stop() {
         discard()
+        dropAhead()
         queue = PlayQueue()
         isPlaying = false
         position = 0
@@ -153,32 +238,39 @@ final class Player {
     private func edit(_ change: (inout PlayQueue) -> Void) {
         change(&queue)
         keepQueue()
-        if let handedOver, handedOver.id != queue.following()?.id { load(at: now(), playing: isPlaying) }
+        if let handedOver, handedOver.id != queue.following()?.id { seek(to: now()) }
     }
 
     private func discard() {
         generation += 1
-        handedOver = nil
-        sounding = nil
+        opening?.cancel()
+        opening = nil
+        sounding?.end()
+        handedOver?.end()
+        (sounding, handedOver, about) = (nil, nil, nil)
+        isBuffering = false
         node.stop()
     }
 
-    /// Puts the queue's current song in the engine. One that can't be opened is passed over.
-    private func load(at seconds: Double = 0, playing: Bool) {
+    /// Puts the queue's current song in the engine. One that can't be opened is passed over. [isAsked]: the listener chose this very song: when
+    /// it can't stream now they are told so, and nothing else plays in its place.
+    private func load(at seconds: Double = 0, playing: Bool, isAsked: Bool = false) {
         discard()
         var seconds = seconds
         for _ in queue.entries {
-            guard let track = current else { break }
+            guard let entry = queue.current else { break }
+            if ahead?.id != entry.id { dropAhead() }
+            let track = library.current(entry.track)
+            guard track.isHere else { return stream(entry, at: seconds, playing: playing, isAsked: isAsked) }
             if let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0 {
-                let rate = file.processingFormat.sampleRate
-                let start = min(AVAudioFramePosition(seconds * rate), file.length - 1)
-                if node.outputFormat(forBus: 0) != file.processingFormat {
-                    engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
-                }
-                sounding = Sounding(file: file, start: start, nodeStart: 0)
-                duration = Double(file.length) / rate
+                let rate = file.processingFormat.sampleRate, start = min(AVAudioFramePosition(seconds * rate), file.length - 1)
+                let voice = Voice(entry.id, file.processingFormat, start: start, length: file.length, nodeStart: 0)
+                connect(voice.format)
+                sounding = voice
+                duration = voice.seconds
                 position = Double(start) / rate
-                schedule(file, from: start)
+                schedule(file, voice)
+                misses = 0
                 isPlaying = false
                 if playing { self.start() } else { stopTicking(); publish() }
                 return
@@ -189,44 +281,67 @@ final class Player {
             seconds = 0
             guard queue.advance(skipping: true) else { break }
         }
+        halt()
+    }
+
+    private func halt() {
+        discard()
         isPlaying = false
         stopTicking()
         publish()
     }
 
-    private func start() {
+    private func connect(_ format: AVAudioFormat) {
+        if node.outputFormat(forBus: 0) != format { engine.connect(node, to: engine.mainMixerNode, format: format) }
+    }
+
+    /// The audio session and the engine, ready to play. In the background they also keep Stash going while a stream is fetched.
+    private func wake() -> Bool {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
             if !engine.isRunning { try engine.start() }
-            node.play()
-            isPlaying = true
-            startTicking()
+            return true
         } catch {
             isPlaying = false
+            isBuffering = false
             stopTicking()
             library.message = "Playback couldn't start. \(error.localizedDescription)"
             Self.note("couldn't start: \(Journal.words(error))")
+            return false
+        }
+    }
+
+    private func start() {
+        if wake() {
+            isPlaying = true
+            isBuffering = !hasEnough
+            if !isBuffering { node.play() }
+            startTicking()
         }
         publish()
     }
 
-    private func schedule(_ file: AVAudioFile, from start: AVAudioFramePosition) {
+    private func schedule(_ file: AVAudioFile, _ voice: Voice) {
         let generation = generation
-        node.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil,
-                             completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
+        voice.given = file.length - voice.start
+        voice.isWhole = true
+        node.scheduleSegment(file, startingFrame: voice.start, frameCount: AVAudioFrameCount(voice.given), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
             Task { @MainActor in self?.ended(generation) }
         }
     }
 
     private func ended(_ generation: Int) {
         guard generation == self.generation, let done = sounding else { return }
-        if let track = current { library.countPlay(track.id) }
+        if let track = current { library.countPlay(track) }
         if let next = handedOver, next.id == queue.following()?.id, queue.advance() {
+            done.end()
             handedOver = nil
-            sounding = Sounding(file: next.file, start: 0, nodeStart: done.nodeStart + done.file.length - done.start)
-            duration = Double(next.file.length) / next.file.processingFormat.sampleRate
+            sounding = next
+            about = next.reader?.about
+            duration = next.seconds
+            enough = Self.toStart
             position = now()
             publish()
         } else if queue.advance() {
@@ -236,20 +351,209 @@ final class Player {
         }
     }
 
-    /// Hands the next song to the engine once this one is nearly over. Another format needs the engine set up again, at the change.
+    /// Hands the next song to the engine once this one is nearly over. Another format needs the engine set up again, at the change. One that
+    /// streams is looked for a little before that, and no earlier: a song skipped until then would have cost data, and some of the day's Tidal.
     private func handOver() {
-        guard handedOver == nil, let sounding, duration - position < 5, let next = queue.following(),
-              let file = try? AVAudioFile(forReading: library.fileURL(next.track)), file.length > 0,
-              file.processingFormat == sounding.file.processingFormat else { return }
-        handedOver = (next.id, file)
-        schedule(file, from: 0)
+        guard handedOver == nil, let sounding, let next = queue.following() else { return }
+        let left = duration - position, track = library.current(next.track), nodeStart = sounding.nodeStart + sounding.given
+        if track.isHere {
+            guard left < 5, sounding.isWhole, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0, file.processingFormat == sounding.format else { return }
+            let voice = Voice(next.id, sounding.format, start: 0, length: file.length, nodeStart: nodeStart)
+            handedOver = voice
+            schedule(file, voice)
+        } else if left < 25, let streams {
+            if ahead?.id != next.id || ahead?.track != track.id {
+                dropAhead()
+                ahead = Ahead(next.id, track, streams)
+            }
+            guard left < 12, sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
+            ahead = nil
+            let voice = Voice(next.id, sounding.format, start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
+            handedOver = voice
+            feed(voice)
+        }
     }
 
+    private func dropAhead() {
+        ahead?.end()
+        ahead = nil
+    }
+
+    // MARK: Songs that stream
+
+    /// Finds the sound of the song, and plays it once enough is here. One that isn't to play yet, as after a start of Stash, isn't looked for.
+    private func stream(_ entry: PlayQueue.Entry, at seconds: Double, playing: Bool, isAsked: Bool) {
+        let track = entry.track
+        duration = Double(track.durationMs) / 1000
+        // A service's word for how long a song is isn't exact.
+        position = seconds
+        isPlaying = playing
+        guard playing else { stopTicking(); return publish() }
+        let found = ahead?.track == track.id ? ahead?.work : nil
+        if found == nil { dropAhead() }
+        ahead = nil
+        guard wake() else { return publish() }
+        isBuffering = true
+        startTicking()
+        let generation = generation
+        opening = Task { [weak self, streams] in
+            do {
+                guard let streams else { throw Streams.Refusal.offline }
+                let reader: StreamReader
+                if let ready = try? await found?.value { reader = ready } else { reader = try await streams.open(track) }
+                guard let self, generation == self.generation else { return await reader.close() }
+                opening = nil
+                begin(entry.id, reader, at: seconds)
+            } catch {
+                guard let self, generation == self.generation else { return }
+                opening = nil
+                failed(error, isAsked: isAsked)
+            }
+        }
+        publish()
+    }
+
+    private func begin(_ id: UUID, _ reader: StreamReader, at seconds: Double, after before: Task<Void, Never>? = nil) {
+        let rate = reader.format.sampleRate, length = AVAudioFramePosition(reader.length), start = max(0, min(AVAudioFramePosition(seconds * rate), length - 1))
+        let voice = Voice(id, reader.format, start: start, length: length, nodeStart: 0, reader: reader)
+        connect(voice.format)
+        sounding = voice
+        about = reader.about
+        duration = voice.seconds
+        position = Double(start) / rate
+        enough = Self.toStart
+        feed(voice, after: before)
+        publish()
+    }
+
+    /// The same stream from another place. Whatever was fetching for it stops first: only one may read at a time.
+    private func again(_ voice: Voice, at seconds: Double) {
+        guard let reader = voice.reader else { return }
+        voice.feeding?.cancel()
+        sounding = nil
+        discard()
+        begin(voice.id, reader, at: seconds, after: voice.feeding)
+        guard isPlaying else { return }
+        if wake() { isBuffering = true; startTicking() }
+        publish()
+    }
+
+    /// Gives the engine the song's sound, up to twenty seconds ahead, until the song is over.
+    private func feed(_ voice: Voice, after before: Task<Void, Never>? = nil) {
+        guard let reader = voice.reader else { return }
+        let generation = generation, start = Int(voice.start)
+        voice.feeding = Task { [weak self] in
+            await before?.value
+            // The one before the last that came: only when nothing follows is it known to be the end.
+            var held: AVAudioPCMBuffer?, tries = 0, hasStarted = false
+            while !Task.isCancelled {
+                do {
+                    if !hasStarted { try await reader.start(at: start) }
+                    hasStarted = true
+                    let next = try await reader.next()
+                    guard let self, !Task.isCancelled, generation == self.generation else { return }
+                    tries = 0
+                    if let held { give(held, of: voice, isLast: next == nil) }
+                    guard let next else {
+                        if held == nil { return broke(UnknownSound("nothing to play"), voice) }
+                        voice.isWhole = true
+                        return goOn()
+                    }
+                    held = next.buffer
+                    goOn()
+                    while left(in: voice) > 20 {
+                        try await Task.sleep(for: .milliseconds(500))
+                        guard generation == self.generation else { return }
+                    }
+                } catch {
+                    guard let self, !Task.isCancelled, generation == self.generation else { return }
+                    // A tunnel: what is here plays on, and for a minute or so after that the rest is asked for again.
+                    guard error is URLError, tries < 20 else { return broke(error, voice) }
+                    if tries == 0 { Self.note("the stream stopped: \(Journal.words(error))") }
+                    tries += 1
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
+        }
+    }
+
+    private func give(_ buffer: AVAudioPCMBuffer, of voice: Voice, isLast: Bool) {
+        voice.given += AVAudioFramePosition(buffer.frameLength)
+        guard isLast else { return node.scheduleBuffer(buffer, completionHandler: nil) }
+        let generation = generation
+        node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
+            Task { @MainActor in self?.ended(generation) }
+        }
+    }
+
+    /// How many seconds the engine can play before it needs more of [voice].
+    private func left(in voice: Voice) -> Double {
+        guard let sounding else { return 0 }
+        let rate = sounding.format.sampleRate, at = sounding.nodeStart + AVAudioFramePosition(now() * rate) - sounding.start
+        return Double(voice.nodeStart + voice.given - at) / rate
+    }
+
+    private var hasEnough: Bool { sounding.map { $0.isWhole || left(in: $0) >= enough } ?? false }
+
+    /// More has come in: a song that waited for it plays.
+    private func goOn() {
+        guard isPlaying, isBuffering, hasEnough else { return }
+        guard wake() else { return publish() }
+        node.play()
+        isBuffering = false
+        misses = 0
+        publish()
+    }
+
+    /// The engine is about to run out of a song that streams: it waits until there is enough again.
+    private func watch() {
+        guard let sounding, !isBuffering, !sounding.isWhole, left(in: sounding) < 0.25 else { return }
+        // The node counts on while it has nothing to play: what comes next begins where it is then.
+        if let time = node.lastRenderTime, time.isSampleTimeValid, let played = node.playerTime(forNodeTime: time) {
+            sounding.nodeStart += max(0, played.sampleTime - sounding.nodeStart - sounding.given)
+        }
+        position = now()
+        node.pause()
+        isBuffering = true
+        enough = Self.toGoOn
+        Self.note("waits for the stream")
+        publish()
+    }
+
+    /// A stream that stopped working is opened once more, where it is: its source may give another address, or another may have the song.
+    private func broke(_ error: any Error, _ voice: Voice) {
+        guard voice === sounding else { handedOver = nil; return voice.end() }
+        position = now()
+        guard openedAgain != voice.id, !(error is URLError) else { return failed(error, isAsked: false) }
+        openedAgain = voice.id
+        Self.note("the stream is opened again: \(Journal.words(error))")
+        load(at: position, playing: isPlaying)
+    }
+
+    /// The song can't stream now. When nothing can, what is on this phone still plays; when it is only this song, the next one does.
+    private func failed(_ error: any Error, isAsked: Bool) {
+        guard let track = current else { return }
+        let isGone = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .timedOut, .cannotFindHost, .cannotConnectToHost].contains((error as? URLError)?.code)
+        if let refusal = error as? Streams.Refusal ?? (isGone ? .connection : nil) {
+            if !isAsked, let next = queue.upNext.first(where: { library.current($0.track).isHere }), queue.jump(to: next.id) { return load(playing: isPlaying) }
+            library.message = isAsked ? refusal.words : refusal.rest
+            return halt()
+        }
+        library.message = "Couldn't play \(track.title)"
+        Self.note("song \(track.stream?.id ?? track.id) didn't stream: \(Journal.words(error))")
+        misses += 1
+        // Three in a row: it isn't the songs.
+        guard misses < 3, queue.advance(skipping: true) else { return halt() }
+        load(playing: isPlaying)
+    }
+
+    // MARK: The clock
+
     private func now() -> Double {
-        guard isPlaying, let sounding, let time = node.lastRenderTime, time.isSampleTimeValid,
+        guard isPlaying, !isBuffering, let sounding, let time = node.lastRenderTime, time.isSampleTimeValid,
               let played = node.playerTime(forNodeTime: time) else { return position }
         let frame = sounding.start + played.sampleTime - sounding.nodeStart
-        return min(max(0, Double(frame) / sounding.file.processingFormat.sampleRate), duration)
+        return min(max(0, Double(frame) / sounding.format.sampleRate), duration)
     }
 
     private func startTicking() {
@@ -258,6 +562,7 @@ final class Player {
             MainActor.assumeIsolated {
                 guard let self, self.isPlaying else { return }
                 self.position = self.now()
+                self.watch()
                 self.handOver()
                 if abs(self.position - self.keptPosition) >= 5 { self.keepPosition() }
             }
@@ -302,12 +607,17 @@ final class Player {
         }
         on(.AVAudioEngineConfigurationChange, engine) { player, _ in
             // The output changed and the engine stopped itself: carry on from the same place.
-            if !player.engine.isRunning, player.isPlaying { player.load(at: player.position, playing: true) }
+            if !player.engine.isRunning, player.isPlaying { player.reload() }
         }
         on(AVAudioSession.mediaServicesWereResetNotification, nil) { player, _ in
             Self.note("iOS started its audio again")
-            if player.current != nil { player.load(at: player.position, playing: player.isPlaying) }
+            if player.current != nil { player.reload() }
         }
+    }
+
+    /// The engine was stopped or thrown away under the song: from the same place again.
+    private func reload() {
+        if opening != nil { if wake() { return } } else { seek(to: position) }
     }
 
     private func takeRemoteCommands() {
@@ -343,9 +653,13 @@ final class Player {
             MPMediaItemPropertyAlbumTitle: track.album,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isBuffering ? 1.0 : 0.0,
         ]
-        if let name = track.artName, let image = Covers.shared.load(name, side: 600) { info[MPMediaItemPropertyArtwork] = Self.artwork(image) }
+        if let name = track.artName { if let image = Covers.shared.load(name, side: 600) { info[MPMediaItemPropertyArtwork] = Self.artwork(image) } } else if let url = track.stream?.artURL {
+            if let image = RemoteCovers.shared.remembered(url, side: 600) { info[MPMediaItemPropertyArtwork] = Self.artwork(image) } else {
+                Task { if await RemoteCovers.shared.load(url, side: 600) != nil, current?.id == track.id { publish() } }
+            }
+        }
         center.nowPlayingInfo = info
     }
 

@@ -106,9 +106,10 @@ final class Downloads {
     }
 
     /// To YouTube and to Stash's Tidal, each answer noted in the log. What Tidal's addresses hold stays out of it.
-    static let youTube = Journal.shared.noting("YouTube", send), tidal = Journal.shared.noting("Tidal", unnamed: true, send)
+    static let youTube = Journal.shared.noting("YouTube", plain), tidal = Journal.shared.noting("Tidal", unnamed: true, plain)
 
-    private static let send: Send = {
+    /// Without cookies, and with nothing kept.
+    static let plain: Send = {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.urlCache = nil
@@ -212,6 +213,9 @@ final class Downloads {
             self.library.message = "\(Self.line(why)). \(why == .wifi ? "To download now, open" : "See") Downloads in the Sync tab."
         }
     }
+
+    /// Wants a song of the library that isn't on this phone.
+    func want(_ song: Int64) { change { try await $0.want([song]) } }
 
     /// Where songs from Search stand, by their video.
     func standing(of videos: [String]) async -> [String: Standing] {
@@ -353,7 +357,7 @@ final class Downloads {
                 try Task.checkCancellation()
                 if let added = try await queue.finish(id, with: track) {
                     forget(id)
-                    library.arrived(added)
+                    library.arrived(added, for: id)
                     Self.note("song \(id) came in, \(added.format)")
                     doneNow += 1
                     onArrival()
