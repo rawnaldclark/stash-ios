@@ -17,6 +17,10 @@ on:
         description: Build the file for a phone too, and try it over beta 1
         type: boolean
         default: false
+      live:
+        description: Only make a mix with the real Last.fm and MusicBrainz
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,8 +30,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  live:
+    name: A mix with the real services
+    if: inputs.live
+    runs-on: ubuntu-24.04
+    container: swift:6.2
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && apt-get install -yqq libsqlite3-dev > /dev/null
+      - env:
+          LIVE_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LIVE_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
+        run: |
+          swift build --package-path StashKit --build-tests 2>&1 | tail -3
+          swift test --package-path StashKit --skip-build --filter LiveMixTests 2>&1 | grep -E "^LIVE|error:|Executed|skipped" | head -150
+
   kit:
     name: StashKit tests
+    if: ${{ !inputs.live }}
     runs-on: ubuntu-24.04
     container: swift:6.2
     timeout-minutes: 15
