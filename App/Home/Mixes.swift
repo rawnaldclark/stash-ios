@@ -38,10 +38,10 @@ final class Mixes {
     }
 
     /// The ones this build can make.
-    static func built(_ library: Library, _ streams: Streams) -> Mixes {
+    static func built(_ library: Library, _ streams: Streams, user: @escaping @MainActor () -> String?) -> Mixes {
         Mixes(library: library, make: LastFmKeys.built().map { keys in
             { path, changed in
-                try MixMaker(path: path, keys: keys, send: Journal.shared.noting("mixes", unnamed: true, Downloads.plain), isOnline: { await streams.isOnline }, changed: changed)
+                try MixMaker(path: path, keys: keys, send: Journal.shared.noting("mixes", unnamed: true, Downloads.plain), isOnline: { await streams.isOnline }, user: { await user() }, changed: changed)
             }
         })
     }

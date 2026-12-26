@@ -133,6 +133,11 @@ shot dark-lyrics-none 6 -tab library -demo YES -sheet player -lyrics none -readi
 shot dark-lyrics-fails 6 -tab library -demo YES -sheet player -lyrics fails -reading YES
 shot dark-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics words -lyricsOnCover YES
 shot dark-lyrics-offset 6 -tab library -demo YES -sheet player -lyrics words -reading YES -ask offset
+# Scrobbling.
+shot dark-accounts-scrobbling-new 5 -tab settings -page accounts -scrobbling new
+shot dark-accounts-scrobbling-approve 5 -tab settings -page accounts -scrobbling approve
+shot dark-accounts-scrobbling 5 -tab settings -page accounts -scrobbling YES -accounts YES -connected YES
+shot dark-accounts-listenbrainz 5 -tab settings -page accounts -scrobbling new -sheet listenbrainz
 xcrun simctl ui "$PHONE" appearance light
 shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
 shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES

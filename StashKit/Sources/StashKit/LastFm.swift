@@ -232,6 +232,31 @@ public actor LastFm {
         return try read(data, response, from: source)
     }
 
+    /// A question that is signed with the secret, as those about one listener's account have to be. It always goes to Last.fm itself.
+    func signed(_ params: [String: String], isWrite: Bool = false) async throws -> JSON {
+        var fields = params
+        fields["api_key"] = keys.key
+        fields["api_sig"] = Self.signature(fields, secret: keys.secret)
+        fields["format"] = "json"
+        var request = URLRequest(url: Self.api, timeoutInterval: 20)
+        if isWrite {
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(Self.form(fields).utf8)
+        } else {
+            var url = URLComponents(url: Self.api, resolvingAgainstBaseURL: false)!
+            url.percentEncodedQuery = Self.form(fields)
+            request.url = url.url
+        }
+        let (data, response) = try await send(request)
+        return try read(data, response, from: "last.fm")
+    }
+
+    /// Every field's name and value one after another, by name, then the secret.
+    static func signature(_ fields: [String: String], secret: String) -> String {
+        MD5.hex(Data((fields.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }.map { $0.key + $0.value }.joined() + secret).utf8))
+    }
+
     /// Reads an answer. Last.fm says what went wrong in the answer itself, now with a bad status and now with a good one.
     func read(_ data: Data, _ response: HTTPURLResponse, from source: String) throws -> JSON {
         let answer = JSON(data), number = answer?["error"]?.amount.map { Int($0) }

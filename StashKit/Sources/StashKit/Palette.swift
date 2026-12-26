@@ -34,7 +34,7 @@ public struct Palette: Equatable, Sendable {
 
     // The same in light and dark.
     public static let success = ARGB(0xFF10B981), warning = ARGB(0xFFF59E0B), error = ARGB(0xFFEF4444)
-    public static let spotify = ARGB(0xFF1DB954), youtube = ARGB(0xFFFF0033)
+    public static let spotify = ARGB(0xFF1DB954), youtube = ARGB(0xFFFF0033), lastFm = ARGB(0xFFD51007), listenBrainz = ARGB(0xFFEB743B)
 
     public static let dark = Palette(
         background: ARGB(0xFF06060C), surface: ARGB(0xFF0D0D18), elevated: ARGB(0xFF1A1A2E),

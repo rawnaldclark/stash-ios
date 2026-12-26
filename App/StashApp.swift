@@ -14,6 +14,7 @@ struct StashApp: App {
     @State private var streams: Streams
     @State private var mixes: Mixes
     @State private var lyrics: LyricsModel
+    @State private var scrobbling: Scrobbling
     @State private var search: Search
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -52,10 +53,16 @@ struct StashApp: App {
         #endif
         _streams = State(initialValue: streams)
         #if DEBUG
-        let mixes = DebugLaunch.mixes(library, streams) ?? .built(library, streams)
+        let scrobbling = DebugLaunch.scrobbling(library) ?? .built(library)
+        let mixes = DebugLaunch.mixes(library, streams) ?? .built(library, streams) { scrobbling.user }
         #else
-        let mixes = Mixes.built(library, streams)
+        let scrobbling = Scrobbling.built(library)
+        let mixes = Mixes.built(library, streams) { scrobbling.user }
         #endif
+        _scrobbling = State(initialValue: scrobbling)
+        library.onStart = { scrobbling.started($0, seconds: $1) }
+        library.onPlay = { Task { await scrobbling.send() } }
+        library.onHeart = { scrobbling.hearted($0, $1) }
         _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
         _player = State(initialValue: player)
@@ -115,6 +122,7 @@ struct StashApp: App {
             downloads.open()
             mixes.open()
             lyrics.open()
+            scrobbling.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -141,6 +149,7 @@ struct StashApp: App {
                 .environment(streams)
                 .environment(mixes)
                 .environment(lyrics)
+                .environment(scrobbling)
                 .environment(search)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -152,6 +161,7 @@ struct StashApp: App {
                         downloads.start()
                         Task { await sync.comeBack() }
                         Task { await mixes.catchUp() }
+                        Task { await scrobbling.comeBack() }
                         Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()
@@ -272,6 +282,24 @@ enum DebugLaunch {
                 return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }, isOnline: { await streams.isOnline }, changed: changed)
         }
+    }
+
+    /// `-scrobbling YES`: both accounts connected. `-scrobbling new`: neither. `-scrobbling approve`: Last.fm waits to be approved. No screenshot and no test may ask the real ones.
+    static func scrobbling(_ library: Library) -> Scrobbling? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        struct Pretend: SignInStore {
+            let isConnected: Bool
+            func read(_ name: String) -> Data? { isConnected ? Data((name == "lastFm" ? #"{"name":"demo","key":"x"}"# : #"{"token":"x","since":0}"#).utf8) : nil }
+            func save(_ data: Data, as name: String) {}
+            func remove(_ name: String) {}
+        }
+        let how = UserDefaults.standard.string(forKey: "scrobbling")
+        let scrobbling = Scrobbling(.init(keys: how.flatMap { _ in LastFmKeys(key: "pretend", secret: "pretend", server: "", version: "0") }, send: { request in
+            guard request.url?.query?.contains("auth.getToken") == true else { throw URLError(.notConnectedToInternet) }
+            return (Data(#"{"token":"pretend"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }, path: library.folder.appending(path: "library.db").path(percentEncoded: false)), store: Pretend(isConnected: how == "YES"), isFresh: false)
+        if how == "approve" { Task { _ = await scrobbling.connectLastFm() } }
+        return scrobbling
     }
 
     /// `-lyrics words`, `lines`, `plain`, `none` or `fails`: the same made-up words for every song. No screenshot and no test may ask the real sites.

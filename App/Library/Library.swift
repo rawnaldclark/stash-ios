@@ -97,8 +97,12 @@ final class Library {
         onArrival(song, track)
     }
 
+    /// Told when the listener has hearted a song, or taken that back.
+    @ObservationIgnored var onHeart: (Track, Bool) -> Void = { _, _ in }
+
     func toggleLike(_ track: Track) {
         let now = current(track), date = now.isLiked ? nil : Date()
+        defer { if current(track).isLiked != now.isLiked { onHeart(now, date != nil) } }
         change {
             if let song = now.stream?.id {
                 try $0.setLiked(song: song, at: date)

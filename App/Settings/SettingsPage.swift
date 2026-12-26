@@ -7,6 +7,7 @@ struct SettingsPage: View {
     @Environment(DownloadSettings.self) private var downloads
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
+    @Environment(Scrobbling.self) private var scrobbling
     @Environment(\.palette) private var palette
     @State private var accountsOpen = UserDefaults.standard.string(forKey: "page") == "accounts"
     @State private var audioOpen = UserDefaults.standard.string(forKey: "page") == "audio"
@@ -54,7 +55,9 @@ struct SettingsPage: View {
     }
 
     private var summary: String {
-        let names = Service.allCases.filter { ![.signedOut, .connecting].contains(accounts.state($0)) }.map(\.name)
+        var names = Service.allCases.filter { ![.signedOut, .connecting].contains(accounts.state($0)) }.map(\.name)
+        if case .connected = scrobbling.lastFm { names.append("Last.fm") }
+        if scrobbling.listenBrainz == .connected { names.append("ListenBrainz") }
         return names.isEmpty ? "Not connected" : names.joined(separator: ", ")
     }
 }
@@ -98,6 +101,7 @@ struct AccountsPage: View {
     @State private var disconnecting: Service?
     @State private var choosesProfile = UserDefaults.standard.string(forKey: "sheet") == "profile"
     @Environment(SyncModel.self) private var sync
+    @Environment(Scrobbling.self) private var scrobbling
 
     var body: some View {
         VStack(spacing: 0) {
@@ -119,6 +123,8 @@ struct AccountsPage: View {
                         .padding(.top, 18)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Service.allCases) { card($0) }
+                    if scrobbling.hasLastFm { LastFmCard() }
+                    ListenBrainzCard()
                 }
                 .padding(.horizontal, 16)
             }
@@ -127,6 +133,7 @@ struct AccountsPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task { await accounts.check() }
+        .task { await scrobbling.count() }
         .fullScreenCover(item: $signingIn) { service in
             SignInPage(service: service, done: { secret in
                 signingIn = nil

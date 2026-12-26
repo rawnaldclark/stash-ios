@@ -12,11 +12,33 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 2. **Library and playback (done).** The database, importing audio files, Library, the mini player, Now Playing, the queue, shuffle,
    the lock screen, background audio. Useful alone, and it proves the audio engine before anything depends on it.
 3. **Connect (built).** Spotify and YouTube Music sign-in, logins in the Keychain. *Still to prove: a real sign-in, which needs a real account.*
-4. **Sync (in progress).** Playlists, mixes and liked songs; the Sync tab. *Left: stacking mixes, undo.*
+4. **Sync (built).** Playlists, mixes and liked songs; the Sync tab; stacking mixes, undo.
 5. **Download (built).** Matching, Stash's Tidal (FLAC or AAC), YouTube's AAC, tagging, the queue and its page.
-6. **Search and Home (built).** Search: YouTube Music's songs, artists and albums, each to download. Home: the playlists kept on the phone, Liked Songs, and the services' mixes on Android's rails. *Left: listening to a result before it is downloaded; Home's discovery sections (Daily Discover, Stash mixes, new releases), which need streaming and the recommendations engine.*
+6. **Search and Home (built).** Search: YouTube Music's songs, artists and albums, each to download. Home: the playlists kept on the phone, Liked Songs, and the services' mixes on Android's rails.
 7. **About & Help (built).** The version and the licences; a log of what Stash did, a report the listener reads before sharing it, and crash reports from iOS. The log
    never holds names, passwords or the addresses of Stash's own servers.
+
+## The second version: the core
+
+1. **Streaming (built).** Any song plays at once, from Stash's Tidal first and YouTube second. Online and Offline, streaming on mobile data, streaming quality, the song cache.
+   *Still to prove: a real song on a real iPhone. The tests play made-up sound.*
+2. **Plays with their date (built).** A play counts after half the song, at least 30 seconds and at most 4 minutes. Mixes and scrobbling read them.
+3. **Daily Discover and Stash Mixes (built).** Home, the mix builder, the Library's playlists. They ask Last.fm, so a build needs the values below.
+4. **Lyrics (built).** Word by word and line by line, from the sites Android asks (not Spicy Lyrics, which needs a key of its own); "Adjust sync"; the live line on the cover.
+5. **Scrobbling (built).** Last.fm (plays, now playing, hearts) and ListenBrainz (plays, now playing). Last.fm needs the values below. *Still to prove: a real account.*
+
+Later: sound (equalizer, crossfade, loudness, sleep timer, speed), Full art and the song menu, radio, playlists made in Stash, new releases, Stash Bot, History and stats, Community and
+Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
+library. In ListenBrainz: Weekly Jams.
+
+**Before Stash's Tidal asks every phone for a pass:** Android gets one by itself, or through a quick check on a page. The iPhone has neither yet, and would be left with YouTube.
+
+### What a build is given
+
+Secrets of the repository, which `ci.yml` hands to the build. Without one, what needs it is left out; nothing else changes.
+
+- `LASTFM_API_KEY`, `LASTFM_API_SECRET`: mixes, and connecting a Last.fm account. The same values as Android's.
+- `LASTFM_PROXY_URL`: Stash's own server, which keeps Last.fm's answers for everybody.
 
 ## Getting a beta out
 
@@ -35,7 +57,6 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 - **No yt-dlp.** Android runs it through Python; iOS doesn't allow running another program. YouTube audio needs a Swift path.
 - **Background work is rationed.** iOS decides when a sync may run; downloads must use background URL sessions.
 - **FLAC plays natively; Opus and WebM don't** without a bundled decoder.
-- **Only what you keep.** There is no streaming yet, so a playlist shows in Library once it is saved, and the rest stay on the
-  account's page in the Sync tab (Android's Download mode). Android's "in your library" check comes with streaming.
+- **Only what you keep, while Offline.** Stash starts Offline, as on Android: a playlist shows in Library once it is saved. Online, all of them do.
 - **Installing.** An unsigned build must be signed by a sideloading tool, or with an Apple Developer account. The App Store
   would probably refuse the YouTube and Tidal parts.

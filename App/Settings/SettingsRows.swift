@@ -65,7 +65,7 @@ struct SettingsToggleRow: View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).stashFont(.body).foregroundStyle(Color(palette.text))
-                Text(note).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                if !note.isEmpty { Text(note).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
             }
         }
         .tint(album.accent)

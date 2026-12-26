@@ -38,7 +38,7 @@ jobs:
     # A branch push runs only the cheap tests; run the workflow by hand, or open a PR, to build the app.
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s scripts

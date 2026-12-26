@@ -276,7 +276,9 @@ final class AccountsTests: XCTestCase {
         let sync = SyncModel(folder: .temporaryDirectory.appending(path: UUID().uuidString), accounts: a)
         await a.connect(.spotify, with: "dead")
         let title = try XCTUnwrap(a.problem?.title), window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: AccountsPage().stashTheme().environment(a).environment(sync))
+        let scrobbling = Scrobbling(.init(keys: nil, send: { _ in throw URLError(.notConnectedToInternet) }, path: URL.temporaryDirectory.appending(path: "\(UUID().uuidString).db").path(percentEncoded: false)),
+                                    store: store, isFresh: false)
+        window.rootViewController = UIHostingController(rootView: AccountsPage().stashTheme().environment(a).environment(sync).environment(scrobbling))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         func said() -> String? { (window.rootViewController?.presentedViewController as? UIAlertController)?.title }
