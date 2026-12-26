@@ -7,6 +7,8 @@ struct Shell: View {
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Updates.self) private var updates
+    @Environment(LyricsModel.self) private var lyrics
+    @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: StashTab = Shell.firstTab
     /// Tabs opened so far: a tab is built the first time it shows.
@@ -28,7 +30,7 @@ struct Shell: View {
             }
             .environment(\.bottomChrome, TabBar.height + (playing ? MiniPlayer.height + MiniPlayer.margin : 0))
             VStack(spacing: 0) {
-                if let message = library.message { Notice(message: message) { library.message = nil } }
+                if !playerOpen, let message = library.message { Notice(message: message) { library.message = nil } }
                 if playing {
                     MiniPlayer(open: { playerOpen = true }, openQueue: { queueOpen = true })
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -42,12 +44,16 @@ struct Shell: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                     .zIndex(1)
             }
+            if playerOpen, let message = library.message { Notice(message: message) { library.message = nil }.zIndex(2) }
         }
         .animation(.spring(duration: 0.35, bounce: 0), value: playerOpen)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: tab) { _, new in opened.insert(new) }
         .onChange(of: playing) { _, now in
             if !now { playerOpen = false; queueOpen = false } else if Shell.firstSheet == "queue" { queueOpen = true }
+        }
+        .onChange(of: Listening(song: player.current?.id, isWatched: playerOpen, isOnScreen: scene == .active), initial: true) { _, now in
+            lyrics.follow(player.current, isWatched: now.isWatched, isOnScreen: now.isOnScreen)
         }
         .sheet(isPresented: $queueOpen) { QueueSheet().followsAlbum(of: player).stashTheme() }
         // On a view of its own: one view shows one sheet.
@@ -56,6 +62,9 @@ struct Shell: View {
             Color.clear.sheet(item: $updates.offered) { UpdateSheet(update: $0).followsAlbum(of: player).stashTheme() }
         }
     }
+
+    /// What decides when the words of a song are looked for.
+    private struct Listening: Equatable { let song: Int64?, isWatched, isOnScreen: Bool }
 
     /// `-tab library -sheet player` opens there: the screenshots in CI use it.
     private static var firstTab: StashTab {

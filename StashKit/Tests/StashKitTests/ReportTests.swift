@@ -72,6 +72,16 @@ final class ReportTests: XCTestCase {
         for secret in ["example.com", "k3y", "glass", "s1gned", "token"] { XCTAssertFalse(text.contains(secret), text) }
     }
 
+    func testWhichSongsWordsWereLookedForIsNotWritten() async throws {
+        let journal = Journal()
+        journal.open(in: folder)
+        let send = journal.noting("lyrics", showsPath: false) { r in (Data("{}".utf8), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!) }
+        _ = try await send(URLRequest(url: URL(string: "https://lyrics.example.com/USAAA0000002.ttml?track=Words")!))
+        XCTAssertTrue(journal.text().contains("GET lyrics.example.com 404"), journal.text())
+        XCTAssertFalse(journal.text().contains("USAAA"))
+        XCTAssertFalse(journal.text().contains("Words"))
+    }
+
     func testAnErrorOfTheSystemsDoesNotBringTheAddress() {
         let system = NSError(domain: "NSPOSIXErrorDomain", code: 54, userInfo: ["NSErrorFailingURLStringKey": "https://tidal.example.com/v1/k3y/search"])
         XCTAssertEqual(Journal.words(system), "NSPOSIXErrorDomain 54")

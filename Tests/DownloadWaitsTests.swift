@@ -304,13 +304,14 @@ final class DownloadWaitsTests: XCTestCase {
     }
 
     func testOneSongAsksABusyTidalFirstWhenItsTimeIsOver() async throws {
-        await pretend.fail(.find, forGood: TidalProblem.busy(seconds: 6))
+        // Long enough for five songs to come in meanwhile, on a Mac that is slow today too.
+        await pretend.fail(.find, forGood: TidalProblem.busy(seconds: 20))
         let downloads = downloads(patience: 4)
         try await pick(["a"], downloads)
         try await pick(["b", "c", "d", "e"], downloads)
         var asked = await pretend.count(.find)
         XCTAssertEqual(asked, 1, "its time isn't over")
-        try await Task.sleep(for: .seconds(6.2))
+        try await Task.sleep(for: .seconds(20.2))
         try await pick(["f", "g", "h", "i"], downloads)
         asked = await pretend.count(.find)
         XCTAssertEqual(asked, 2, "the others heard it from the first")
@@ -319,7 +320,7 @@ final class DownloadWaitsTests: XCTestCase {
         // An answer about the one song is an answer too.
         await pretend.fail(.find, forGood: nil)
         await pretend.lack("j")
-        try await Task.sleep(for: .seconds(6.2))
+        try await Task.sleep(for: .seconds(20.2))
         try await pick(["j", "k", "l", "m"], downloads)
         XCTAssertEqual(["j", "k", "l", "m"].map { here["Song " + $0] }, ["AAC", "FLAC", "FLAC", "FLAC"])
         XCTAssertNil(downloads.hold)

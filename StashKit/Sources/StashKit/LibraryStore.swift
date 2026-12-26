@@ -46,6 +46,7 @@ public final class LibraryStore {
         streamsSchema,
         playsSchema,
         mixesSchema,
+        lyricsSchema,
     ]
 
     let db: Database

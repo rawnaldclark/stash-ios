@@ -610,6 +610,9 @@ final class Player {
 
     // MARK: The clock
 
+    /// Where in the song the sound is at this very moment. `position` follows it four times a second.
+    var heard: Double { now() }
+
     private func now() -> Double {
         guard isPlaying, !isBuffering, let sounding, let time = node.lastRenderTime, time.isSampleTimeValid,
               let played = node.playerTime(forNodeTime: time) else { return position }

@@ -111,6 +111,15 @@ extension YouTubeSound {
         return page
     }
 
+    /// The words YouTube Music shows beside a video, without times; nil where it has none.
+    public func lyrics(of video: String) async throws -> String? {
+        let next = try await ask(Self.web, "next", ["videoId": video])
+        guard let page = next.all(["browseId"]).compactMap(\.text).first(where: { $0.hasPrefix("MPLY") }) else { return nil }
+        let shelf = try await ask(Self.web, "browse", ["browseId": page]).all(["musicDescriptionShelfRenderer"]).first
+        let text = (shelf?["description"]?["runs"]?.array ?? []).compactMap { $0["text"]?.string }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     // MARK: Reading the answers
 
     private static func rows(_ answer: JSON?) -> [JSON] {

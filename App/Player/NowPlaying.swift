@@ -7,36 +7,24 @@ struct NowPlaying: View {
     let openQueue: () -> Void
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @Environment(LyricsModel.self) private var lyrics
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull: CGFloat = 0
+    /// The words stand where the cover was.
+    @State private var isReading = NowPlaying.opensReading
 
     var body: some View {
         if let queued = player.current {
             let track = library.current(queued)
-            GeometryReader { g in
-                let side = max(0, min(g.size.width - 48, g.size.height - 430))
-                VStack(spacing: 0) {
-                    HStack {
-                        IconButton("chevron.down", "Close", size: 18, action: close)
-                        Spacer()
-                        IconButton("music.note.list", "Up next", size: 18, action: openQueue)
-                    }
-                    .padding(.horizontal, 8)
-                    Spacer(minLength: 8).frame(maxHeight: 20)
-                    SongCover(track: track, side: side, corner: 12)
-                        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-                    Spacer(minLength: 16).frame(maxHeight: 36)
-                    VStack(alignment: .leading, spacing: 0) {
-                        info(track)
-                        SeekBar().padding(.top, 16)
-                        Controls().padding(.top, 12)
-                        UpNextLine(open: openQueue).padding(.top, 2)
-                    }
-                    .lineLimit(1)
-                    .padding(.horizontal, 24)
-                    Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                HStack {
+                    IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }
+                    Spacer()
+                    IconButton("music.note.list", "Up next", size: 18, action: openQueue)
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 8)
+                if isReading { words(track).transition(.opacity) } else { cover(track).transition(.opacity) }
             }
             .foregroundStyle(Color(palette.text))
             .background { Ambient().ignoresSafeArea() }
@@ -44,9 +32,53 @@ struct NowPlaying: View {
             .offset(y: pull)
             .gesture(pullDown)
             .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape, close)
+            .accessibilityAction(.escape) { isReading ? read(false) : close() }
         }
     }
+
+    private func read(_ on: Bool) { withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3)) { isReading = on } }
+
+    @ViewBuilder private func cover(_ track: Track) -> some View {
+        // With the live line over the cover, that is the way in.
+        let live = lyrics.isOnCover && lyrics.isTimed ? lyrics.body?.rows : nil, hasWords = lyrics.text != nil
+        GeometryReader { g in
+            let side = max(0, min(g.size.width - 48, g.size.height - 382))
+            VStack(spacing: 0) {
+                Spacer(minLength: 8).frame(maxHeight: 20)
+                SongCover(track: track, side: side, corner: 12)
+                    .overlay(alignment: .bottom) { if let live { CoverLine(rows: live, side: side) { read(true) }.transition(.opacity) } }
+                    .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                Spacer(minLength: 16).frame(maxHeight: 36)
+                VStack(alignment: .leading, spacing: 0) {
+                    info(track)
+                    SeekBar().padding(.top, 16)
+                    Controls().padding(.top, 12)
+                    UpNextLine(open: openQueue).padding(.top, 2)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 24)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .animation(.easeOut(duration: 0.4), value: live == nil)
+        if hasWords, live == nil { ViewLyricsBar { read(true) }.transition(.opacity) }
+    }
+
+    @ViewBuilder private func words(_ track: Track) -> some View {
+        LyricsHeader(track: track) { read(false) }
+        LyricsPane().padding(.top, 4)
+        VStack(spacing: 0) {
+            SeekBar()
+            Controls().padding(.top, 12)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
+    }
+
+    /// `-lyrics words -reading YES` opens on them: for the screenshots.
+    private static var opensReading: Bool { UserDefaults.standard.bool(forKey: "reading") }
 
     @ViewBuilder private func info(_ track: Track) -> some View {
         HStack(spacing: 12) {

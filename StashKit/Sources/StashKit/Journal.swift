@@ -74,9 +74,10 @@ public final class Journal: @unchecked Sendable {
 
     /// [send], with a line for each answer: which page of which service, and how it went. Never what was sent or what came back.
     /// [unnamed]: where the address itself opens something, as Stash's own servers' does. Only the last word of it is written then.
-    public func noting(_ part: String, unnamed: Bool = false, _ send: @escaping Send) -> Send {
+    /// Not [showsPath]: where the address says which song is meant. Only whose page it is is written then.
+    public func noting(_ part: String, unnamed: Bool = false, showsPath: Bool = true, _ send: @escaping Send) -> Send {
         { [self] request in
-            let started = now(), page = Self.page(request, unnamed: unnamed)
+            let started = now(), page = showsPath ? Self.page(request, unnamed: unnamed) : "\(request.httpMethod ?? "GET") \(request.url?.host ?? "?")"
             func took() -> String { "\(Int(now().timeIntervalSince(started) * 1000)) ms" }
             do {
                 let (data, response) = try await send(request)

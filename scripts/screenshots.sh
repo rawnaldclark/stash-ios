@@ -124,7 +124,18 @@ shot dark-mix-when 8 -tab home -demo YES -mixes YES -online YES -sheet mixes -as
 shot dark-mix-songs 8 -tab home -demo YES -mixes YES -online YES -sheet mixes -ask songs
 shot dark-playlists-mixes 6 -tab library -chip playlists -demo YES -mixes YES
 shot dark-settings-mixes 5 -tab settings -page storage -mixes YES
+# Lyrics.
+shot dark-player-lyrics-bar 6 -tab library -demo YES -sheet player -lyrics words
+shot dark-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
+shot dark-lyrics-lines 6 -tab library -demo YES -sheet player -lyrics lines -reading YES
+shot dark-lyrics-plain 6 -tab library -demo YES -sheet player -lyrics plain -reading YES
+shot dark-lyrics-none 6 -tab library -demo YES -sheet player -lyrics none -reading YES
+shot dark-lyrics-fails 6 -tab library -demo YES -sheet player -lyrics fails -reading YES
+shot dark-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics words -lyricsOnCover YES
+shot dark-lyrics-offset 6 -tab library -demo YES -sheet player -lyrics words -reading YES -ask offset
 xcrun simctl ui "$PHONE" appearance light
+shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
+shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES
 shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
 shot light-mix-genre 8 -tab home -demo YES -mixes YES -online YES -sheet mixes
 xcrun simctl ui "$PHONE" appearance light

@@ -13,6 +13,7 @@ struct StashApp: App {
     @State private var downloadSettings: DownloadSettings
     @State private var streams: Streams
     @State private var mixes: Mixes
+    @State private var lyrics: LyricsModel
     @State private var search: Search
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -59,6 +60,17 @@ struct StashApp: App {
         let player = Player(library: library, streams: streams)
         _player = State(initialValue: player)
         #if DEBUG
+        let lyrics = DebugLaunch.lyrics() ?? .built(library)
+        #else
+        let lyrics = LyricsModel.built(library)
+        #endif
+        _lyrics = State(initialValue: lyrics)
+        let arrived = library.onArrival
+        library.onArrival = { song, track in
+            arrived(song, track)
+            lyrics.fetch(track)
+        }
+        #if DEBUG
         let search = Search(catalog: DebugLaunch.catalog() ?? .youTube(send: Downloads.youTube))
         #else
         let search = Search(catalog: .youTube(send: Downloads.youTube))
@@ -102,6 +114,7 @@ struct StashApp: App {
             sync.open()
             downloads.open()
             mixes.open()
+            lyrics.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -127,6 +140,7 @@ struct StashApp: App {
                 .environment(downloadSettings)
                 .environment(streams)
                 .environment(mixes)
+                .environment(lyrics)
                 .environment(search)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -260,6 +274,13 @@ enum DebugLaunch {
         }
     }
 
+    /// `-lyrics words`, `lines`, `plain`, `none` or `fails`: the same made-up words for every song. No screenshot and no test may ask the real sites.
+    static func lyrics() -> LyricsModel? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        let how = UserDefaults.standard.string(forKey: "lyrics") ?? "none"
+        return LyricsModel(output: { (LyricsModel.Output(key: "pretend", name: "Studio headphones"), delay: 0) }) { PretendLyrics(how: how) }
+    }
+
     /// A made-up catalogue: no screenshot may ask the real YouTube.
     static func catalog() -> Catalog? {
         guard UserDefaults.standard.string(forKey: "tab") != nil else { return nil }
@@ -347,5 +368,40 @@ enum DebugLaunch {
         await sync.pick(sync.playlists.filter { $0.kind == .mix && !$0.isOn }.map(\.id), true)
         if !library.tracks.contains(where: \.isLiked) { for t in library.tracks.prefix(2) { library.toggleLike(t) } }
     }
+}
+
+/// Words that nobody has written a song to.
+struct PretendLyrics: LyricsGiver {
+    let how: String
+    static let lines = ["Leave a light on by the window", "I will be there when it is late", "(late, late)", "", "Every station has a number", "Every number has a name", "Say it slowly", "Say it over",
+                        "Till the static sounds the same"]
+
+    var lyrics: Lyrics {
+        // One line every four seconds, over and over. The second of each four is sung by someone else.
+        let all = (0..<60).map { ($0 * 4000, Self.lines[$0 % Self.lines.count]) }
+        switch how {
+        case "words":
+            func time(_ ms: Int) -> String { String(format: "%d.%03ds", ms / 1000, ms % 1000) }
+            let rows = all.filter { !$0.1.isEmpty && !$0.1.hasPrefix("(") }.map { from, line in
+                let words = line.split(separator: " "), each = 3600 / words.count
+                let spans = words.enumerated().map { #"<span begin="\#(time(from + $0 * each))" end="\#(time(from + ($0 + 1) * each))">\#($1)</span>"# }.joined(separator: " ")
+                let behind = line.hasPrefix("I will") ? #"<span ttm:role="x-bg"><span begin="\#(time(from + 2800))" end="\#(time(from + 3300))">late,</span> <span begin="\#(time(from + 3300))" end="\#(time(from + 3900))">late</span></span>"# : ""
+                return #"<p begin="\#(time(from))" end="\#(time(from + 3600))" ttm:agent="\#(line.hasPrefix("Every number") ? "v2" : "v1")">\#(spans)\#(behind)</p>"#
+            }
+            return Lyrics(ttml: #"<tt xmlns:ttm="x"><head><metadata><ttm:agent type="person" xml:id="v1"/><ttm:agent type="person" xml:id="v2"/></metadata></head><body><div>\#(rows.joined())</div></body></tt>"#, source: "pretend")
+        case "lines": return Lyrics(lrc: all.map { String(format: "[%02d:%02d.00]", $0.0 / 60_000, $0.0 / 1000 % 60) + $0.1 }.joined(separator: "\n"), source: "pretend")
+        case "plain": return Lyrics(plain: (Self.lines + [""] + Self.lines).joined(separator: "\n"), source: "pretend")
+        case "instrumental": return Lyrics(isInstrumental: true, source: "pretend")
+        default: return Lyrics()
+        }
+    }
+
+    func kept(for track: Track) async -> Lyrics? { nil }
+    func find(_ track: Track, isWatched: Bool) async throws -> Lyrics {
+        if how == "fails" { throw URLError(.notConnectedToInternet) }
+        return lyrics
+    }
+    func withWordTimes(_ track: Track, byHand: Bool) async throws -> Lyrics? { nil }
+    func setOffset(_ ms: Int, of track: Track) async {}
 }
 #endif
