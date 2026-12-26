@@ -44,6 +44,7 @@ public final class LibraryStore {
         lostSchema,
         accountsSchema + stackingSchema + undoSchema + halfReadSchema,
         streamsSchema,
+        playsSchema,
     ]
 
     let db: Database

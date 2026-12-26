@@ -47,7 +47,7 @@ final class StreamingTests: XCTestCase {
         for name in ["streamed.flac", "streamed.m4a", "streamed-long.m4a"] { server.put(try Data(contentsOf: fixture(name)), at: "/" + name) }
         streams = model()
         streams.isOnline = true
-        player = Player(library: library, streams: streams)
+        player = Player(library: library, streams: streams, rule: PlaybackTests.rule)
     }
 
     override func tearDown() async throws {

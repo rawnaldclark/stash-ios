@@ -37,6 +37,11 @@ final class Player {
     @ObservationIgnored private var openedAgain: UUID?
     /// Raised whenever what was scheduled is thrown away: the ends it reports no longer count.
     @ObservationIgnored private var generation = 0
+    /// The song that is being heard, and what it counts as so far.
+    @ObservationIgnored private var hearing: Hearing?
+    /// Since when it has sounded without a break: this phone's own clock, in seconds.
+    @ObservationIgnored private var soundsSince: TimeInterval?
+    @ObservationIgnored private let rule: Listen.Rule
     @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -45,6 +50,15 @@ final class Player {
     @ObservationIgnored private var keptPosition = 0.0
 
     private static let toStart = 0.8, toGoOn = 4.0
+
+    private struct Hearing {
+        /// Its place in the queue.
+        let id: UUID
+        var listen: Listen
+        /// The play it is kept as, once it counts, and how much of it was written down last.
+        var play: Int64?
+        var written = 0.0
+    }
 
     /// A song in the engine, everything counted in its own samples.
     @MainActor private final class Voice {
@@ -102,9 +116,10 @@ final class Player {
         }
     }
 
-    init(library: Library, streams: Streams? = nil) {
+    init(library: Library, streams: Streams? = nil, rule: Listen.Rule = Listen.Rule()) {
         self.library = library
         self.streams = streams
+        self.rule = rule
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: nil)
         listen()
@@ -174,10 +189,13 @@ final class Player {
     func pause() {
         guard isPlaying else { return }
         position = now()
+        hear()
         node.pause()
         engine.pause()
         isPlaying = false
         isBuffering = false
+        soundsSince = nil
+        writeHeard()
         stopTicking()
         publish()
     }
@@ -202,9 +220,8 @@ final class Player {
         edit { $0.setShuffled(on, using: &rng) }
     }
 
-    func cycleRepeat() {
-        edit { $0.repeatMode = switch $0.repeatMode { case .off: .all; case .all: .one; case .one: .off } }
-    }
+    func setRepeat(_ mode: RepeatMode) { edit { $0.repeatMode = mode } }
+    func cycleRepeat() { setRepeat(queue.repeatMode == .off ? .all : queue.repeatMode == .all ? .one : .off) }
 
     func playNext(_ track: Track) { current == nil ? play([track]) : edit { $0.playNext(track) } }
     func addToQueue(_ track: Track) { current == nil ? play([track]) : edit { $0.append(track) } }
@@ -224,6 +241,7 @@ final class Player {
     // MARK: The engine
 
     private func stop() {
+        endHearing()
         discard()
         dropAhead()
         queue = PlayQueue()
@@ -242,6 +260,8 @@ final class Player {
     }
 
     private func discard() {
+        hear()
+        soundsSince = nil
         generation += 1
         opening?.cancel()
         opening = nil
@@ -255,6 +275,7 @@ final class Player {
     /// Puts the queue's current song in the engine. One that can't be opened is passed over. [isAsked]: the listener chose this very song: when
     /// it can't stream now they are told so, and nothing else plays in its place.
     private func load(at seconds: Double = 0, playing: Bool, isAsked: Bool = false) {
+        if hearing?.id != queue.current?.id { endHearing() }
         discard()
         var seconds = seconds
         for _ in queue.entries {
@@ -318,6 +339,7 @@ final class Player {
             isPlaying = true
             isBuffering = !hasEnough
             if !isBuffering { node.play() }
+            hear(begins: true)
             startTicking()
         }
         publish()
@@ -334,7 +356,8 @@ final class Player {
 
     private func ended(_ generation: Int) {
         guard generation == self.generation, let done = sounding else { return }
-        if let track = current { library.countPlay(track) }
+        position = duration
+        endHearing()
         if let next = handedOver, next.id == queue.following()?.id, queue.advance() {
             done.end()
             handedOver = nil
@@ -343,6 +366,7 @@ final class Player {
             duration = next.seconds
             enough = Self.toStart
             position = now()
+            hear(begins: true)
             publish()
         } else if queue.advance() {
             load(playing: isPlaying)
@@ -501,6 +525,7 @@ final class Player {
         guard wake() else { return publish() }
         node.play()
         isBuffering = false
+        hear(begins: true)
         misses = 0
         publish()
     }
@@ -513,8 +538,10 @@ final class Player {
             sounding.nodeStart += max(0, played.sampleTime - sounding.nodeStart - sounding.given)
         }
         position = now()
+        hear()
         node.pause()
         isBuffering = true
+        soundsSince = nil
         enough = Self.toGoOn
         Self.note("waits for the stream")
         publish()
@@ -547,6 +574,40 @@ final class Player {
         load(playing: isPlaying)
     }
 
+    // MARK: What is heard
+
+    /// Counts the time the song has sounded since the last look: each quarter of a second, and before anything that ends or breaks off the
+    /// sound. [begins]: a song that is new begins to count.
+    private func hear(begins: Bool = false) {
+        let time = ProcessInfo.processInfo.systemUptime, isSounding = isPlaying && !isBuffering && sounding != nil
+        defer { soundsSince = isSounding ? time : nil }
+        if begins, hearing == nil, isSounding, let entry = queue.current {
+            hearing = Hearing(id: entry.id, listen: Listen(library.current(entry.track), length: duration, at: Date(), rule: rule))
+            library.onStart(entry.track, duration)
+        }
+        guard let since = soundsSince, hearing != nil else { return }
+        if hearing?.listen.sounded(time - since) == true, let listen = hearing?.listen {
+            hearing?.play = library.add(listen)
+            hearing?.written = listen.heard
+        }
+    }
+
+    /// Writes down how long the song has been heard: iOS may end Stash while it is paused.
+    private func writeHeard() {
+        guard let now = hearing, let play = now.play, now.listen.heard - now.written >= 1 else { return }
+        library.setHeard(now.listen, of: play)
+        hearing?.written = now.listen.heard
+    }
+
+    /// The song is over, or the listener has moved on from it.
+    private func endHearing() {
+        guard hearing != nil else { return soundsSince = nil }
+        hear()
+        writeHeard()
+        if let listen = hearing?.listen, listen.isSkip(at: position) { library.skipped(listen, at: position) }
+        (hearing, soundsSince) = (nil, nil)
+    }
+
     // MARK: The clock
 
     private func now() -> Double {
@@ -562,6 +623,7 @@ final class Player {
             MainActor.assumeIsolated {
                 guard let self, self.isPlaying else { return }
                 self.position = self.now()
+                self.hear(begins: true)
                 self.watch()
                 self.handOver()
                 if abs(self.position - self.keptPosition) >= 5 { self.keepPosition() }

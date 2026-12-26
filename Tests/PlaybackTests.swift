@@ -12,8 +12,12 @@ final class PlaybackTests: XCTestCase {
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         library = Library(folder: folder)
-        player = Player(library: library)
+        player = Player(library: library, rule: Self.rule)
     }
+
+    /// Songs as short as these count too.
+    static let rule = Listen.Rule(least: 0.2)
+    private func plays() throws -> [Play] { try LibraryStore(path: folder.appending(path: "library.db").path(percentEncoded: false)).plays() }
 
     override func tearDown() async throws {
         player.pause()
@@ -69,6 +73,11 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(player.position, 0)
         XCTAssertEqual(try song("Flac Song").playCount, 1)
         XCTAssertEqual(try song("Untagged").playCount, 1)
+        let plays = try plays()
+        XCTAssertEqual(plays.map(\.title), ["Untagged", "ALAC Song", "Flac Song"], "each with its date, the latest first")
+        XCTAssertEqual(Double(plays[2].heardMs ?? 0), 2000, accuracy: 300)
+        XCTAssertLessThan(plays[2].startedAt, plays[1].startedAt)
+        XCTAssertEqual(plays[2].track, try song("Flac Song").id)
     }
 
     func testPauseSeekAndSkip() async throws {
@@ -90,6 +99,35 @@ final class PlaybackTests: XCTestCase {
         player.previous()
         XCTAssertEqual(player.current?.title, "Flac Song")
         XCTAssertEqual(try song("Flac Song").playCount, 0, "a skipped song isn't a play")
+        XCTAssertEqual(try plays(), [])
+    }
+
+    func testOnlyTimeInWhichASongSoundsCounts() async throws {
+        await library.add(try ["tagged.flac"].map(fixture))
+        var started: [String] = []
+        library.onStart = { track, _ in started.append(track.title) }
+        let song = try song("Flac Song")
+        // Jumping to near its end isn't hearing it.
+        player.play([song])
+        player.seek(to: 1.6)
+        try await wait(for: "the end") { !player.isPlaying }
+        XCTAssertEqual(try plays(), [])
+        XCTAssertEqual(started, ["Flac Song"], "told once, however often it is moved in")
+        // A pause doesn't count, and what was heard before it does.
+        player.play([song])
+        try await wait(for: "some of it") { player.position > 0.7 }
+        player.pause()
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(try plays(), [])
+        player.resume()
+        try await wait(for: "the end") { !player.isPlaying }
+        XCTAssertEqual(try plays().count, 1)
+        XCTAssertEqual(Double(try plays()[0].heardMs ?? 0), 2000, accuracy: 300)
+        // Repeated, each time round is a play.
+        player.setRepeat(.one)
+        player.play([song])
+        try await wait(for: "the third time round") { started.count == 5 }
+        XCTAssertEqual(try plays().count, 3)
     }
 
     func testQueueChangedAfterTheNextSongWasHandedOver() async throws {

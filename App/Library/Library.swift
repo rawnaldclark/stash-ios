@@ -110,18 +110,30 @@ final class Library {
         }
     }
 
-    func countPlay(_ track: Track) {
-        let now = current(track)
+    // MARK: What was played
+
+    /// Told when a song has counted as played.
+    @ObservationIgnored var onPlay: () -> Void = {}
+    /// Told when a song begins to sound, and how long it is in seconds.
+    @ObservationIgnored var onStart: (Track, Double) -> Void = { _, _ in }
+
+    /// Keeps a song that has been heard long enough to count, and returns the play's id.
+    func add(_ listen: Listen) -> Int64? {
+        let now = current(listen.track)
+        var play: Int64?
         change {
-            if let song = now.stream?.id {
-                try $0.countPlay(song: song)
-                keep(now) { $0.playCount += 1 }
-            } else if let i = tracks.firstIndex(where: { $0.id == now.id }) {
-                try $0.countPlay(now.id)
-                tracks[i].playCount += 1
-            }
+            play = try $0.add(listen)
+            if now.stream != nil { keep(now) { $0.playCount += 1 } } else if let i = tracks.firstIndex(where: { $0.id == now.id }) { tracks[i].playCount += 1 }
         }
+        if play != nil { onPlay() }
+        return play
     }
+
+    /// How long that play has lasted by now.
+    func setHeard(_ listen: Listen, of play: Int64) { change { try $0.setHeard(listen.heard, of: play) } }
+
+    /// The listener moved on before the song counted. Not worth a word when it can't be kept.
+    func skipped(_ listen: Listen, at position: Double) { try? store?.addSkip(of: current(listen.track), at: position, on: Date()) }
 
     /// Changes a song that streams. One that is liked is in the library from then on, wherever it was found.
     private func keep(_ track: Track, _ change: (inout Track) -> Void) {
