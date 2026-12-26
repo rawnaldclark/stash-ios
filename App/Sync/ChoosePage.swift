@@ -244,7 +244,7 @@ struct PlaylistPage: View {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         if let track = row.1 {
                             SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0) }
-                        } else { waitingRow(row.0.song).songRow() }
+                        } else { WaitingRow(title: row.0.song.title, artist: row.0.song.artists.joined(separator: ", "), art: row.0.song.artURL).songRow() }
                     }
                 }
             }
@@ -273,21 +273,6 @@ struct PlaylistPage: View {
             "Tap the arrow to keep this playlist on your phone."
         }
         return Text(text).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center).padding(.top, 12).frame(maxWidth: .infinity)
-    }
-
-    private func waitingRow(_ song: RemoteTrack) -> some View {
-        HStack(spacing: 12) {
-            RemoteCover(url: song.artURL, size: 48).frame(width: 48, height: 48)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).stashFont(.body)
-                Text(song.artists.joined(separator: ", ")).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
-            }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .opacity(0.55)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Not on this phone yet")
     }
 }
 

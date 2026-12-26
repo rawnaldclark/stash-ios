@@ -132,6 +132,14 @@ final class Library {
     /// How long that play has lasted by now.
     func setHeard(_ listen: Listen, of play: Int64) { change { try $0.setHeard(listen.heard, of: play) } }
 
+    /// The songs played last, the latest first and each of them once.
+    func lastPlayed(_ count: Int) -> [Track] {
+        guard let plays = try? store?.plays(limit: count * 20) else { return [] }
+        let here = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<Int64>()
+        return Array(plays.compactMap { $0.track.flatMap { here[$0] } }.filter { seen.insert($0.id).inserted }.prefix(count))
+    }
+
     /// The listener moved on before the song counted. Not worth a word when it can't be kept.
     func skipped(_ listen: Listen, at position: Double) { try? store?.addSkip(of: current(listen.track), at: position, on: Date()) }
 

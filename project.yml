@@ -12,6 +12,11 @@ settings:
     # A build without them downloads from YouTube alone.
     STASH_CONFIG_URL: ""
     STASH_CONFIG_KEY: ""
+    # What Stash asks Last.fm with, given the same way: its own server for what everybody asks, and the key and secret that sign what is one listener's.
+    # A build without them makes no mixes and connects no Last.fm account.
+    LASTFM_API_KEY: ""
+    LASTFM_API_SECRET: ""
+    LASTFM_PROXY_URL: ""
     CURRENT_PROJECT_VERSION: "1"
 packages:
   StashKit: { path: StashKit }
@@ -34,6 +39,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         StashConfigURL: $(STASH_CONFIG_URL)
         StashConfigKey: $(STASH_CONFIG_KEY)
+        LastFmKey: $(LASTFM_API_KEY)
+        LastFmSecret: $(LASTFM_API_SECRET)
+        LastFmServer: $(LASTFM_PROXY_URL)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, processing]

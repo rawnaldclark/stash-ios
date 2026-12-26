@@ -163,10 +163,6 @@ enum SongMatch {
     }
 }
 
-private extension String {
-    func replacing(_ pattern: String, _ with: String) -> String { replacingOccurrences(of: pattern, with: with, options: .regularExpression) }
-}
-
 /// Finds a song among those already on this phone, so that one isn't downloaded twice.
 struct SongsHere {
     private var byTitle: [String: [(track: Int64, song: RemoteTrack)]] = [:]

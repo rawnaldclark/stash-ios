@@ -22,6 +22,7 @@ struct LibraryPage: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(SyncModel.self) private var sync
+    @Environment(Mixes.self) private var mixes
     @Environment(Accounts.self) private var accounts
     @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
@@ -35,6 +36,7 @@ struct LibraryPage: View {
     @State private var lists: Lists?
     @State private var opened: SongGroup?
     @State private var openedPlaylist: Playlist?
+    @State private var openedMix: Mix?
     @FocusState private var typing: Bool
 
     /// Worked out when the songs, the search or the order change, not each time the page is drawn.
@@ -82,6 +84,7 @@ struct LibraryPage: View {
         }
         .navigationDestination(item: $opened) { GroupPage(group: $0) }
         .navigationDestination(item: $openedPlaylist) { PlaylistPage(playlist: $0) }
+        .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
         .onChange(of: library.show, initial: true) { _, wanted in
             if let wanted { chip = wanted; library.show = nil }
         }
@@ -209,17 +212,22 @@ struct LibraryPage: View {
         }
     }
 
-    /// The playlists kept on this phone, and all of them while Online. The others are on the Sync tab.
+    /// Stash's own mixes, then the playlists kept on this phone, and all of them while Online. The others are on the Sync tab.
     @ViewBuilder private var playlists: some View {
         let shown = sync.shown.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
-        if shown.isEmpty {
+        let own = mixes.listed.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        if shown.isEmpty, own.isEmpty {
             if query.isEmpty {
                 nothing("No playlists yet", streams.isOnline ? "Connect Spotify or YouTube Music in the Sync tab and sync, and your playlists show up here."
                         : accounts.connected.isEmpty ? "Connect Spotify or YouTube Music in the Sync tab, then choose the playlists to keep on this phone."
                         : "Playlists you save from the Sync tab show up here.")
             } else { empty }
         } else {
-            List(shown) { playlist in Button { openedPlaylist = playlist } label: { PlaylistText(playlist: playlist) }.songRow() }.stashList()
+            List {
+                ForEach(own) { mix in Button { openedMix = mix } label: { MixRow(mix: mix) }.songRow() }
+                ForEach(shown) { playlist in Button { openedPlaylist = playlist } label: { PlaylistText(playlist: playlist) }.songRow() }
+            }
+            .stashList()
         }
     }
 

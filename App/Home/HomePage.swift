@@ -1,19 +1,23 @@
 import StashKit
 import SwiftUI
 
-/// Home (Android's HomeScreen): the wordmark, then rails of what there is to play: the playlists, and the services' mixes on the rails
-/// Android puts them on. Offline that is what is kept on this phone. Android's discovery sections need a recommendations engine, which the
-/// iPhone doesn't have yet.
+/// Home (Android's HomeScreen): the wordmark, Daily Discover with the listener's own mixes beside it, then rails of what there is to play: the
+/// playlists, and the services' mixes on the rails Android puts them on. Offline those are what is kept on this phone.
 struct HomePage: View {
     let openTab: (StashTab) -> Void
     @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
     @Environment(Accounts.self) private var accounts
     @Environment(Streams.self) private var streams
+    @Environment(Mixes.self) private var mixes
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var opened: Playlist?
+    @State private var openedMix: Mix?
     @State private var all: MixRail?
+    @State private var building: Building?
+    /// The mix builder's screen, on a mix or on none.
+    private struct Building: Identifiable { let mix: Mix?; var id: Int64 { mix?.id ?? 0 } }
 
     /// Android's HOME_RAIL_LIMIT.
     private static let railLimit = 12
@@ -23,7 +27,9 @@ struct HomePage: View {
         let playlists = picked.filter { $0.kind == .playlist }
         // One card for all liked songs, as on Android: it opens the Library's Liked list, which has the services' too.
         let likes = Set(sync.serviceLikes), liked = library.songs.filter { $0.isLiked || likes.contains($0.id) }.count
-        let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }
+        let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }, own = mixes.onHome
+        // Nothing to play yet: a mix that is only being made doesn't change that.
+        let isNew = picked.isEmpty && liked == 0 && !own.contains { !$0.isDaily || $0.state == .ready }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -37,7 +43,7 @@ struct HomePage: View {
                 .padding(.leading, 20)
                 .padding(.trailing, 12)
                 .padding(.vertical, 12)
-                if picked.isEmpty && liked == 0 { personalize }
+                if isNew { personalize } else if !own.isEmpty { DiscoverPager(mixes: own, open: { openedMix = $0 }, edit: { building = Building(mix: $0) }) }
                 if !playlists.isEmpty || hasLiked {
                     HomeRail(title: "Your playlists") {
                         if hasLiked { Button { library.show = .liked; openTab(.library) } label: { LikedCard(count: liked) } }
@@ -58,7 +64,22 @@ struct HomePage: View {
         .clearsChrome()
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $all) { MixGridPage(rail: $0) }
-        .task { await sync.load() }
+        .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
+        .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
+        .task {
+            await sync.load()
+            await mixes.load()
+        }
+        // `-sheet mixes`, `-sheet mix`: for the screenshots.
+        #if DEBUG
+        .task(id: mixes.all.last?.state == .ready) {
+            switch UserDefaults.standard.string(forKey: "sheet") {
+            case "mixes" where mixes.all.last?.state == .ready: building = Building(mix: nil)
+            case "mix" where mixes.all.last?.state == .ready: openedMix = mixes.all.last
+            default: break
+            }
+        }
+        #endif
     }
 
     /// Android's PersonalizeCard: nothing is here yet. Offline a sync alone doesn't fill Home, so it says what is still to do.

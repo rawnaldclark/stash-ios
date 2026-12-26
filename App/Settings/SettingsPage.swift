@@ -6,6 +6,7 @@ struct SettingsPage: View {
     @Environment(Accounts.self) private var accounts
     @Environment(DownloadSettings.self) private var downloads
     @Environment(Streams.self) private var streams
+    @Environment(Mixes.self) private var mixes
     @Environment(\.palette) private var palette
     @State private var accountsOpen = UserDefaults.standard.string(forKey: "page") == "accounts"
     @State private var audioOpen = UserDefaults.standard.string(forKey: "page") == "audio"
@@ -20,7 +21,7 @@ struct SettingsPage: View {
                 // Only where there is something to choose: a build without Stash's Tidal downloads from YouTube alone.
                 if downloads.source != nil { row("waveform", "Audio & Quality", downloads.summary) { audioOpen = true } }
                 row("person.fill", "Accounts & Sync", summary) { accountsOpen = true }
-                row("folder.fill", "Library & Storage", "Song cache") { storageOpen = true }
+                row("folder.fill", "Library & Storage", mixes.isPossible ? "Stash Mixes, song cache" : "Song cache") { storageOpen = true }
                 row("info.circle.fill", "About & Help", "v\(Diagnostics.version)") { aboutOpen = true }
             }
             .padding(16)

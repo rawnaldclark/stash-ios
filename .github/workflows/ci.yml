@@ -65,11 +65,16 @@ jobs:
           # Without these the app downloads from YouTube alone.
           CONFIG_URL: ${{ secrets.STASH_CONFIG_URL }}
           CONFIG_KEY: ${{ secrets.STASH_CONFIG_KEY }}
+          # Without these it makes no mixes of its own.
+          LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          LASTFM_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
         run: |
           set -o pipefail
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            "STASH_CONFIG_URL=$CONFIG_URL" "STASH_CONFIG_KEY=$CONFIG_KEY" "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" build | tail -40
+            "STASH_CONFIG_URL=$CONFIG_URL" "STASH_CONFIG_KEY=$CONFIG_KEY" \
+            "LASTFM_API_KEY=$LASTFM_KEY" "LASTFM_API_SECRET=$LASTFM_SECRET" "LASTFM_PROXY_URL=$LASTFM_SERVER" "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" build | tail -40
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Stash.app Payload/ && zip -qry Stash-unsigned.ipa Payload
           # Finds the lines of the source behind a crash report of this build.
           (cd build/Build/Products/Release-iphoneos && zip -qry "$GITHUB_WORKSPACE/Stash.dSYM.zip" Stash.app.dSYM)

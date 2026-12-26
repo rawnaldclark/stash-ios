@@ -12,6 +12,7 @@ struct StashApp: App {
     @State private var downloads: Downloads
     @State private var downloadSettings: DownloadSettings
     @State private var streams: Streams
+    @State private var mixes: Mixes
     @State private var search: Search
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -49,6 +50,12 @@ struct StashApp: App {
         let streams = Streams(source: downloadSettings.source)
         #endif
         _streams = State(initialValue: streams)
+        #if DEBUG
+        let mixes = DebugLaunch.mixes(library, streams) ?? .built(library, streams)
+        #else
+        let mixes = Mixes.built(library, streams)
+        #endif
+        _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
         _player = State(initialValue: player)
         #if DEBUG
@@ -63,11 +70,22 @@ struct StashApp: App {
         _updates = State(initialValue: Updates())
         #endif
         _downloads = State(initialValue: downloads)
-        sync.onChange = { downloads.start() }
+        sync.onChange = {
+            downloads.start()
+            Task { await mixes.catchUp() }
+        }
         sync.onLeave = { downloads.letGo() }
         sync.isOnline = { streams.isOnline }
-        sync.onStreams = { library.show(streams: $0) }
-        streams.onModeChange = { Task { await sync.modeChanged() } }
+        sync.onStreams = {
+            library.show(streams: $0)
+            Task { await mixes.load() }
+        }
+        streams.onModeChange = {
+            Task {
+                await sync.modeChanged()
+                await mixes.catchUp()
+            }
+        }
         streams.aacWhenNoFlac = { downloadSettings.choice.aacWhenNoFlac }
         library.onDelete = {
             Task {
@@ -83,6 +101,7 @@ struct StashApp: App {
             accounts.open()
             sync.open()
             downloads.open()
+            mixes.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -107,6 +126,7 @@ struct StashApp: App {
                 .environment(downloads)
                 .environment(downloadSettings)
                 .environment(streams)
+                .environment(mixes)
                 .environment(search)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -117,6 +137,7 @@ struct StashApp: App {
                     case .active:
                         downloads.start()
                         Task { await sync.comeBack() }
+                        Task { await mixes.catchUp() }
                         Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()
@@ -208,6 +229,35 @@ enum DebugLaunch {
             return (sound.subdata(in: bounds[0]..<min(bounds[1] + 1, sound.count)), HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: nil, headerFields: nil)!)
         }, cache: SongCache(folder: .temporaryDirectory.appending(path: "Songs"), limit: 500 << 20))
         return Streams(source: source, finder: finder, watchesNetwork: false)
+    }
+
+    /// `-mixes YES`: a made-up Last.fm, where every artist is like six others. `-mixes slow`: one that takes its time. Without it there are none, and no screenshot asks the
+    /// real one.
+    static func mixes(_ library: Library, _ streams: Streams) -> Mixes? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard let how = UserDefaults.standard.string(forKey: "mixes") else { return Mixes(library: library, make: nil) }
+        let covers = (0..<12).map { PretendService.art($0 + 60) }
+        return Mixes(library: library) { path, changed in
+            try MixMaker(path: path, keys: LastFmKeys(key: "pretend", secret: "", server: "", version: "0")!, send: { request in
+                if how == "slow" { try await Task.sleep(for: .seconds(600)) }
+                let asked = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func value(_ name: String) -> String { asked.first { $0.name == name }?.value ?? "" }
+                let artists = ["Ines Okoro", "The Lanterns", "Halden Row", "Vesper Line", "Coral Static", "Tomas Reyl"]
+                func songs(_ artist: String) -> [[String: Any]] { ["Low Tide", "Paper Moon", "Second Sun"].map { ["name": "\($0) \(artist.count % 9 + 1)", "artist": ["name": artist], "playcount": 9000] } }
+                let answer: [String: Any]
+                switch value("method") {
+                case "artist.getSimilar": answer = ["similarartists": ["artist": artists.map { ["name": $0] }]]
+                case "artist.getTopTracks": answer = ["toptracks": ["track": songs(value("artist"))]]
+                case "tag.getTopTracks": answer = ["tracks": ["track": artists.flatMap(songs)]]
+                case "tag.getTopArtists": answer = ["topartists": ["artist": artists.map { ["name": $0] }]]
+                case "track.getInfo": answer = ["track": ["duration": "214000", "album": ["image": [["size": "large", "#text": covers[(value("track") + value("artist")).unicodeScalars.reduce(0) { $0 + Int($1.value) } % 12]]]]]]
+                case "track.getTopTags", "artist.getTopTags":
+                    answer = ["toptags": ["tag": [["name": ["dream pop", "indie rock", "shoegaze", "ambient"][value("track").count % 4], "count": 100], ["name": "chill", "count": 60], ["name": "90s", "count": 40]]]]
+                default: throw URLError(.notConnectedToInternet)
+                }
+                return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }, isOnline: { await streams.isOnline }, changed: changed)
+        }
     }
 
     /// A made-up catalogue: no screenshot may ask the real YouTube.

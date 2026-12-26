@@ -25,6 +25,28 @@ struct SongText: View {
     }
 }
 
+/// A song that can't play now: it isn't on this phone, and Stash is Offline.
+struct WaitingRow: View {
+    let title, artist: String
+    let art: String?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RemoteCover(url: art, size: 48).frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).stashFont(.body)
+                Text(artist).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .opacity(0.55)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Not on this phone yet")
+    }
+}
+
 /// Android's FlacBadge, in its own rose that never follows the album.
 private struct LosslessBadge: View {
     let format: String

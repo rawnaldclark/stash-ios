@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Settings › Library & Storage: what the songs that streamed may take (Android's StreamCacheCard).
+/// Settings › Library & Storage: Stash's own mixes, and what the songs that streamed may take (Android's StreamCacheCard).
 struct StoragePage: View {
     @Environment(Streams.self) private var streams
+    @Environment(Mixes.self) private var mixes
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     /// Nil until it has been counted.
@@ -16,11 +17,16 @@ struct StoragePage: View {
     private static let room = [50, 100, 210, 420, 1000, 2100]
 
     var body: some View {
+        @Bindable var mixes = mixes
         let saved = Self.stops.firstIndex(of: streams.cacheLimit) ?? 1, stop = dragged.map { Int($0.rounded()) } ?? saved
         VStack(spacing: 0) {
             PageHeader(title: "Library & Storage")
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if mixes.isPossible {
+                        SettingsLabel("Discovery")
+                        SettingsToggleRow("Stash Mixes (beta)", mixes.isOn ? "Daily Discover and your own mixes refresh on their own" : "Mixes hidden; no new songs are looked for", $mixes.isOn).glassCard()
+                    }
                     SettingsLabel("Song cache")
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 2) {

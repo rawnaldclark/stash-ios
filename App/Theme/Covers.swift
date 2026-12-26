@@ -103,6 +103,16 @@ struct SongCover: View {
 extension Track {
     /// What a cover is known by, here or at its service.
     var art: String? { artName ?? stream?.artURL }
+
+    /// The colours of its cover, wherever that is.
+    func colours() async -> CoverPalette? {
+        let (name, url) = (artName, stream?.artURL)
+        return await Task.detached { () -> CoverPalette? in
+            if let name { return Covers.shared.palette(name) }
+            guard let url else { return nil }
+            return await RemoteCovers.shared.load(url, side: 64).flatMap { Covers.palette(of: $0) }
+        }.value
+    }
 }
 
 // MARK: The album's colour, app-wide
@@ -139,12 +149,7 @@ private struct FollowsAlbum: ViewModifier {
             .environment(\.album, look)
             .animation(.easeInOut(duration: reduceMotion ? 0.2 : 0.8), value: look)
             .task(id: player.current?.art) {
-                guard let track = player.current, let art = track.art else { cover = nil; return }
-                let isHere = track.artName != nil
-                let read = await Task.detached { () -> CoverPalette? in
-                    if isHere { return Covers.shared.palette(art) }
-                    return await RemoteCovers.shared.load(art, side: 64).flatMap { Covers.palette(of: $0) }
-                }.value
+                let read = await player.current?.colours()
                 if !Task.isCancelled { cover = read }
             }
     }

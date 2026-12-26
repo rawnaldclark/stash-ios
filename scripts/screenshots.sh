@@ -113,6 +113,20 @@ shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless Y
 shot dark-home-liked 12 -tab home -accounts YES -connected YES -pretend YES -likes YES
 # Liked on Spotify only: they came first in the queue at this start.
 shot dark-liked-service 12 -tab library -chip liked -accounts YES -connected YES -pretend YES
+# Stash's own mixes.
+shot dark-home-mixes-building 5 -tab home -demo YES -mixes slow -online YES
+shot dark-home-mixes 12 -tab home -demo YES -mixes YES -online YES -home full
+shot dark-home-mixes-offline 6 -tab home -demo YES -mixes YES
+shot dark-mix 8 -tab home -demo YES -mixes YES -online YES -sheet mix
+shot dark-mix-genre 8 -tab home -demo YES -mixes YES -online YES -sheet mixes
+shot dark-mix-feel 8 -tab home -demo YES -mixes YES -online YES -sheet mixes -ask feel
+shot dark-mix-when 8 -tab home -demo YES -mixes YES -online YES -sheet mixes -ask when
+shot dark-mix-songs 8 -tab home -demo YES -mixes YES -online YES -sheet mixes -ask songs
+shot dark-playlists-mixes 6 -tab library -chip playlists -demo YES -mixes YES
+shot dark-settings-mixes 5 -tab settings -page storage -mixes YES
+xcrun simctl ui "$PHONE" appearance light
+shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
+shot light-mix-genre 8 -tab home -demo YES -mixes YES -online YES -sheet mixes
 xcrun simctl ui "$PHONE" appearance light
 shot light-after-restart 5 -tab library
 # A start that can't read its files, as before the first unlock of a phone that was turned off. The same start has them once it is shown again.
