@@ -43,8 +43,8 @@ jobs:
           LIVE_KEY: ${{ secrets.LASTFM_API_KEY }}
           LIVE_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
         run: |
-          swift build --package-path StashKit --build-tests 2>&1 | tail -3
-          swift test --package-path StashKit --skip-build --filter LiveMixTests 2>&1 | grep -E "^LIVE|error:|Executed|skipped" | head -150
+          timeout 660 swift test --package-path StashKit --filter LiveMixTests > out.txt 2>&1 < /dev/null || true
+          grep -E "^LIVE|error:|Executed|skipped" out.txt | head -150; tail -2 out.txt
 
   kit:
     name: StashKit tests
