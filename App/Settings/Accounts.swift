@@ -122,7 +122,7 @@ final class Accounts {
         do {
             let client = try make(service, secret)
             var who = AccountProfile(id: "", name: "")
-            do { who = try await client.profile() } catch {
+            do { who = try await Self.found { try await client.profile() } } catch {
                 // Spotify took the sign-in and only couldn't say whose it is: it is kept, as on Android, and `check` asks again.
                 guard await client.isSignedIn else { throw error }
             }
@@ -247,6 +247,16 @@ final class Accounts {
 
     private func show(_ service: Service) {
         states[service] = signIns[service].map { $0.expired ? .expired($0.shown) : .connected($0.shown) } ?? .signedOut
+    }
+
+    /// Asks again a few times when the network can't find or keep the service: giving up at once costs the user another password and another bot check.
+    private static func found<T>(_ ask: () async throws -> T) async throws -> T {
+        for wait in [1, 2, 4] {
+            do { return try await ask() } catch let problem as URLError where [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .networkConnectionLost].contains(problem.code) {
+                try await Task.sleep(for: .seconds(wait))
+            }
+        }
+        return try await ask()
     }
 
     private static func explain(_ error: Error, _ service: Service) -> String {
