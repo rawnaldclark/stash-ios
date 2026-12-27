@@ -83,11 +83,15 @@ struct SignInWeb: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> WKWebView { web(for: context.coordinator, in: .nonPersistent()) }
+    func makeUIView(context: Context) -> WKWebView {
+        let web = web(for: context.coordinator)
+        web.load(URLRequest(url: service.signInURL))
+        return web
+    }
 
-    func web(for coordinator: Coordinator, in session: WKWebsiteDataStore) -> WKWebView {
+    func web(for coordinator: Coordinator) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = session
+        config.websiteDataStore = .nonPersistent()
         // As Safari on this phone names itself: both services turn away what looks like an app's web view.
         let version = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
         config.applicationNameForUserAgent = "Version/\(version) Mobile/15E148 Safari/604.1"
@@ -95,7 +99,6 @@ struct SignInWeb: UIViewRepresentable {
         web.navigationDelegate = coordinator
         web.uiDelegate = coordinator
         web.allowsBackForwardNavigationGestures = true
-        web.load(URLRequest(url: service.signInURL))
         coordinator.watch(web)
         return web
     }
@@ -108,7 +111,7 @@ struct SignInWeb: UIViewRepresentable {
     }
 
     @MainActor
-    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
         /// Test build only: how often iOS said that cookies changed, which is all the page went by before.
         private var told = 0
         func cookiesDidChange(in store: WKHTTPCookieStore) { told += 1 }
@@ -119,8 +122,8 @@ struct SignInWeb: UIViewRepresentable {
         private var noted = ""
         init(_ page: SignInWeb) { self.page = page }
 
-        /// Looks every second whether the user is signed in, until the page closes. It used to wait for iOS to say that the cookies had changed: on an iPhone
-        /// where both services had signed the user in, the page stayed open.
+        /// Looks every second whether the user is signed in, until the page closes. iOS also says when cookies change, but keeps quiet about many that come
+        /// after the first page's own: going by its word alone, the page stayed open for people whom both services had signed in.
         func watch(_ web: WKWebView) {
             let cookies = web.configuration.websiteDataStore.httpCookieStore
             cookies.add(self)

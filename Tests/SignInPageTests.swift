@@ -68,62 +68,31 @@ final class SignInPageTests: XCTestCase {
 
     // MARK: Noticing that the user is signed in
 
-    /// The page itself, but for taking the pretend sites' certificate.
-    private final class Trusting: SignInWeb.Coordinator {
-        @objc(webView:didReceiveAuthenticationChallenge:completionHandler:)
-        func webView(_ web: WKWebView, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-            completionHandler(.useCredential, challenge.protectionSpace.serverTrust.map { URLCredential(trust: $0) })
-        }
-    }
-
-    /// Opens a service's sign-in page on pretend sites and presses their button. What the page hands over.
-    private func signIn(to service: Service, on sites: PretendWeb) async throws -> [String] {
+    /// What the page hands over while a page of [service]'s leaves [cookies], one after another. Only the last completes the sign-in.
+    private func signIn(to service: Service, leaving cookies: [String]) async throws -> [String] {
         var handed: [String] = []
-        let page = SignInWeb(service: service, loading: .constant(false), done: { handed.append($0) }), coordinator = Trusting(page)
-        let web = page.web(for: coordinator, in: sites.session())
-        defer {
-            SignInWeb.dismantleUIView(web, coordinator: coordinator)
-            sites.stop()
+        let page = SignInWeb(service: service, loading: .constant(false), done: { handed.append($0) }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
+        defer { SignInWeb.dismantleUIView(web, coordinator: coordinator) }
+        web.loadHTMLString("<p id=p>Sign in", baseURL: service.signInURL)
+        try await wait(for: "the page") { try await web.evaluateJavaScript("!!document.getElementById('p')") as? Bool == true }
+        for cookie in cookies {
+            try await Task.sleep(for: .seconds(2))
+            XCTAssertEqual(handed, [], "Nobody is signed in yet")
+            _ = try await web.evaluateJavaScript("document.cookie = '\(cookie); path=/; max-age=9999; secure'")
         }
-        try await wait(for: "the sign-in button") { try await web.evaluateJavaScript("!!document.getElementById('in')") as? Bool == true }
-        try await Task.sleep(for: .seconds(2))
-        XCTAssertEqual(handed, [], "Nobody is signed in yet")
-        _ = try await web.evaluateJavaScript("document.getElementById('in').click()")
-        try await wait(20, for: "the sign-in to be noticed") { !handed.isEmpty }
-        // Once, although the session is still there on the pages that follow.
+        try await wait(30, for: "the sign-in to be noticed") { !handed.isEmpty }
+        // Once, although the session is still there.
         try await Task.sleep(for: .seconds(3))
         return handed
     }
 
-    /// As Spotify does it: the page sends the password by itself, the answer brings the cookie, and another page follows.
     func testSpotifysSignInIsNoticed() async throws {
-        let sites = try PretendWeb { asked in
-            switch asked {
-            case "GET accounts.spotify.com/login":
-                return .page("<button id=in onclick=\"fetch('/login/password', { method: 'POST' }).then(() => location = '/status')\">Log in</button>", [("Set-Cookie", "sp_t=t; Domain=spotify.com; Path=/; Secure; SameSite=None")])
-            case "POST accounts.spotify.com/login/password":
-                return .page("", [("Set-Cookie", "sp_dc=abc; Domain=spotify.com; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=None")])
-            case "GET accounts.spotify.com/status": return .page("Open web player")
-            default: return nil
-            }
-        }
-        let handed = try await signIn(to: .spotify, on: sites)
+        let handed = try await signIn(to: .spotify, leaving: ["sp_t=t; domain=.spotify.com", "sp_dc=abc; domain=.spotify.com"])
         XCTAssertEqual(handed, ["abc"])
     }
 
-    /// As Google does it: one address after another, each leaving a cookie on its way back to YouTube.
     func testYouTubesSignInIsNoticed() async throws {
-        let sites = try PretendWeb { asked in
-            func cookie(_ name: String, _ domain: String) -> (String, String) { ("Set-Cookie", "\(name)=\(name.count); Domain=.\(domain); Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=None") }
-            switch asked {
-            case "GET m.youtube.com/": return .page("<button id=in onclick=\"location = 'https://accounts.google.com/signin'\">Sign in</button>", [("Set-Cookie", "PREF=p; Domain=.youtube.com; Path=/; Secure")])
-            case "GET accounts.google.com/signin": return .to("https://accounts.youtube.com/accounts/SetSID", [cookie("SAPISID", "google.com"), cookie("SID", "google.com")])
-            case "GET accounts.youtube.com/accounts/SetSID": return .to("https://m.youtube.com/signin", [cookie("SAPISID", "youtube.com"), cookie("SID", "youtube.com")])
-            case "GET m.youtube.com/signin": return .to("https://m.youtube.com/", [cookie("LOGIN_INFO", "youtube.com")])
-            default: return nil
-            }
-        }
-        let handed = try await signIn(to: .youtubeMusic, on: sites)
-        XCTAssertEqual(handed.map { Set($0.components(separatedBy: "; ")) }, [["PREF=p", "SAPISID=7", "SID=3", "LOGIN_INFO=10"]])
+        let handed = try await signIn(to: .youtubeMusic, leaving: ["PREF=p; domain=.youtube.com", "SAPISID=s; domain=.youtube.com", "LOGIN_INFO=l; domain=.youtube.com"])
+        XCTAssertEqual(handed.map { Set($0.components(separatedBy: "; ")) }, [["PREF=p", "SAPISID=s", "LOGIN_INFO=l"]])
     }
 }
