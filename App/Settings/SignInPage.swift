@@ -95,8 +95,8 @@ struct SignInWeb: UIViewRepresentable {
         web.navigationDelegate = coordinator
         web.uiDelegate = coordinator
         web.allowsBackForwardNavigationGestures = true
-        coordinator.watch(session.httpCookieStore)
         web.load(URLRequest(url: service.signInURL))
+        coordinator.watch(web)
         return web
     }
 
@@ -116,33 +116,38 @@ struct SignInWeb: UIViewRepresentable {
         private var noted = ""
         init(_ page: SignInWeb) { self.page = page }
 
-        /// Looks every second whether the user is signed in, until the page closes. iOS says when cookies change, but that word never came on a phone where
-        /// both services had signed the user in, and the page stayed open.
-        func watch(_ cookies: WKHTTPCookieStore) {
-            watching = Task { [weak self] in
+        /// Looks every second whether the user is signed in, until the page closes. It used to wait for iOS to say that the cookies had changed: on an iPhone
+        /// where both services had signed the user in, the page stayed open.
+        func watch(_ web: WKWebView) {
+            let cookies = web.configuration.websiteDataStore.httpCookieStore
+            watching = Task { [weak self, weak web] in
                 while !Task.isCancelled {
-                    cookies.getAllCookies { self?.look(in: $0) }
+                    cookies.getAllCookies { self?.look(in: $0, at: web?.url?.host() ?? "no page") }
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
         }
 
-        private func look(in cookies: [HTTPCookie]) {
+        private func look(in cookies: [HTTPCookie], at host: String) {
             guard !finished else { return }
-            // Which of them are there and for which pages, never what they say.
-            let there = cookies.filter { ["sp_dc", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"].contains($0.name) }.map { "\($0.name) for \($0.domain)\($0.path)" }.sorted().joined(separator: ", ")
-            if there != noted { note("holds \(there)"); noted = there }
+            // Which of the wanted ones are there and for which pages, never what they say.
+            let wanted = cookies.filter { ["sp_dc", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"].contains($0.name) }.map { ", \($0.name) for \($0.domain)\($0.path)" }.sorted().joined()
+            note("\(host), \(cookies.count) cookies\(wanted)")
             guard let secret = page.service.secret(in: cookies) else { return }
+            note("signed in")
             finish()
             page.done(secret)
+        }
+
+        private func note(_ what: String) {
+            if what != noted { Journal.shared.note("accounts", "\(page.service.name)'s sign-in page: \(what)") }
+            noted = what
         }
 
         func finish() {
             finished = true
             watching?.cancel()
         }
-
-        private func note(_ what: String) { Journal.shared.note("accounts", "\(page.service.name)'s sign-in page \(what)") }
 
         /// Keeps the sign-in on this page. An address the YouTube app has claimed would open in that app otherwise, as the ones YouTube goes
         /// on to after its cookie question and after Google's password do.
@@ -158,10 +163,7 @@ struct SignInWeb: UIViewRepresentable {
         }
 
         func webView(_ web: WKWebView, didStartProvisionalNavigation: WKNavigation!) { page.loading = true }
-        func webView(_ web: WKWebView, didFinish: WKNavigation!) {
-            page.loading = false
-            note("is at \(web.url?.host() ?? "no address")")
-        }
+        func webView(_ web: WKWebView, didFinish: WKNavigation!) { page.loading = false }
         func webView(_ web: WKWebView, didFail: WKNavigation!, withError: Error) { page.loading = false }
         func webView(_ web: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError error: Error) {
             page.loading = false
