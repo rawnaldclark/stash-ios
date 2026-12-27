@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
       only:
-        description: One class of tests, such as LyricsPageTests, instead of all
+        description: One class of tests, such as LyricsPageTests, instead of all, or none
         type: string
       phone:
         description: Build the file for a phone too, and try it over beta 1
@@ -110,11 +110,13 @@ jobs:
       # Signed to run locally: the Keychain refuses an app with no signature at all.
       - name: Build for the simulator, with the tests
         id: build
+        if: inputs.only != 'none'
         run: |
           set -o pipefail
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*\.swift|\.swift:.*warning:|BUILD|\*\*' | sort -u | tail -80
       - name: Tests in the simulator
+        if: inputs.only != 'none'
         env:
           ONLY: ${{ inputs.only }}
         run: |
@@ -133,7 +135,7 @@ jobs:
           path: shots
           if-no-files-found: error
       - name: This build over beta 1
-        if: inputs.phone
+        if: inputs.phone && inputs.only != 'none'
         run: |
           git fetch -q --depth 1 origin tag v0.1.0-beta.1
           git worktree add -q ../beta1 v0.1.0-beta.1
