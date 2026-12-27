@@ -329,7 +329,9 @@ final class AccountsTests: XCTestCase {
         }
         let spotify = try cookie("sp_dc", "abc", ".spotify.com")
         XCTAssertEqual(Service.spotify.secret(in: [spotify]), "abc")
+        XCTAssertEqual(Service.spotify.secret(in: [try cookie("sp_dc", "abc", "spotify.com")]), "abc")
         XCTAssertNil(Service.spotify.secret(in: [try cookie("sp_dc", "abc", ".notspotify.com")]))
+        XCTAssertNil(Service.spotify.secret(in: [try cookie("sp_dc", "abc", "notspotify.com")]))
         XCTAssertNil(Service.spotify.secret(in: [try cookie("sp_t", "abc", ".spotify.com")]))
 
         let id = try cookie("SAPISID", "s", ".youtube.com"), login = try cookie("LOGIN_INFO", "l", ".youtube.com")
