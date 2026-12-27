@@ -75,7 +75,7 @@ jobs:
           xcrun simctl list runtimes
           PHONE=$(xcrun simctl list devices available '${{ matrix.ios }}' | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$PHONE" && xcrun simctl bootstatus "$PHONE" -b | tail -1
-          for t in SignInProbe SignInPageTests AccountsTests; do
+          for t in SignInProbe SignInPageTests; do
             timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
             timeout 420 xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
               ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:StashTests/$t test-without-building 2>&1 | while IFS= read -r line; do

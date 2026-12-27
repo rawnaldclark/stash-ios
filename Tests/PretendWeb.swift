@@ -53,6 +53,7 @@ final class PretendWeb: @unchecked Sendable {
 
     private func open(_ connection: NWConnection) {
         held[ObjectIdentifier(connection)] = connection
+        connection.stateUpdateHandler = { print("TESTWEB \(connection.endpoint) \($0)") }
         connection.start(queue: queue)
     }
 
@@ -67,7 +68,8 @@ final class PretendWeb: @unchecked Sendable {
 
     private func pass(_ client: NWConnection) {
         open(client)
-        head(client) { _ in
+        head(client) { asked in
+            print("TESTWEB proxy asked: \(asked[0])")
             let there = NWConnection(host: "127.0.0.1", port: self.site.port!, using: .tcp)
             self.open(there)
             client.send(content: Data("HTTP/1.1 200 Connection established\r\n\r\n".utf8), completion: .contentProcessed { _ in
