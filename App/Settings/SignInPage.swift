@@ -1,3 +1,4 @@
+import StashKit
 import SwiftUI
 import WebKit
 
@@ -60,8 +61,9 @@ extension Service {
     func secret(in cookies: [HTTPCookie]) -> String? {
         let host = self == .spotify ? "open.spotify.com" : "music.youtube.com"
         let sent = cookies.filter { c in
-            guard !c.value.isEmpty, c.path == "/" else { return false }
-            return c.domain == host || (c.domain.hasPrefix(".") && ("." + host).hasSuffix(c.domain))
+            // A domain comes with a dot before it or without.
+            let domain = c.domain.hasPrefix(".") ? String(c.domain.dropFirst()) : c.domain
+            return !c.value.isEmpty && c.path == "/" && (host == domain || host.hasSuffix("." + domain))
         }
         func has(_ name: String) -> Bool { sent.contains { $0.name == name } }
         switch self {
@@ -81,17 +83,19 @@ struct SignInWeb: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> WKWebView { web(for: context.coordinator, in: .nonPersistent()) }
+
+    func web(for coordinator: Coordinator, in session: WKWebsiteDataStore) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = session
         // As Safari on this phone names itself: both services turn away what looks like an app's web view.
         let version = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
         config.applicationNameForUserAgent = "Version/\(version) Mobile/15E148 Safari/604.1"
         let web = WKWebView(frame: .zero, configuration: config)
-        web.navigationDelegate = context.coordinator
-        web.uiDelegate = context.coordinator
+        web.navigationDelegate = coordinator
+        web.uiDelegate = coordinator
         web.allowsBackForwardNavigationGestures = true
-        config.websiteDataStore.httpCookieStore.add(context.coordinator)
+        coordinator.watch(session.httpCookieStore)
         web.load(URLRequest(url: service.signInURL))
         return web
     }
@@ -99,24 +103,46 @@ struct SignInWeb: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
-        coordinator.finished = true
+        coordinator.finish()
         web.stopLoading()
-        web.configuration.websiteDataStore.httpCookieStore.remove(coordinator)
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
+    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let page: SignInWeb
-        var finished = false
+        private var watching: Task<Void, Never>?
+        private var finished = false
+        /// What the log was told last.
+        private var noted = ""
         init(_ page: SignInWeb) { self.page = page }
 
-        func cookiesDidChange(in store: WKHTTPCookieStore) {
-            store.getAllCookies { [weak self] cookies in
-                guard let self, !self.finished, let secret = self.page.service.secret(in: cookies) else { return }
-                self.finished = true
-                self.page.done(secret)
+        /// Looks every second whether the user is signed in, until the page closes. iOS says when cookies change, but that word never came on a phone where
+        /// both services had signed the user in, and the page stayed open.
+        func watch(_ cookies: WKHTTPCookieStore) {
+            watching = Task { [weak self] in
+                while !Task.isCancelled {
+                    cookies.getAllCookies { self?.look(in: $0) }
+                    try? await Task.sleep(for: .seconds(1))
+                }
             }
         }
+
+        private func look(in cookies: [HTTPCookie]) {
+            guard !finished else { return }
+            // Which of them are there and for which pages, never what they say.
+            let there = cookies.filter { ["sp_dc", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"].contains($0.name) }.map { "\($0.name) for \($0.domain)\($0.path)" }.sorted().joined(separator: ", ")
+            if there != noted { note("holds \(there)"); noted = there }
+            guard let secret = page.service.secret(in: cookies) else { return }
+            finish()
+            page.done(secret)
+        }
+
+        func finish() {
+            finished = true
+            watching?.cancel()
+        }
+
+        private func note(_ what: String) { Journal.shared.note("accounts", "\(page.service.name)'s sign-in page \(what)") }
 
         /// Keeps the sign-in on this page. An address the YouTube app has claimed would open in that app otherwise, as the ones YouTube goes
         /// on to after its cookie question and after Google's password do.
@@ -132,7 +158,10 @@ struct SignInWeb: UIViewRepresentable {
         }
 
         func webView(_ web: WKWebView, didStartProvisionalNavigation: WKNavigation!) { page.loading = true }
-        func webView(_ web: WKWebView, didFinish: WKNavigation!) { page.loading = false }
+        func webView(_ web: WKWebView, didFinish: WKNavigation!) {
+            page.loading = false
+            note("is at \(web.url?.host() ?? "no address")")
+        }
         func webView(_ web: WKWebView, didFail: WKNavigation!, withError: Error) { page.loading = false }
         func webView(_ web: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError error: Error) {
             page.loading = false
