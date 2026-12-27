@@ -22,6 +22,11 @@ on:
         type: boolean
         default: false
 
+      older:
+        description: Only try the sign-in page, on iOS 18
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -46,9 +51,39 @@ jobs:
           timeout 660 swift test --package-path StashKit --filter LiveMixTests > out.txt 2>&1 < /dev/null || true
           grep -E "^LIVE|error:|Executed|skipped" out.txt | head -150; tail -2 out.txt
 
+  older:
+    name: Sign-in page on ${{ matrix.ios }}
+    if: inputs.older
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-15, ios: iOS 18.6, xcode: /Applications/Xcode_26.3.app }
+          - { mac: macos-26, ios: iOS 26, xcode: /Applications/Xcode_26.6.app }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - run: |
+          set -o pipefail
+          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|BUILD|\*\*' | sort -u | tail -40
+      - run: |
+          xcrun simctl list runtimes
+          PHONE=$(xcrun simctl list devices available '${{ matrix.ios }}' | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          for t in SignInProbe SignInPageTests AccountsTests; do
+            xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
+              ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:StashTests/$t test-without-building > tests.log || failed=1
+            grep -E "error:|Executed|TEST|crash|passed|failed" tests.log | grep -v ProcessSuspension | tail -50
+          done
+          exit ${failed:-0}
+
   kit:
     name: StashKit tests
-    if: ${{ !inputs.live }}
+    if: ${{ !inputs.live && !inputs.older }}
     runs-on: ubuntu-24.04
     container: swift:6.2
     timeout-minutes: 15
@@ -132,7 +167,8 @@ jobs:
             if [ -n "$(read_plist $k)" ]; then echo "$k: filled in"; else echo "$k: empty"; fi
           done
           lipo -archs look/Payload/Stash.app/Stash
-          cp Stash-unsigned.ipa Stash-iPhone-test.ipa && ls -l Stash-iPhone-test.ipa && shasum -a 256 Stash-iPhone-test.ipa
+          F=Stash-iPhone-test-build-$GITHUB_RUN_NUMBER.ipa
+          cp Stash-unsigned.ipa "$F" && ls -l "$F" && shasum -a 256 "$F"
       # Says whether they answer, never what they are.
       - name: Whether its Last.fm values work
         if: inputs.phone
@@ -142,7 +178,7 @@ jobs:
         if: inputs.phone
         with:
           archive: false
-          path: Stash-iPhone-test.ipa
+          path: Stash-iPhone-test-build-${{ github.run_number }}.ipa
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
