@@ -12,7 +12,7 @@ final class MemoryStore: SignInStore {
 }
 
 /// A service that takes any secret and calls the account after it; "dead" and "offline" fail. "shy ..." is taken, but whose it is can
-/// only be said from the second time on.
+/// only be said from the second time on. "Lost" is only found by the network from the second time on.
 private actor PretendAccount: MusicService {
     let secret: String
     private var asked = 0
@@ -23,6 +23,7 @@ private actor PretendAccount: MusicService {
         if secret == "dead" { throw ServiceProblem.signedOut }
         if secret == "offline" { throw URLError(.notConnectedToInternet) }
         asked += 1
+        if secret == "Lost", asked == 1 { throw URLError(.cannotFindHost) }
         if isSignedIn, asked == 1 { throw ServiceProblem.refused(400) }
         let name = isSignedIn ? String(secret.dropFirst(4)) : secret
         return AccountProfile(id: name.lowercased(), name: name)
@@ -107,6 +108,13 @@ final class AccountsTests: XCTestCase {
         XCTAssertNotNil(a.problem)
         XCTAssertEqual(a.state(.youtubeMusic), .signedOut)
         XCTAssertTrue(store.saved.isEmpty)
+    }
+
+    func testASignInOutlastsAMomentWithoutTheNetwork() async {
+        let a = accounts()
+        await a.connect(.spotify, with: "Lost")
+        XCTAssertNil(a.problem)
+        XCTAssertEqual(a.state(.spotify), .connected(profile("Lost")))
     }
 
     func testAnotherAccountNeverReplacesTheConnectedOne() async {
