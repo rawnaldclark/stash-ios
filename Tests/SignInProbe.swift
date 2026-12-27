@@ -33,15 +33,15 @@ final class SignInProbe: XCTestCase {
 
     private func look(_ label: String, _ web: WKWebView, _ ear: Ear, _ script: String, asks: Bool = true) async throws {
         var asked = 0, answered = 0, last: [HTTPCookie] = []
-        for second in 0..<12 {
+        for second in 0..<9 {
             try await Task.sleep(for: .seconds(1))
-            if second == 6 { web.evaluateJavaScript(script) { _, error in print("TESTPROBE \(label) script: \(error.map { "\($0 as NSError)" } ?? "ran")") } }
-            if asks || second == 11 {
+            if second == 4 { web.evaluateJavaScript(script) { _, error in print("TESTPROBE \(label) script: \(error.map { "\($0 as NSError)" } ?? "ran")") } }
+            if asks || second == 8 {
                 asked += 1
                 web.configuration.websiteDataStore.httpCookieStore.getAllCookies { answered += 1; last = $0 }
                 try await Task.sleep(for: .milliseconds(200))
             }
-            if [2, 5, 8, 11].contains(second) {
+            if [3, 6, 8].contains(second) {
                 print("TESTPROBE \(label) \(second)s heard \(ear.heard), asked \(asked) answered \(answered), pages \(ear.pages), cookies: " + last.map { "\($0.name)@\($0.domain)\($0.path)\($0.isHTTPOnly ? " H" : "")\($0.isSecure ? " S" : "")" }.sorted().joined(separator: ", "))
             }
         }

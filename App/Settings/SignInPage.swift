@@ -108,7 +108,10 @@ struct SignInWeb: UIViewRepresentable {
     }
 
     @MainActor
-    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
+        /// Test build only: how often iOS said that cookies changed, which is all the page went by before.
+        private var told = 0
+        func cookiesDidChange(in store: WKHTTPCookieStore) { told += 1 }
         private let page: SignInWeb
         private var watching: Task<Void, Never>?
         private var finished = false
@@ -120,6 +123,7 @@ struct SignInWeb: UIViewRepresentable {
         /// where both services had signed the user in, the page stayed open.
         func watch(_ web: WKWebView) {
             let cookies = web.configuration.websiteDataStore.httpCookieStore
+            cookies.add(self)
             watching = Task { [weak self, weak web] in
                 while !Task.isCancelled {
                     cookies.getAllCookies { self?.look(in: $0, at: web?.url?.host() ?? "no page") }
@@ -132,7 +136,7 @@ struct SignInWeb: UIViewRepresentable {
             guard !finished else { return }
             // Which of the wanted ones are there and for which pages, never what they say.
             let wanted = cookies.filter { ["sp_dc", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"].contains($0.name) }.map { ", \($0.name) for \($0.domain)\($0.path)" }.sorted().joined()
-            note("\(host), \(cookies.count) cookies\(wanted)")
+            note("\(host), \(cookies.count) cookies, told \(told) times\(wanted)")
             guard let secret = page.service.secret(in: cookies) else { return }
             note("signed in")
             finish()
