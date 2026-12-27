@@ -26,12 +26,14 @@ final class SignInProbe: XCTestCase {
         web.navigationDelegate = ear
         config.websiteDataStore.httpCookieStore.add(ear)
         web.load(URLRequest(url: URL(string: address)!))
-        for second in 0..<16 {
+        var asked = 0, answered = 0, last: [HTTPCookie] = []
+        for second in 0..<14 {
             try await Task.sleep(for: .seconds(1))
-            if press, second == 7 { _ = try? await web.evaluateJavaScript("document.getElementById('in').click()") }
-            if second % 3 == 0 || second == 15 {
-                let cookies = await web.configuration.websiteDataStore.httpCookieStore.allCookies()
-                print("TESTPROBE \(label) \(second)s heard \(ear.heard), pages \(ear.pages), cookies: " + cookies.map { "\($0.name)@\($0.domain)\($0.path)\($0.isHTTPOnly ? " H" : "")\($0.isSecure ? " S" : "")" }.sorted().joined(separator: ", "))
+            if press, second == 6 { web.evaluateJavaScript("document.getElementById('in').click()") { _, error in print("TESTPROBE pressed \(error == nil)") } }
+            asked += 1
+            web.configuration.websiteDataStore.httpCookieStore.getAllCookies { answered += 1; last = $0 }
+            if second % 3 == 0 || second == 13 {
+                print("TESTPROBE \(label) \(second)s heard \(ear.heard), asked \(asked) answered \(answered), pages \(ear.pages), at \(web.url?.host() ?? "-") loading \(web.isLoading), cookies: " + last.map { "\($0.name)@\($0.domain)\($0.path)\($0.isHTTPOnly ? " H" : "")\($0.isSecure ? " S" : "")" }.sorted().joined(separator: ", "))
             }
         }
         config.websiteDataStore.httpCookieStore.remove(ear)

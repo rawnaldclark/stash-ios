@@ -74,10 +74,13 @@ jobs:
       - run: |
           xcrun simctl list runtimes
           PHONE=$(xcrun simctl list devices available '${{ matrix.ios }}' | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$PHONE" && xcrun simctl bootstatus "$PHONE" -b | tail -1
           for t in SignInProbe SignInPageTests AccountsTests; do
-            xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-              ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:StashTests/$t test-without-building > tests.log || failed=1
-            grep -E "error:|Executed|TEST|crash|passed|failed" tests.log | grep -v ProcessSuspension | tail -50
+            timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+            timeout 420 xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
+              ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:StashTests/$t test-without-building 2>&1 | while IFS= read -r line; do
+                case "$line" in *ProcessSuspension*) ;; *error:*|*Executed*|*TEST*|*crash*|*"Test Case"*) echo "$(date +%T) $line";; esac; done
+            [ "${PIPESTATUS[0]}" = 0 ] || failed=1
           done
           exit ${failed:-0}
 
