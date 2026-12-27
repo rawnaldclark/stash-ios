@@ -40,12 +40,12 @@ Secrets of the repository, which `ci.yml` hands to the build. Without one, what 
 - `LASTFM_API_KEY`, `LASTFM_API_SECRET`: mixes, and connecting a Last.fm account. The same values as Android's.
 - `LASTFM_PROXY_URL`: Stash's own server, which keeps Last.fm's answers for everybody.
 
-## Getting a beta out
+## Getting a release out
 
 1. Merge into `main`. Its build leaves `Stash-unsigned.ipa`, numbered by the run, and the symbols that read its crash reports.
    Take it from that build only, never "the newest file of that name": builds of other people's pull requests land in the same list.
    `gh run list -w CI -b main -e push -s success -L 1` names the run.
-   Raise `MARKETING_VERSION` in `project.yml` for every beta: SideStore only offers a version with a higher number.
+   Raise `MARKETING_VERSION` in `project.yml` for every release: SideStore only offers a version with a higher number.
 2. Put the .ipa in a release on GitHub, and list it for AltStore and SideStore in `source.json` on `main`, which is the address people add:
    `python3 scripts/altstore_source.py Stash-unsigned.ipa <its address> <what is new, a text file> source.json`. The version, the build
    number and every permission are read from the app, because AltStore refuses one that says anything else than its source.
