@@ -1,3 +1,4 @@
+import Network
 import WebKit
 import XCTest
 @testable import Stash
@@ -124,6 +125,48 @@ final class SignInPageTests: XCTestCase {
         let page = SignInWeb(service: .spotify, loading: .constant(false), done: { _ in }), coordinator = page.makeCoordinator()
         SignInWeb.dismantleUIView(page.web(for: coordinator), coordinator: coordinator)
         try await wait(for: "the session to go") { await !self.names(in: SpotifyBrowser.store).contains("sp_dc") }
+    }
+
+    /// Two sites on this Mac: a sign-in page, and in it a frame of the other's that leaves a cookie, as Google's bot check has on Spotify's.
+    private func signInPageWithACheck() async throws -> (address: URL, close: () -> Void) {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { [weak listener] line in
+            line.start(queue: .main)
+            line.receive(minimumIncompleteLength: 1, maximumLength: 9999) { asked, _, _, _ in
+                let check = String(decoding: asked ?? Data(), as: UTF8.self).hasPrefix("GET /check")
+                let page = check ? "<p>Checking" : "<p id=p>Sign in<iframe src='http://localhost:\(listener?.port?.rawValue ?? 0)/check' onload='document.title = 1'></iframe>"
+                let head = ["HTTP/1.1 200 OK", "Content-Type: text/html", "Content-Length: \(page.utf8.count)", "Connection: close"] + (check ? ["Set-Cookie: _GRECAPTCHA=mark; Path=/; Max-Age=9999"] : [])
+                line.send(content: Data((head.joined(separator: "\r\n") + "\r\n\r\n" + page).utf8), completion: .contentProcessed { _ in line.cancel() })
+            }
+        }
+        listener.start(queue: .main)
+        try await wait(for: "the server") { (listener.port?.rawValue ?? 0) != 0 }
+        return (URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")!, { listener.cancel() })
+    }
+
+    /// The names of the cookies there once [service]'s page has shown such a check.
+    private func cookies(afterACheckOn service: Service) async throws -> Set<String> {
+        let site = try await signInPageWithACheck()
+        defer { site.close() }
+        let page = SignInWeb(service: service, loading: .constant(false), done: { _ in }), web = page.web(for: page.makeCoordinator())
+        web.load(URLRequest(url: site.address))
+        try await wait(for: "the check") { try await web.evaluateJavaScript("document.title") as? String == "1" }
+        return await names(in: web.configuration.websiteDataStore)
+    }
+
+    func testSpotifysPageLetsTheBotCheckLeaveItsMark() async throws {
+        for c in await SpotifyBrowser.store.httpCookieStore.allCookies() { await SpotifyBrowser.store.httpCookieStore.deleteCookie(c) }
+        let there = try await cookies(afterACheckOn: .spotify)
+        XCTAssertEqual(there, ["_GRECAPTCHA"])
+        await SpotifyBrowser.forgetSession()
+        let left = await names(in: SpotifyBrowser.store)
+        XCTAssertEqual(left, ["_GRECAPTCHA"])
+    }
+
+    /// Only Spotify's page needs that: elsewhere iOS goes on keeping other sites' cookies out.
+    func testYouTubesPageKeepsOtherSitesOut() async throws {
+        let there = try await cookies(afterACheckOn: .youtubeMusic)
+        XCTAssertEqual(there, [])
     }
 
     func testOnlyTheBotChecksOwnMarksAreKept() async throws {
