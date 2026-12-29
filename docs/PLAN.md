@@ -11,7 +11,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 1. **Frame (done).** Theme, fonts, icons, the five tabs, CI with screenshots. *Done when CI is green.*
 2. **Library and playback (done).** The database, importing audio files, Library, the mini player, Now Playing, the queue, shuffle,
    the lock screen, background audio. Useful alone, and it proves the audio engine before anything depends on it.
-3. **Connect (built).** Spotify and YouTube Music sign-in, logins in the Keychain. *Still to prove: a real sign-in, which needs a real account.*
+3. **Connect (built).** Spotify and YouTube Music sign-in, logins in the Keychain. Both signed in with a real account on a real iPhone on December 29, 2026.
 4. **Sync (built).** Playlists, mixes and liked songs; the Sync tab; stacking mixes, undo.
 5. **Download (built).** Matching, Stash's Tidal (FLAC or AAC), YouTube's AAC, tagging, the queue and its page.
 6. **Search and Home (built).** Search: YouTube Music's songs, artists and albums, each to download. Home: the playlists kept on the phone, Liked Songs, and the services' mixes on Android's rails.
