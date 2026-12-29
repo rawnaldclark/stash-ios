@@ -1,0 +1,39 @@
+# Never merged. Looks into the final file of 0.2.0, which main's own run left, and compares it with build 221, which was tried on a real iPhone.
+name: What the final file holds
+
+on:
+  push:
+    branches: ['claude/try-*']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  FINAL: 52480830215
+  TRIED: 52055700421
+
+jobs:
+  look:
+    name: The final .ipa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}" }
+        run: |
+          get() { id=$(gh api "repos/$REPO/actions/runs/$1/artifacts" -q ".artifacts[]|select(.name==\"$2\")|.id"); gh api "repos/$REPO/actions/artifacts/$id/zip" > "$3"; }
+          get "$FINAL" stash-unsigned-ipa final.zip; mkdir final && unzip -q final.zip -d final && ls -l final
+          get "$TRIED" Stash-iPhone-test-build-221.ipa tried.ipa; unzip -l tried.ipa | tail -1
+          # Kept as it is, or in a zip of GitHub's.
+          if ! unzip -l tried.ipa | grep -q Payload/; then mkdir tried && unzip -q tried.ipa -d tried && mv tried/*.ipa tried.ipa; fi
+      - run: python3 try/final.py final/Stash-unsigned.ipa tried.ipa
+      - name: Whether its Last.fm values work
+        if: always()
+        run: unzip -q final/Stash-unsigned.ipa -d look && python3 try/ask_lastfm.py look/Payload/Stash.app/Info.plist
+      - name: What AltStore's list would say
+        if: always()
+        run: |
+          echo "What's new" > news.txt; cp source.json new.json
+          python3 scripts/altstore_source.py final/Stash-unsigned.ipa https://github.com/rawnaldclark/stash-ios/releases/download/v0.2.0/Stash-iPhone-0.2.0.ipa news.txt new.json
+          diff source.json new.json || true
