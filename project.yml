@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     # Where Stash's signed config is and the public key that checks it: given when a build for phones is made, never written here.
     # A build without them downloads from YouTube alone.
     STASH_CONFIG_URL: ""

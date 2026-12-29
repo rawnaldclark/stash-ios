@@ -20,7 +20,7 @@ import zipfile
 ABOUT = {
     "name": "Stash",
     "subtitle": "Your music, on your phone",
-    "description": "Early versions of Stash for iPhone.",
+    "description": "Stash for iPhone.",
     "iconURL": "https://stashfm.app/apple-touch-icon.png",
     "website": "https://stashfm.app",
 }
