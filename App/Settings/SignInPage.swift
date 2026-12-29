@@ -93,9 +93,13 @@ enum SpotifyBrowser {
         ["spotify.com", "google.com", "recaptcha.net"].contains(site)
     }
 
-    /// Ends the session, before a sign-in and as soon as one is over.
+    /// Ends the session: nobody is signed in on Spotify's page any more, nor at the services it can sign in with.
     static func forgetSession(in store: WKWebsiteDataStore = store) async {
         for cookie in await store.httpCookieStore.allCookies() where !keeps(cookie) { await store.httpCookieStore.deleteCookie(cookie) }
+    }
+
+    /// Removes what else the pages left. A sign-in doesn't wait for this: it takes a while, and nobody is signed in by it.
+    static func tidy(_ store: WKWebsiteDataStore = store) async {
         let written: Set = [WKWebsiteDataTypeLocalStorage]
         await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes().subtracting(written).subtracting([WKWebsiteDataTypeCookies]), modifiedSince: .distantPast)
         await store.removeData(ofTypes: written, for: store.dataRecords(ofTypes: written).filter { !keeps(site: $0.displayName) })
@@ -197,7 +201,11 @@ struct SignInWeb: UIViewRepresentable {
 
         /// Stash has what it needs by now, or the user gave up: the page's own copy of the session goes.
         func forget() {
-            if page.service == .spotify { Task { await SpotifyBrowser.forgetSession() } }
+            guard page.service == .spotify else { return }
+            Task {
+                await SpotifyBrowser.forgetSession()
+                await SpotifyBrowser.tidy()
+            }
         }
 
         /// Keeps the sign-in on this page. An address the YouTube app has claimed would open in that app otherwise, as the ones YouTube goes

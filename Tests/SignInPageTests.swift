@@ -141,6 +141,7 @@ final class SignInPageTests: XCTestCase {
             XCTAssertEqual(written, "here")
         }
         await SpotifyBrowser.forgetSession(in: store)
+        await SpotifyBrowser.tidy(store)
         let left = await names(in: store), spotify = try await at("spotify"), facebook = try await at("facebook")
         XCTAssertEqual(left, ["_GRECAPTCHA", "__Host-device_id"])
         XCTAssertEqual(spotify, "here")
