@@ -100,8 +100,11 @@ enum SpotifyBrowser {
 
     /// Removes what else the pages left. A sign-in doesn't wait for this: it takes a while, and nobody is signed in by it.
     static func tidy(_ store: WKWebsiteDataStore = store) async {
+        // By name, not all there are: those include Screen Time's own history of pages, which isn't kept here and can take iOS minutes to look for.
+        let rest: Set = [WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeFileSystem,
+                         WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+        await store.removeData(ofTypes: rest, modifiedSince: .distantPast)
         let written: Set = [WKWebsiteDataTypeLocalStorage]
-        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes().subtracting(written).subtracting([WKWebsiteDataTypeCookies]), modifiedSince: .distantPast)
         await store.removeData(ofTypes: written, for: store.dataRecords(ofTypes: written).filter { !keeps(site: $0.displayName) })
     }
 }
