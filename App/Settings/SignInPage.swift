@@ -75,9 +75,9 @@ extension Service {
     }
 }
 
-/// What Spotify's sign-in page keeps on this phone between sign-ins. Never anybody's session: only what tells Spotify's bot check that a browser
-/// was here before. That check runs unseen beside the page and marks a browser that comes with nothing at all down as a bot, again and again. Android
-/// keeps the same, in the jar that all its web pages share. This one is the Spotify page's own.
+/// What Spotify's sign-in page keeps on this phone between sign-ins. Never anybody's session: only what the page's bot check, which is Google's, and
+/// Spotify itself know a browser by. A browser that comes without is a stranger each time, and those are asked to prove that they're human more often.
+/// Android keeps this too, in the jar that all its web pages share. Here it's in one of the Spotify page's own.
 @MainActor
 enum SpotifyBrowser {
     static let store = {
@@ -115,9 +115,9 @@ enum SpotifyBrowser {
         for cookie in await store.httpCookieStore.allCookies() where !keeps(cookie) { await store.httpCookieStore.deleteCookie(cookie) }
     }
 
-    /// Removes what else the pages left. A sign-in doesn't wait for this: it takes a while, and nobody is signed in by it.
+    /// Removes what else the pages left. A sign-in doesn't wait for this: nobody is signed in by it.
     static func tidy(_ store: WKWebsiteDataStore = store) async {
-        // By name, not all there are: those include Screen Time's own history of pages, which isn't kept here and can take iOS minutes to look for.
+        // By name, not all there are: those include Screen Time's history of pages, which isn't this page's to remove.
         let rest: Set = [WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeFileSystem,
                          WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
         await store.removeData(ofTypes: rest, modifiedSince: .distantPast)
