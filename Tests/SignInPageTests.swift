@@ -73,14 +73,18 @@ final class SignInPageTests: XCTestCase {
         var handed: [String] = []
         let page = SignInWeb(service: service, loading: .constant(false), done: { handed.append($0) }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
         defer { SignInWeb.dismantleUIView(web, coordinator: coordinator) }
-        coordinator.start(web) { web.loadHTMLString("<p id=p>Sign in", baseURL: service.signInURL) }
+        let began = Date.now
+        func note(_ what: String) { print("TESTPROBE \(service.name) \(String(format: "%.1f", Date.now.timeIntervalSince(began))) s: \(what)") }
+        coordinator.start(web) { note("last session gone"); web.loadHTMLString("<p id=p>Sign in", baseURL: service.signInURL) }
         try await wait(for: "the page") { try await web.evaluateJavaScript("!!document.getElementById('p')") as? Bool == true }
+        note("page there")
         for cookie in cookies {
             try await Task.sleep(for: .seconds(2))
             XCTAssertEqual(handed, [], "Nobody is signed in yet")
             _ = try await web.evaluateJavaScript("document.cookie = '\(cookie); path=/; max-age=9999; secure'")
         }
         try await wait(30, for: "the sign-in to be noticed") { !handed.isEmpty }
+        note("noticed")
         // Once, although the session is still there.
         try await Task.sleep(for: .seconds(3))
         return handed
@@ -107,7 +111,7 @@ final class SignInPageTests: XCTestCase {
     /// The last session is gone before the page opens, or its cookie would pass for a new sign-in; this one is gone as soon as Stash has it.
     func testSpotifysSessionIsForgottenBeforeAndAfterASignIn() async throws {
         let jar = SpotifyBrowser.store.httpCookieStore
-        for c in [cookie("sp_dc", "last time's", at: ".spotify.com"), cookie("SID", at: ".google.com"), cookie("_GRECAPTCHA", at: "www.google.com", path: "/recaptcha")] { await jar.setCookie(c) }
+        for c in [cookie("sp_dc", "last time's", at: ".spotify.com"), cookie("SID", at: ".google.com"), cookie("_GRECAPTCHA", at: "www.google.com", path: "/recaptcha")] { await jar.setCookie(c); print("TESTPROBE set \(c.name)") }
         let handed = try await signIn(to: .spotify, leaving: ["sp_key=k; domain=.spotify.com", "sp_dc=abc; domain=.spotify.com"])
         XCTAssertEqual(handed, ["abc"])
         let left = await names(in: SpotifyBrowser.store)

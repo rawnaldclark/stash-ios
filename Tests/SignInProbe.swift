@@ -63,8 +63,8 @@ final class SignInProbe: XCTestCase {
         letIn(store)
         let jar = store.httpCookieStore, setter = NSSelectorFromString("_setCookieAcceptPolicy:completionHandler:")
         guard jar.responds(to: setter), let code = class_getMethodImplementation(type(of: jar), setter) else { return print("TESTPROBE no such switch for cookies") }
-        typealias Set = @convention(c) (AnyObject, Selector, UInt, @convention(block) () -> Void) -> Void
-        await withCheckedContinuation { done in unsafeBitCast(code, to: Set.self)(jar, setter, HTTPCookie.AcceptPolicy.always.rawValue) { done.resume() } }
+        typealias Setter = @convention(c) (AnyObject, Selector, UInt, @escaping @convention(block) () -> Void) -> Void
+        await withCheckedContinuation { done in unsafeBitCast(code, to: Setter.self)(jar, setter, HTTPCookie.AcceptPolicy.always.rawValue) { done.resume() } }
         print("TESTPROBE takes every cookie now")
     }
 
@@ -73,8 +73,8 @@ final class SignInProbe: XCTestCase {
         await takeAll(store)
         let setter = NSSelectorFromString("_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:")
         guard store.responds(to: setter), let code = class_getMethodImplementation(type(of: store), setter) else { return print("TESTPROBE no such switch for third parties") }
-        typealias Set = @convention(c) (AnyObject, Selector, Bool, Bool, @convention(block) () -> Void) -> Void
-        await withCheckedContinuation { done in unsafeBitCast(code, to: Set.self)(store, setter, false, false) { done.resume() } }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool, Bool, @escaping @convention(block) () -> Void) -> Void
+        await withCheckedContinuation { done in unsafeBitCast(code, to: Setter.self)(store, setter, false, false) { done.resume() } }
         print("TESTPROBE blocks nobody now")
     }
 
