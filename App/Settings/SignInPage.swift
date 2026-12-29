@@ -80,7 +80,24 @@ extension Service {
 /// keeps the same, in the jar that all its web pages share. This one is the Spotify page's own.
 @MainActor
 enum SpotifyBrowser {
-    static let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "5B0A2C1E-7D43-4E0F-9C55-53706F746966")!)
+    static let store = {
+        let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "5B0A2C1E-7D43-4E0F-9C55-53706F746966")!)
+        letTheCheckIn(to: store)
+        return store
+    }()
+
+    /// Lets Google's bot check leave its cookie, as Android's page does. iOS keeps the cookies of other sites out of a page, and has no official way
+    /// for an app to say otherwise: these two switches are WebKit's own. A later iOS may drop them, and the page then works as it would without.
+    static func letTheCheckIn(to store: WKWebsiteDataStore) {
+        if store.responds(to: NSSelectorFromString("_setResourceLoadStatisticsEnabled:")) { store.setValue(false, forKey: "resourceLoadStatisticsEnabled") }
+        let jar = store.httpCookieStore, accept = NSSelectorFromString("_setCookieAcceptPolicy:completionHandler:")
+        guard jar.responds(to: accept), let code = class_getMethodImplementation(type(of: jar), accept) else { return }
+        typealias Accept = @convention(c) (AnyObject, Selector, UInt, @escaping @convention(block) () -> Void) -> Void
+        unsafeBitCast(code, to: Accept.self)(jar, accept, HTTPCookie.AcceptPolicy.always.rawValue) {
+            // One iOS answered this with a jar that took nothing at all, and nobody could have signed in.
+            jar.getCookiePolicy { if $0 == .disallow { jar.setCookiePolicy(.allow) } }
+        }
+    }
 
     /// Google's mark for its bot check, and Spotify's own for this device. Every other cookie goes, so a Google, Facebook or Apple sign-in made
     /// on the way to Spotify goes too.
