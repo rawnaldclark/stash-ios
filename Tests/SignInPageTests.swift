@@ -163,6 +163,30 @@ final class SignInPageTests: XCTestCase {
         XCTAssertEqual(left, ["_GRECAPTCHA"])
     }
 
+    /// Test branch only: which of the switches does it.
+    func testWhichSwitchLetsItIn() async throws {
+        for (tracking, accept) in [(false, false), (true, false), (false, true), (true, true)] {
+            let site = try await signInPageWithACheck(), store = WKWebsiteDataStore(forIdentifier: UUID()), jar = store.httpCookieStore
+            if tracking { store.setValue(false, forKey: "resourceLoadStatisticsEnabled") }
+            if accept {
+                let setter = NSSelectorFromString("_setCookieAcceptPolicy:completionHandler:"), code = class_getMethodImplementation(type(of: jar), setter)!
+                typealias Accept = @convention(c) (AnyObject, Selector, UInt, @escaping @convention(block) () -> Void) -> Void
+                unsafeBitCast(code, to: Accept.self)(jar, setter, HTTPCookie.AcceptPolicy.always.rawValue) {}
+            }
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = store
+            let web = WKWebView(frame: .zero, configuration: config)
+            web.load(URLRequest(url: site.address))
+            for _ in 0..<150 {
+                if try await web.evaluateJavaScript("document.title") as? String == "1" { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let there = await names(in: store), title = try await web.evaluateJavaScript("document.title + ' ' + location.href.length") as? String ?? "?"
+            print("TESTPROBE tracking protection off \(tracking), every cookie \(accept): \(there.sorted()), page \(title)")
+            site.close()
+        }
+    }
+
     /// Only Spotify's page needs that: elsewhere iOS goes on keeping other sites' cookies out.
     func testYouTubesPageKeepsOtherSitesOut() async throws {
         let there = try await cookies(afterACheckOn: .youtubeMusic)
