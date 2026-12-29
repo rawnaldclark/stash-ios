@@ -75,7 +75,35 @@ extension Service {
     }
 }
 
-/// The web view. Its session lives in memory only: every sign-in starts fresh, and nothing is left behind on the phone.
+/// What Spotify's sign-in page keeps on this phone between sign-ins. Never anybody's session: only what tells Spotify's bot check that a browser
+/// was here before. That check runs unseen beside the page and marks a browser that comes with nothing at all down as a bot, again and again. Android
+/// keeps the same, in the jar that all its web pages share. This one is the Spotify page's own.
+@MainActor
+enum SpotifyBrowser {
+    static let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "5B0A2C1E-7D43-4E0F-9C55-53706F746966")!)
+
+    /// Google's mark for its bot check, and Spotify's own for this device. Every other cookie goes, so a Google, Facebook or Apple sign-in made
+    /// on the way to Spotify goes too.
+    static func keeps(_ cookie: HTTPCookie) -> Bool {
+        cookie.name.hasPrefix("_GRECAPTCHA") || cookie.name == "__Host-device_id"
+    }
+
+    /// Whether what the pages of [site] wrote in their own local storage stays: the bot check does that at each of these.
+    static func keeps(site: String) -> Bool {
+        ["spotify.com", "google.com", "recaptcha.net"].contains(site)
+    }
+
+    /// Ends the session, before a sign-in and as soon as one is over.
+    static func forgetSession(in store: WKWebsiteDataStore = store) async {
+        for cookie in await store.httpCookieStore.allCookies() where !keeps(cookie) { await store.httpCookieStore.deleteCookie(cookie) }
+        let written: Set = [WKWebsiteDataTypeLocalStorage]
+        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes().subtracting(written).subtracting([WKWebsiteDataTypeCookies]), modifiedSince: .distantPast)
+        await store.removeData(ofTypes: written, for: store.dataRecords(ofTypes: written).filter { !keeps(site: $0.displayName) })
+    }
+}
+
+/// The web view. YouTube's session lives in memory only. Spotify's is forgotten before a sign-in and right after it (see SpotifyBrowser).
+/// So every sign-in starts signed out, and no session is left behind on the phone.
 struct SignInWeb: UIViewRepresentable {
     let service: Service
     @Binding var loading: Bool
@@ -85,13 +113,13 @@ struct SignInWeb: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let web = web(for: context.coordinator)
-        web.load(URLRequest(url: service.signInURL))
+        context.coordinator.start(web) { web.load(URLRequest(url: service.signInURL)) }
         return web
     }
 
     func web(for coordinator: Coordinator) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = service == .spotify ? SpotifyBrowser.store : .nonPersistent()
         // As Safari on this phone names itself: both services turn away what looks like an app's web view.
         let version = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
         config.applicationNameForUserAgent = "Version/\(version) Mobile/15E148 Safari/604.1"
@@ -99,7 +127,6 @@ struct SignInWeb: UIViewRepresentable {
         web.navigationDelegate = coordinator
         web.uiDelegate = coordinator
         web.allowsBackForwardNavigationGestures = true
-        coordinator.watch(web)
         return web
     }
 
@@ -108,6 +135,7 @@ struct SignInWeb: UIViewRepresentable {
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.finish()
         web.stopLoading()
+        coordinator.forget()
     }
 
     @MainActor
@@ -122,9 +150,19 @@ struct SignInWeb: UIViewRepresentable {
         private var noted = ""
         init(_ page: SignInWeb) { self.page = page }
 
+        /// Shows the page with [load] and watches it. Not before the last session is gone, or it would pass for a new one.
+        func start(_ web: WKWebView, load: @escaping () -> Void) {
+            Task {
+                if page.service == .spotify { await SpotifyBrowser.forgetSession() }
+                guard !finished else { return }
+                watch(web)
+                load()
+            }
+        }
+
         /// Looks every second whether the user is signed in, until the page closes. iOS also says when cookies change, but keeps quiet about many that come
         /// after the first page's own: going by its word alone, the page stayed open for people whom both services had signed in.
-        func watch(_ web: WKWebView) {
+        private func watch(_ web: WKWebView) {
             let cookies = web.configuration.websiteDataStore.httpCookieStore
             cookies.add(self)
             watching = Task { [weak self, weak web] in
@@ -143,6 +181,7 @@ struct SignInWeb: UIViewRepresentable {
             guard let secret = page.service.secret(in: cookies) else { return }
             note("signed in")
             finish()
+            forget()
             page.done(secret)
         }
 
@@ -154,6 +193,11 @@ struct SignInWeb: UIViewRepresentable {
         func finish() {
             finished = true
             watching?.cancel()
+        }
+
+        /// Stash has what it needs by now, or the user gave up: the page's own copy of the session goes.
+        func forget() {
+            if page.service == .spotify { Task { await SpotifyBrowser.forgetSession() } }
         }
 
         /// Keeps the sign-in on this page. An address the YouTube app has claimed would open in that app otherwise, as the ones YouTube goes
