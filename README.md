@@ -2,7 +2,7 @@
 
 A native Swift port of [Stash for Android](https://github.com/rawnaldclark/Stash): search for music, bring your Spotify and YouTube Music playlists along, download the songs and play them offline.
 
-**Status: beta.** What works and what isn't there yet is on the [Releases](https://github.com/rawnaldclark/stash-ios/releases) page.
+What works and what isn't there yet is on the [Releases](https://github.com/rawnaldclark/stash-ios/releases) page.
 
 ## Install
 

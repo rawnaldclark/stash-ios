@@ -11,7 +11,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 1. **Frame (done).** Theme, fonts, icons, the five tabs, CI with screenshots. *Done when CI is green.*
 2. **Library and playback (done).** The database, importing audio files, Library, the mini player, Now Playing, the queue, shuffle,
    the lock screen, background audio. Useful alone, and it proves the audio engine before anything depends on it.
-3. **Connect (built).** Spotify and YouTube Music sign-in, logins in the Keychain. *Still to prove: a real sign-in, which needs a real account.*
+3. **Connect (built).** Spotify and YouTube Music sign-in, logins in the Keychain. Both signed in with a real account on a real iPhone on December 29, 2026.
 4. **Sync (built).** Playlists, mixes and liked songs; the Sync tab; stacking mixes, undo.
 5. **Download (built).** Matching, Stash's Tidal (FLAC or AAC), YouTube's AAC, tagging, the queue and its page.
 6. **Search and Home (built).** Search: YouTube Music's songs, artists and albums, each to download. Home: the playlists kept on the phone, Liked Songs, and the services' mixes on Android's rails.
@@ -40,12 +40,12 @@ Secrets of the repository, which `ci.yml` hands to the build. Without one, what 
 - `LASTFM_API_KEY`, `LASTFM_API_SECRET`: mixes, and connecting a Last.fm account. The same values as Android's.
 - `LASTFM_PROXY_URL`: Stash's own server, which keeps Last.fm's answers for everybody.
 
-## Getting a beta out
+## Getting a release out
 
 1. Merge into `main`. Its build leaves `Stash-unsigned.ipa`, numbered by the run, and the symbols that read its crash reports.
    Take it from that build only, never "the newest file of that name": builds of other people's pull requests land in the same list.
    `gh run list -w CI -b main -e push -s success -L 1` names the run.
-   Raise `MARKETING_VERSION` in `project.yml` for every beta: SideStore only offers a version with a higher number.
+   Raise `MARKETING_VERSION` in `project.yml` for every release: SideStore only offers a version with a higher number.
 2. Put the .ipa in a release on GitHub, and list it for AltStore and SideStore in `source.json` on `main`, which is the address people add:
    `python3 scripts/altstore_source.py Stash-unsigned.ipa <its address> <what is new, a text file> source.json`. The version, the build
    number and every permission are read from the app, because AltStore refuses one that says anything else than its source.
