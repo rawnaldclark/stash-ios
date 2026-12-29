@@ -1,3 +1,4 @@
+import ObjectiveC
 import WebKit
 import XCTest
 @testable import Stash
@@ -38,7 +39,9 @@ final class SignInProbe: XCTestCase {
         let cookies = await session.httpCookieStore.allCookies()
         print("TESTPROBE \(label): \(score)")
         print("TESTPROBE \(label): Spotify's page \(page)")
-        print("TESTPROBE \(label): cookies " + cookies.map { "\($0.name)@\($0.domain)" }.sorted().joined(separator: ", "))
+        print("TESTPROBE \(label): cookies " + cookies.map { "\($0.name)@\($0.domain)\($0.path)" }.sorted().joined(separator: ", "))
+        let records = await session.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        print("TESTPROBE \(label): kept " + records.map { r in "\(r.displayName) (" + r.dataTypes.map { $0.replacingOccurrences(of: "WKWebsiteDataType", with: "") }.sorted().joined(separator: " ") + ")" }.sorted().joined(separator: ", "))
         spotify.removeFromSuperview()
     }
 
@@ -55,26 +58,41 @@ final class SignInProbe: XCTestCase {
         print("TESTPROBE now \(store.value(forKey: "resourceLoadStatisticsEnabled") ?? "?")")
     }
 
-    func testAToday() async throws {
-        try await visit("A today", .nonPersistent(), sized: false)
-        try await visit("B in memory, sized", .nonPersistent())
+    /// The nearest to what Android's page does, which takes the cookies of every site it shows.
+    private func takeAll(_ store: WKWebsiteDataStore) async {
+        letIn(store)
+        let jar = store.httpCookieStore, setter = NSSelectorFromString("_setCookieAcceptPolicy:completionHandler:")
+        guard jar.responds(to: setter), let code = class_getMethodImplementation(type(of: jar), setter) else { return print("TESTPROBE no such switch for cookies") }
+        typealias Set = @convention(c) (AnyObject, Selector, UInt, @convention(block) () -> Void) -> Void
+        await withCheckedContinuation { done in unsafeBitCast(code, to: Set.self)(jar, setter, HTTPCookie.AcceptPolicy.always.rawValue) { done.resume() } }
+        print("TESTPROBE takes every cookie now")
     }
 
-    func testBKept() async throws {
+    func testANames() {
+        for (name, kind) in [("cookies", WKHTTPCookieStore.self as AnyClass), ("store", WKWebsiteDataStore.self as AnyClass), ("pool", WKProcessPool.self as AnyClass)] {
+            var count: UInt32 = 0
+            guard let list = class_copyMethodList(kind, &count) else { continue }
+            defer { free(list) }
+            let names = (0..<Int(count)).map { NSStringFromSelector(method_getName(list[$0])) }.filter { $0.range(of: "ookie(Accept)?Policy|esourceLoadStat|hirdParty|rackingPrev", options: .regularExpression) != nil }
+            print("TESTPROBE names \(name): " + names.sorted().joined(separator: " "))
+        }
+    }
+
+    func testBToday() async throws {
+        try await visit("warming up", .nonPersistent())
+        try await visit("A today", .nonPersistent(), sized: false)
+    }
+
+    func testCKept() async throws {
         let store = await kept(1)
         try await visit("C kept, first", store)
         try await visit("C kept, second", store)
     }
 
-    func testCThirdParties() async throws {
+    func testDAll() async throws {
         let store = await kept(2)
-        letIn(store)
-        try await visit("D kept, third parties, first", store)
-        try await visit("D kept, third parties, second", store)
-        let policy = await kept(3)
-        letIn(policy)
-        await policy.httpCookieStore.setCookiePolicy(.allow)
-        try await visit("E kept, all cookies, first", policy)
-        try await visit("E kept, all cookies, second", policy)
+        await takeAll(store)
+        try await visit("F every cookie, first", store)
+        try await visit("F every cookie, second", store)
     }
 }
