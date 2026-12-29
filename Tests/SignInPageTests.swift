@@ -165,6 +165,33 @@ final class SignInPageTests: XCTestCase {
         XCTAssertEqual(left, ["_GRECAPTCHA"])
     }
 
+    /// Test branch only: how long each kind of tidying up takes, with the page open and after it closed.
+    func testHowLongTidyingTakes() async throws {
+        func time(_ what: String, _ work: () async -> Void) async {
+            let began = Date.now
+            await work()
+            print("TESTPROBE took \(String(format: "%.2f", Date.now.timeIntervalSince(began))) s: \(what)")
+        }
+        for open in [true, false] {
+            let site = try await signInPageWithACheck(), store = WKWebsiteDataStore(forIdentifier: UUID())
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = store
+            var web: WKWebView? = WKWebView(frame: .zero, configuration: config)
+            web?.load(URLRequest(url: site.address))
+            try await wait(for: "the check") { try await web?.evaluateJavaScript("document.title") as? String == "1" }
+            if !open { web = nil }
+            let how = open ? "open" : "closed"
+            await time("\(how): cookies") { _ = await self.names(in: store) }
+            await time("\(how): local storage's sites") { _ = await store.dataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage]) }
+            for kind in [WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeFileSystem, WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeLocalStorage] {
+                await time("\(how): \(kind)") { await store.removeData(ofTypes: [kind], modifiedSince: .distantPast) }
+            }
+            await time("\(how): cookies again") { _ = await self.names(in: store) }
+            site.close()
+            withExtendedLifetime(web) {}
+        }
+    }
+
     /// Test branch only: which of the switches does it.
     func testWhichSwitchLetsItIn() async throws {
         for (tracking, accept) in [(false, false), (true, false), (false, true), (true, true)] {
