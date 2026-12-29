@@ -148,7 +148,9 @@ final class SignInPageTests: XCTestCase {
     private func cookies(afterACheckOn service: Service) async throws -> Set<String> {
         let site = try await signInPageWithACheck()
         defer { site.close() }
-        let page = SignInWeb(service: service, loading: .constant(false), done: { _ in }), web = page.web(for: page.makeCoordinator())
+        let page = SignInWeb(service: service, loading: .constant(false), done: { _ in }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
+        // The web view asks its coordinator about every page, without keeping it: no page opens once that's gone.
+        defer { withExtendedLifetime(coordinator) {} }
         web.load(URLRequest(url: site.address))
         try await wait(for: "the check") { try await web.evaluateJavaScript("document.title") as? String == "1" }
         return await names(in: web.configuration.websiteDataStore)
