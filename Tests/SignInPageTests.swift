@@ -69,10 +69,20 @@ final class SignInPageTests: XCTestCase {
 
     // MARK: Noticing that the user is signed in
 
+    /// Puts [web] on the screen until the test ends. WebKit puts its processes to sleep while no page can be seen, and has then left a question about
+    /// cookies unanswered for more than a minute.
+    private func show(_ web: WKWebView) throws {
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
+        web.frame = window.bounds
+        window.addSubview(web)
+        addTeardownBlock { @MainActor in web.removeFromSuperview() }
+    }
+
     /// What the page hands over while a page of [service]'s leaves [cookies], one after another. Only the last completes the sign-in.
     private func signIn(to service: Service, leaving cookies: [String]) async throws -> [String] {
         var handed: [String] = []
         let page = SignInWeb(service: service, loading: .constant(false), done: { handed.append($0) }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
+        try show(web)
         defer { SignInWeb.dismantleUIView(web, coordinator: coordinator) }
         let began = Date.now
         func note(_ what: String) { print("TESTPROBE \(service.name) \(String(format: "%.1f", Date.now.timeIntervalSince(began))) s: \(what)") }
@@ -121,10 +131,14 @@ final class SignInPageTests: XCTestCase {
 
     /// Closing the page without signing in leaves no more behind than signing in does.
     func testSpotifysSessionIsForgottenWhenThePageCloses() async throws {
-        await SpotifyBrowser.store.httpCookieStore.setCookie(cookie("sp_dc", at: ".spotify.com"))
-        let page = SignInWeb(service: .spotify, loading: .constant(false), done: { _ in }), coordinator = page.makeCoordinator()
-        SignInWeb.dismantleUIView(page.web(for: coordinator), coordinator: coordinator)
-        try await wait(for: "the session to go") { await !self.names(in: SpotifyBrowser.store).contains("sp_dc") }
+        let page = SignInWeb(service: .spotify, loading: .constant(false), done: { _ in }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
+        try show(web)
+        coordinator.start(web) { web.loadHTMLString("<p id=p>Sign in", baseURL: page.service.signInURL) }
+        try await wait(for: "the page") { try await web.evaluateJavaScript("!!document.getElementById('p')") as? Bool == true }
+        _ = try await web.evaluateJavaScript("document.cookie = 'sp_t=t; domain=.spotify.com; path=/; max-age=9999; secure'")
+        try await wait(for: "the cookie") { await self.names(in: SpotifyBrowser.store).contains("sp_t") }
+        SignInWeb.dismantleUIView(web, coordinator: coordinator)
+        try await wait(for: "the session to go") { await !self.names(in: SpotifyBrowser.store).contains("sp_t") }
     }
 
     /// Two sites on this Mac: a sign-in page, and in it a frame of the other's that leaves a cookie, as Google's bot check has on Spotify's.
@@ -151,6 +165,7 @@ final class SignInPageTests: XCTestCase {
         let page = SignInWeb(service: service, loading: .constant(false), done: { _ in }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
         // The web view asks its coordinator about every page, without keeping it: no page opens once that's gone.
         defer { withExtendedLifetime(coordinator) {} }
+        try show(web)
         web.load(URLRequest(url: site.address))
         try await wait(for: "the check") { try await web.evaluateJavaScript("document.title") as? String == "1" }
         return await names(in: web.configuration.websiteDataStore)
