@@ -40,7 +40,7 @@ final class SignInProbe: XCTestCase {
         print("TESTPROBE \(label): \(score)")
         print("TESTPROBE \(label): Spotify's page \(page)")
         print("TESTPROBE \(label): cookies " + cookies.map { "\($0.name)@\($0.domain)\($0.path)" }.sorted().joined(separator: ", "))
-        let records = await session.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        let records = await session.dataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases])
         print("TESTPROBE \(label): kept " + records.map { r in "\(r.displayName) (" + r.dataTypes.map { $0.replacingOccurrences(of: "WKWebsiteDataType", with: "") }.sorted().joined(separator: " ") + ")" }.sorted().joined(separator: ", "))
         spotify.removeFromSuperview()
     }
@@ -68,7 +68,24 @@ final class SignInProbe: XCTestCase {
         print("TESTPROBE takes every cookie now")
     }
 
-    func testANames() {
+    /// As [takeAll], with WebKit's own switch for third parties turned off too.
+    private func blockNobody(_ store: WKWebsiteDataStore) async {
+        await takeAll(store)
+        let setter = NSSelectorFromString("_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:")
+        guard store.responds(to: setter), let code = class_getMethodImplementation(type(of: store), setter) else { return print("TESTPROBE no such switch for third parties") }
+        typealias Set = @convention(c) (AnyObject, Selector, Bool, Bool, @convention(block) () -> Void) -> Void
+        await withCheckedContinuation { done in unsafeBitCast(code, to: Set.self)(store, setter, false, false) { done.resume() } }
+        print("TESTPROBE blocks nobody now")
+    }
+
+    func testABlockNobody() async throws {
+        let store = await kept(4)
+        await blockNobody(store)
+        try await visit("G nobody blocked, first", store)
+        try await visit("G nobody blocked, second", store)
+    }
+
+    func testDNames() {
         for (name, kind) in [("cookies", WKHTTPCookieStore.self as AnyClass), ("store", WKWebsiteDataStore.self as AnyClass), ("pool", WKProcessPool.self as AnyClass)] {
             var count: UInt32 = 0
             guard let list = class_copyMethodList(kind, &count) else { continue }
@@ -89,7 +106,7 @@ final class SignInProbe: XCTestCase {
         try await visit("C kept, second", store)
     }
 
-    func testDAll() async throws {
+    func testAAll() async throws {
         let store = await kept(2)
         await takeAll(store)
         try await visit("F every cookie, first", store)
