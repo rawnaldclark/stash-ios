@@ -121,8 +121,12 @@ public struct Equalizer: Codable, Equatable, Sendable {
         public let kind: Kind
         public let hz, q, db: Double
 
-        /// How many octaves wide a filter of this width is, which is how iOS is told.
-        public var octaves: Double { 2 / log(2) * asinh(1 / (2 * q)) }
+        /// How many octaves wide iOS has to be told that this filter is, for it to be the same one in a song of [rate]. iOS widens a filter near the top of what a song can hold; that
+        /// is taken out here.
+        public func octaves(_ rate: Double) -> Double {
+            let w = 2 * Double.pi * hz / rate
+            return 2 / log(2) * asinh(1 / (2 * q)) * sin(w) / w
+        }
 
         /// b0, b1, b2, a1, a2 at [rate], as the RBJ cookbook works them out.
         func coefficients(_ rate: Double) -> [Double] {

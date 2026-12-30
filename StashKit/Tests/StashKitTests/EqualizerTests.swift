@@ -40,7 +40,8 @@ final class EqualizerTests: XCTestCase {
             for (rate, wanted) in one.rates { same(shelf.coefficients(Double(rate)!), wanted, "\(one.kind) \(one.db) at \(rate)") }
         }
         // The bands are an octave wide.
-        XCTAssertEqual(Equalizer().filters[0].octaves, 1, accuracy: 0.001)
+        XCTAssertEqual(Equalizer().filters[0].octaves(48_000), 1, accuracy: 0.001)
+        XCTAssertEqual(Equalizer().filters[9].octaves(48_000), 0.413, accuracy: 0.001)
     }
 
     func testTheSongIsComparedAtTheSameLoudness() {

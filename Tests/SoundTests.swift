@@ -56,8 +56,8 @@ final class SoundTests: XCTestCase {
             let shaper = SoundShaper()
             shaper.set(eq, comparing: false, rate: 48_000)
             let heard = try measured(shaper, at: Array(places)), wanted = places.map { Equalizer.response(eq.filters, at: $0) }
-            print("measured", look.id, zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
-            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.5, "\(look.name) at \(hz) Hz") }
+            print("TEST measured", look.id, zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
+            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.05, "\(look.name) at \(hz) Hz") }
         }
     }
 
@@ -70,8 +70,8 @@ final class SoundTests: XCTestCase {
             let shaper = SoundShaper()
             shaper.set(eq, comparing: false, rate: 48_000)
             let heard = try measured(shaper, at: Array(places)), wanted = places.map { Equalizer.response(eq.filters, at: $0) }
-            print("measured bass \(bass) treble \(treble)", zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
-            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.5, "Bass \(bass), Treble \(treble) at \(hz) Hz") }
+            print("TEST measured bass \(bass) treble \(treble)", zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
+            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.05, "Bass \(bass), Treble \(treble) at \(hz) Hz") }
         }
     }
 
@@ -93,9 +93,25 @@ final class SoundTests: XCTestCase {
         shaper.set(eq, comparing: false, rate: 48_000)
         let loud = try out(of: shaper, rate: 48_000, frames: 48_000) { 0.9 * sin(2 * .pi * 500 * Float($0) / 48_000) }
         let peak = loud.dropFirst(4800).map(abs).max() ?? 0
-        print("measured peak", peak)
+        print("TEST measured peak", peak)
         XCTAssertLessThanOrEqual(peak, 1.01)
         XCTAssertGreaterThan(peak, 0.7)
+    }
+
+    func testMeasureLimiters() throws {
+        for (attack, decay) in [(0.005, 0.06), (0.012, 0.024), (0.002, 0.02)] {
+            let shaper = SoundShaper()
+            shaper.set(Equalizer(), comparing: false, rate: 48_000)
+            AudioUnitSetParameter(shaper.limiter.audioUnit, kLimiterParam_AttackTime, kAudioUnitScope_Global, 0, Float(attack), 0)
+            AudioUnitSetParameter(shaper.limiter.audioUnit, kLimiterParam_DecayTime, kAudioUnitScope_Global, 0, Float(decay), 0)
+            for hz in [60.0, 500, 5000] {
+                let line = try [0.25, 0.5, 0.9, 1.1, 1.5, 2, 3, 4].map { size -> String in
+                    let out = try self.out(of: shaper, rate: 48_000, frames: 24_000) { Float(size * sin(2 * .pi * hz * Double($0) / 48_000)) }
+                    return "\(size):\((Double(out[9600...].map(abs).max() ?? 0) * 1000).rounded() / 1000)"
+                }
+                print("TEST limiter attack \(attack) decay \(decay) at \(Int(hz)) Hz", line.joined(separator: " "))
+            }
+        }
     }
 
     func testASongOfALowRateHasNoHighestBands() throws {

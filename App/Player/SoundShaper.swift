@@ -24,10 +24,10 @@ final class SoundShaper {
             case .highShelf: .resonantHighShelf
             }
             band.frequency = Float(filter.hz)
-            band.bandwidth = Float(filter.octaves)
-            band.gain = comparing ? 0 : Float(filter.db)
             // A song of a low rate has nothing where the highest bands are.
             band.bypass = filter.hz >= 0.49 * rate
+            if !band.bypass { band.bandwidth = Float(filter.octaves(rate)) }
+            band.gain = comparing ? 0 : Float(filter.db)
         }
         filters.globalGain = comparing ? Float(equalizer.compareLevel) : 0
     }
