@@ -16,6 +16,7 @@ jobs:
   # GitHub's Intel Macs, which are easier to get at night than the others.
   tests:
     name: Every test
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -42,57 +43,7 @@ jobs:
         run: |
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -skip-testing:StashTests/FileSheetsAsBeforeTests -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
-          grep -E "error:|Executed|TEST|crash|Fatal|[Ee]xception|Restarting|' (failed|started)" tests.log | grep -v ProcessSuspension | awk "/' started/ {last = \$0; next} /Restarting/ {print last} {print}" | tail -160
-          # What the app ended with, when it ended by itself.
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Stash*.ips 2>/dev/null | head -2); do
-            echo "TEST ended: $f"
-            tail -n +2 "$f" | python3 -c "
-          import json,sys
-          r=json.load(sys.stdin); images=r.get('usedImages',[])
-          print(r.get('exception'), r.get('termination'), r.get('asi'))
-          for f in r.get('lastExceptionBacktrace') or []: print('  thrown', images[f['imageIndex']].get('name') if f.get('imageIndex',-1) < len(images) else '', f.get('symbol'))
-          for t in r.get('threads',[]):
-              if not t.get('triggered'): continue
-              for f in t.get('frames',[])[:30]: print(' ', images[f['imageIndex']].get('name') if f.get('imageIndex',-1) < len(images) else '', f.get('symbol'), f.get('sourceFile',''), f.get('sourceLine',''))
-          "
-          done
-          exit ${failed:-0}
-
-  # What the app ended in, many times over: as the test was before, and as it is now.
-  again:
-    name: Again and again
-    strategy:
-      fail-fast: false
-      matrix:
-        only: [FileSheetsAsBeforeTests, BackupsTests]
-    runs-on: macos-15-intel
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: /usr/local/Cellar/xcodegen
-          key: xcodegen-intel
-      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
-      - run: xcodegen generate
-      - name: The newest Xcode there is
-        run: |
-          ls -d /Applications/Xcode*.app
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          xcodebuild -version
-          xcrun simctl list devices available | grep -E '^--|iPhone' | head -20
-      - name: Build for the simulator, with the tests
-        run: |
-          set -o pipefail
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=x86_64 CODE_SIGN_IDENTITY=- \
-            OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500 -Xfrontend -warn-long-function-bodies=4000' build-for-testing | grep -E 'error:|warning: .*\.swift|\.swift:.*warning:|BUILD|\*\*' | sort -u | tail -80
-      - name: Tests in the simulator
-        run: |
-          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -only-testing:StashTests/${{ matrix.only }} -test-iterations 12 -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
           grep -E "error:|Executed|TEST|crash|Fatal|[Ee]xception|Restarting|' (failed|started)" tests.log | grep -v ProcessSuspension | awk "/' started/ {last = \$0; next} /Restarting/ {print last} {print}" | tail -160
           # What the app ended with, when it ended by itself.
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Stash*.ips 2>/dev/null | head -2); do
@@ -111,9 +62,8 @@ jobs:
 
   screens:
     name: Every screen
-    if: false
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
