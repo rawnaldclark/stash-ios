@@ -13,6 +13,7 @@ final class EvennessTests: XCTestCase {
     private var suite = ""
 
     override func setUp() async throws {
+        print("TRACE \(Evenness.clock()) \(name), iOS \(UIDevice.current.systemVersion), \(ProcessInfo.processInfo.activeProcessorCount) cores")
         folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         suite = UUID().uuidString
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
