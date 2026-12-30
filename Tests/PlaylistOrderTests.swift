@@ -38,7 +38,7 @@ final class PlaylistOrderTests: XCTestCase {
     func testEachPlaylistKeepsItsSort() throws {
         let name = UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        func list(_ service: String, _ ref: String) -> Playlist { Playlist(id: 1, service: service, ref: ref, name: "", kind: .playlist, artURL: nil, count: 0, onPhone: 0, isOn: false, syncedAt: nil) }
+        func list(_ service: String, _ ref: String) -> Playlist { Playlist(id: 1, service: service, ref: ref, name: "", kind: .playlist) }
         let one = list("spotify", "a"), two = list("own", "a")
         PlaylistSort.title.keep(for: one, in: defaults)
         XCTAssertEqual(PlaylistSort.kept(for: one, in: defaults), .title)
