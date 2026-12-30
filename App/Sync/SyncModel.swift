@@ -198,16 +198,19 @@ final class SyncModel {
 
     /// A picture of the listener's own on a playlist of theirs; nil takes it off. True once it is there.
     func setPicture(_ picture: Data?, of playlist: Playlist, in library: Library) async -> Bool {
+        guard let syncer else { return false }
+        let files = library.musicFiles
         var name: String?
         if let picture {
-            name = await Task.detached(priority: .userInitiated) { library.musicFiles.keepPicture(picture, for: playlist.id) }.value
+            name = await Task.detached(priority: .userInitiated) { files.keepPicture(picture, for: playlist.id) }.value
             if name == nil { return false }
         }
-        guard let syncer, let before = try? await syncer.setPicture(playlist.id, name) else {
-            if let name { library.musicFiles.deleteCover(name) }
+        do {
+            if let before = try await syncer.setPicture(playlist.id, name) { files.deleteCover(before) }
+        } catch {
+            if let name { files.deleteCover(name) }
             return false
         }
-        if let before { library.musicFiles.deleteCover(before) }
         await load()
         return true
     }
