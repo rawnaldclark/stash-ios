@@ -6,11 +6,11 @@ import XCTest
 /// Sounds on a server that knows ranges. It can hold back a stretch of a file.
 private final class SoundServer: @unchecked Sendable {
     private let lock = NSLock()
-    private var files: [String: Data] = [:], ends: [String: Int] = [:], held: Range<Int>?, isGone = false, count = 0
+    private var files: [String: Data] = [:], gaps: [String: Range<Int>] = [:], held: Range<Int>?, isGone = false, count = 0
 
     func put(_ data: Data, at path: String) { lock.withLock { files[path] = data } }
-    /// This address gives a file's front only: its answers just end there.
-    func end(_ path: String, at: Int) { lock.withLock { ends[path] = at } }
+    /// This address doesn't have [bytes] of its file: an answer just ends where they begin.
+    func lack(_ bytes: Range<Int>, of path: String) { lock.withLock { gaps[path] = bytes } }
     func hold(_ bytes: Range<Int>?) { lock.withLock { held = bytes } }
     func goAway(_ isGone: Bool) { lock.withLock { self.isGone = isGone } }
     var asked: Int { lock.withLock { count } }
@@ -24,8 +24,8 @@ private final class SoundServer: @unchecked Sendable {
             guard let file = self.lock.withLock({ self.files[request.url!.path] }), bounds.count == 2 else {
                 return (Data(), HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
             }
-            let end = self.lock.withLock { self.ends[request.url!.path] } ?? file.count
-            let part = file.subdata(in: min(bounds[0], end)..<min(bounds[1] + 1, end))
+            var part = file.subdata(in: min(bounds[0], file.count)..<min(bounds[1] + 1, file.count))
+            if let gap = self.lock.withLock({ self.gaps[request.url!.path] }), bounds[0] < gap.upperBound { part = part.prefix(max(0, gap.lowerBound - bounds[0])) }
             return (part, HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: nil, headerFields: ["Content-Range": "bytes \(bounds[0])-\(bounds[1])/\(file.count)"])!)
         }
     }
@@ -149,11 +149,12 @@ final class StreamingTests: XCTestCase {
     /// stash-desktop #93: some of YouTube's addresses have only the first minute of a song. It goes on from another one.
     func testASongPlaysPastThePlaceWhereItsAddressEnds() async throws {
         server.put(try Data(contentsOf: fixture("streamed-long.m4a")), at: "/again/streamed-long.m4a")
-        server.end("/streamed-long.m4a", at: 1 << 16)
+        server.lack(66_000..<150_000, of: "/streamed-long.m4a")
         player.play(songs([("Long", "streamed-long.m4a")]))
         try await wait(for: "sound") { !player.isBuffering && player.position > 0.3 }
-        player.seek(to: player.duration - 2)
-        try await wait(for: "the sound after that place") { !player.isBuffering && player.position > player.duration - 1.5 }
+        XCTAssertEqual(player.duration, 20, accuracy: 0.1)
+        player.seek(to: 12)
+        try await wait(for: "the sound after that place") { !player.isBuffering && player.position > 12.5 }
         XCTAssertNil(library.message)
         XCTAssertTrue(player.isPlaying)
     }
