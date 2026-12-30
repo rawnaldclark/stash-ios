@@ -29,6 +29,7 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | grep -E '^--|iPhone' | head -20
       - name: Build for the simulator, with the tests
+        id: build
         run: |
           set -o pipefail
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
@@ -38,8 +39,16 @@ jobs:
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
             ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
-          grep -E "error:|Executed|TEST|crash" tests.log | grep -v ProcessSuspension | tail -60
+          grep -E "error:|Executed|TEST|crash|Fatal|Restarting|' (failed|started)" tests.log | grep -v ProcessSuspension | awk "/' started/ {last = \$0; next} /Restarting/ {print last} {print}" | tail -80
           exit ${failed:-0}
+      - name: Every screen opens
+        if: always() && steps.build.outcome == 'success'
+        run: bash scripts/screenshots.sh build/Build/Products/Debug-iphonesimulator/Stash.app shots
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome == 'success'
+        with:
+          name: screenshots
+          path: shots
 
   pack:
     name: Pack
