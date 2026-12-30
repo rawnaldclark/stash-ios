@@ -11,9 +11,11 @@ struct HomePage: View {
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
     @Environment(Listening.self) private var listening
+    @Environment(HomeLayout.self) private var layout
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var opened: Playlist?
+    @State private var isEditing = false
     @State private var openedMix: Mix?
     @State private var all: MixRail?
     @State private var building: Building?
@@ -32,7 +34,7 @@ struct HomePage: View {
         let playlists = picked.filter { $0.kind == .playlist }
         // One card for all liked songs, as on Android: it opens the Library's Liked list, which has the services' too.
         let likes = Set(sync.serviceLikes), liked = library.songs.filter { $0.isLiked || likes.contains($0.id) }.count
-        let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }, own = mixes.onHome
+        let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }, own = HomeCards.order(mixes.onHome, kept: layout.cards)
         // Nothing to play yet: a mix that is only being made doesn't change that.
         let isNew = picked.allSatisfy { $0.isOwn && $0.count == 0 } && liked == 0 && !own.contains { !$0.isDaily || $0.state == .ready }
         ScrollView {
@@ -48,24 +50,26 @@ struct HomePage: View {
                 .padding(.leading, 20)
                 .padding(.trailing, 12)
                 .padding(.vertical, 12)
-                if isNew { personalize } else if !own.isEmpty { DiscoverPager(mixes: own, open: { openedMix = $0 }, edit: { building = Building(mix: $0) }) }
-                if !playlists.isEmpty || hasLiked {
-                    HomeRail(title: "Your playlists") {
-                        if hasLiked { Button { library.show = .liked; openTab(.library) } label: { LikedCard(count: liked) } }
-                        ForEach(playlists.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
-                    }
-                }
-                ListeningSection(place: $place, recap: $recap)
-                BecauseSection()
-                ReleasesSection { found = $0 }
-                ForEach(MixRail.allCases) { rail in
-                    let mixes = picked.filter { $0.rail == rail }
-                    if !mixes.isEmpty {
-                        HomeRail(title: rail.title, seeAll: mixes.count > Self.railLimit ? { all = rail } : nil) {
-                            ForEach(mixes.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
+                if isNew { personalize }
+                ForEach(layout.shown, id: \.self) { section in
+                    switch section {
+                    case .discover: if !isNew, !own.isEmpty { DiscoverPager(mixes: own, open: { openedMix = $0 }, edit: { building = Building(mix: $0) }) }
+                    case .yourPlaylists:
+                        if !playlists.isEmpty || (hasLiked && layout.showsLiked) {
+                            HomeRail(title: "Your playlists") {
+                                if hasLiked, layout.showsLiked { Button { library.show = .liked; openTab(.library) } label: { LikedCard(count: liked) } }
+                                ForEach(playlists.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
+                            }
                         }
+                    case .yourListening: ListeningSection(place: $place, recap: $recap)
+                    case .becauseYouLike: BecauseSection()
+                    case .newFromArtists: ReleasesSection { found = $0 }
+                    case .madeForYou: rail(.madeForYou, of: picked)
+                    case .radios: rail(.radios, of: picked)
+                    case .moodDecades: rail(.moodDecades, of: picked)
                     }
                 }
+                if !isNew { EditHomeButton { isEditing = true } }
             }
             .padding(.bottom, 24)
         }
@@ -73,6 +77,7 @@ struct HomePage: View {
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $all) { MixGridPage(rail: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
+        .navigationDestination(isPresented: $isEditing) { HomeLayoutPage() }
         .navigationDestination(item: $found) { $0.page }
         .listeningPlaces($place)
         // On a view of its own: one view shows one cover.
@@ -82,6 +87,7 @@ struct HomePage: View {
             await sync.load()
             await mixes.load()
         }
+        .task(id: sync.playlists) { await layout.look(sync) }
         // The ages and today's count move on while Home is open.
         .task {
             while !Task.isCancelled {
@@ -100,6 +106,15 @@ struct HomePage: View {
             }
         }
         #endif
+    }
+
+    @ViewBuilder private func rail(_ rail: MixRail, of playlists: [Playlist]) -> some View {
+        let mixes = layout.mixes(on: rail, of: playlists)
+        if !mixes.isEmpty {
+            HomeRail(title: rail.title, seeAll: mixes.count > Self.railLimit ? { all = rail } : nil) {
+                ForEach(mixes.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
+            }
+        }
     }
 
     /// Android's PersonalizeCard: nothing is here yet. Offline a sync alone doesn't fill Home, so it says what is still to do.
@@ -198,6 +213,7 @@ private struct LikedCard: View {
 private struct MixGridPage: View {
     let rail: MixRail
     @Environment(SyncModel.self) private var sync
+    @Environment(HomeLayout.self) private var layout
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var opened: Playlist?
@@ -212,7 +228,7 @@ private struct MixGridPage: View {
             .padding(.horizontal, 8)
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)], spacing: 20) {
-                    ForEach(sync.shown.filter { $0.rail == rail }) { p in
+                    ForEach(layout.mixes(on: rail, of: sync.shown)) { p in
                         Button { opened = p } label: { HomeCard(playlist: p, side: 140) }.buttonStyle(Pressed())
                     }
                 }

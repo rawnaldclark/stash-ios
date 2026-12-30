@@ -220,6 +220,18 @@ final class Library {
         }
     }
 
+    /// Deletes the downloads that nothing holds any more, but for the songs [playing] now: their turn comes after the next sync.
+    func clearLeft(sparing playing: Set<Int64>) {
+        change {
+            let gone = try $0.clearLeft(sparing: playing), ids = Set(gone.map(\.id))
+            guard !gone.isEmpty else { return }
+            tracks.removeAll { ids.contains($0.id) }
+            for track in gone { clear(track, in: $0) }
+            Journal.shared.note("sync", "\(gone.count) downloads deleted: no playlist has them any more")
+            onDelete()
+        }
+    }
+
     private func clear(_ track: Track, in store: LibraryStore) {
         files.deleteMusic(track.fileName)
         if let art = track.artName, (try? store.hasCover(art)) == false { files.deleteCover(art) }

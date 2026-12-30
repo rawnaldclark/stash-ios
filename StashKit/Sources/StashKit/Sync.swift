@@ -71,8 +71,9 @@ public actor Syncer {
 
     /// Lists a service's playlists and mixes, then reads the songs of those switched on. New ones start switched off: the listener
     /// picks what to keep. Throws only when the library can't be written, or the sync is cancelled. [since] is when the whole sync began, where
-    /// this is one service of several: "Undo last sync" takes back all of them. [all]: the songs of every playlist are read, for a listener who streams.
-    public func sync(_ service: any MusicService, named name: String, since: Date? = nil, all: Bool = false, progress: @Sendable (Progress) async -> Void = { _ in }) async throws -> SyncReport {
+    /// this is one service of several: "Undo last sync" takes back all of them. [all]: the songs of every playlist are read, for a listener who streams. [mode]: what
+    /// becomes of songs that left their playlist.
+    public func sync(_ service: any MusicService, named name: String, since: Date? = nil, all: Bool = false, mode: SyncMode = .refresh, progress: @Sendable (Progress) async -> Void = { _ in }) async throws -> SyncReport {
         var report = SyncReport()
         await progress(.listing)
         let began = now()
@@ -111,21 +112,21 @@ public actor Syncer {
             report.newPlaylists += try store.list(own, kind: .playlist, of: name, at: date)
             report.newPlaylists += try store.list(mixes, kind: .mix, of: name, at: date)
             let revisions = Dictionary((playlists.items + mixes.items).compactMap { p in p.revision.map { (p.id, $0) } }, uniquingKeysWith: { a, _ in a })
-            try await readSongs(of: service, named: name, revisions: revisions, all: all, report: &report, progress: progress)
+            try await readSongs(of: service, named: name, revisions: revisions, all: all, mode: mode, report: &report, progress: progress)
         } catch { try Self.file(error, in: &report) }
         return report
     }
 
     /// Reads only the playlists that were switched on (or [all] of them) and have never been read, right after the listener picked them; or [only] the
     /// one they opened.
-    public func readNew(_ service: any MusicService, named name: String, all: Bool = false, only: Int64? = nil, progress: @Sendable (Progress) async -> Void = { _ in }) async throws -> SyncReport {
+    public func readNew(_ service: any MusicService, named name: String, all: Bool = false, only: Int64? = nil, mode: SyncMode = .refresh, progress: @Sendable (Progress) async -> Void = { _ in }) async throws -> SyncReport {
         var report = SyncReport()
-        do { try await readSongs(of: service, named: name, revisions: nil, all: all, only: only, report: &report, progress: progress) } catch { try Self.file(error, in: &report) }
+        do { try await readSongs(of: service, named: name, revisions: nil, all: all, only: only, mode: mode, report: &report, progress: progress) } catch { try Self.file(error, in: &report) }
         return report
     }
 
     /// Asks the library again after each playlist, so one switched on meanwhile is read too. No [revisions]: only those never read.
-    private func readSongs(of service: any MusicService, named name: String, revisions: [String: String]?, all: Bool, only: Int64? = nil, report: inout SyncReport,
+    private func readSongs(of service: any MusicService, named name: String, revisions: [String: String]?, all: Bool, only: Int64? = nil, mode: SyncMode, report: inout SyncReport,
                            progress: @Sendable (Progress) async -> Void) async throws {
         var done = Set<Int64>()
         while true {
@@ -143,7 +144,7 @@ public actor Syncer {
                 try Task.checkCancellation()
                 // Liked Songs in an order that holds still from one sync to the next.
                 if playlist.kind == .liked { read.items = likedOrder(read.items, before: try store.songs(in: playlist.id, asListed: true).map(\.song.id)) }
-                report.newSongs += try store.fill(playlist, with: read, at: now())
+                report.newSongs += try store.fill(playlist, with: read, keeping: mode == .accumulate, at: now())
                 if !read.isComplete { report.troubled.append(playlist.name) }
             } catch let error where !(error is DatabaseError) {
                 try Self.stop(on: error)

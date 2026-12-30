@@ -134,9 +134,9 @@ extension LibraryStore {
     }
 
     /// Makes [playlist] what was read, and returns how many of its songs are new to it. A read that isn't whole only adds: what it
-    /// doesn't have may still be there.
+    /// doesn't have may still be there. [keeping]: what left it on its service stays, see `SyncMode`.
     @discardableResult
-    func fill(_ playlist: Playlist, with read: Remote<RemoteTrack>, at date: Date) throws -> Int {
+    func fill(_ playlist: Playlist, with read: Remote<RemoteTrack>, keeping: Bool = false, at date: Date) throws -> Int {
         try db.transaction {
             let before = try db.query("SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY position", [.int(playlist.id)]) { $0.int(0) }
             let had = Set(before), at = date.timeIntervalSince1970
@@ -149,7 +149,7 @@ extension LibraryStore {
             if !read.isComplete || playlist.stacks {
                 var listed = had
                 ids = before + ids.filter { listed.insert($0).inserted }
-            }
+            } else if keeping, playlist.kind != .mix { ids = Self.merged(ids, keeping: before) }
             if ids != before {
                 try db.run("DELETE FROM playlist_songs WHERE playlist_id = ?", [.int(playlist.id)])
                 for (n, id) in ids.enumerated() {
