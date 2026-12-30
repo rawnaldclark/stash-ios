@@ -258,15 +258,16 @@ struct ArtistCard: View {
 /// Android's AlbumSquareCard.
 struct AlbumCard: View {
     let album: FoundAlbum
+    var side: CGFloat = 140
     @Environment(\.palette) private var palette
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            RemoteCover(url: album.cover, corner: 10, size: 140).frame(width: 140, height: 140)
+            RemoteCover(url: album.cover, corner: 10, size: side).frame(width: side, height: side)
             Text(album.title).stashFont(.body).lineLimit(1)
             Text([album.artist, album.year ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                 .stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).lineLimit(1)
         }
-        .frame(width: 140, alignment: .leading)
+        .frame(width: side, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -318,7 +319,6 @@ struct FoundSongRow: View {
     var list = PlayedFrom.search
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
-    @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
@@ -360,15 +360,7 @@ struct FoundSongRow: View {
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 4))
         .listRowBackground(isCurrent ? album.ink.opacity(0.06) : Color.clear)
         .listRowSeparator(.hidden)
-        .contextMenu {
-            if track != nil || streams.isOnline {
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
-                Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
-            }
-            StartRadioButton { .song(song) }
-            SaveButton { sync.saving = Saving(library.file([song]).first) }
-            PageButtons(song: PageSong(song)) { library.file([song]).first }
-        }
+        .contextMenu { FoundSongMenu(song: song, plays: track != nil || streams.isOnline) }
     }
 
     /// On an album every row has the album's name: there the artists are enough.
@@ -398,6 +390,25 @@ struct FoundSongRow: View {
         case nil:
             IconButton("arrow.down.circle", "Download \(song.title)", size: 20) { downloads.pick([song]) }.foregroundStyle(Color(palette.textSecondary))
         }
+    }
+}
+
+/// What can be done with a song that YouTube Music lists.
+struct FoundSongMenu: View {
+    let song: RemoteTrack
+    let plays: Bool
+    @Environment(SyncModel.self) private var sync
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        if plays {
+            Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
+            Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
+        }
+        StartRadioButton { .song(song) }
+        SaveButton { sync.saving = Saving(library.file([song]).first) }
+        PageButtons(song: PageSong(song)) { library.file([song]).first }
     }
 }
 

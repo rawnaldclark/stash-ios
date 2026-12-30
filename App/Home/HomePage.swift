@@ -53,6 +53,7 @@ struct HomePage: View {
                     }
                 }
                 ListeningSection(place: $place)
+                BecauseSection()
                 ForEach(MixRail.allCases) { rail in
                     let mixes = picked.filter { $0.rail == rail }
                     if !mixes.isEmpty {
