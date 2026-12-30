@@ -173,7 +173,11 @@ struct StashApp: App {
         let community = CommunityModel.built(library, player, streams, stations, layout, isFresh: library.isNew)
         #endif
         _community = State(initialValue: community)
-        _sessions = State(initialValue: Sessions.built(library, player, stations))
+        #if DEBUG
+        _sessions = State(initialValue: PretendRoom.sessions(library, player, stations) ?? .built(library, player, stations))
+        #else
+        _sessions = State(initialValue: .built(library, player, stations))
+        #endif
         community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
@@ -400,6 +404,7 @@ struct StashApp: App {
                     await DebugLaunch.heard(library, listening, sync)
                     await DebugLaunch.backUp(autoBackups)
                     await DebugLaunch.shareMix(sharing, sync, toYouTube)
+                    await PretendRoom.show(sessions)
                     // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }

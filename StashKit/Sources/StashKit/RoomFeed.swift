@@ -58,14 +58,16 @@ public struct RoomFeed: Equatable, Sendable {
         public internal(set) var count = 1
         public internal(set) var at: Double
 
+        /// Said by several, so nobody's in particular.
+        public var isEveryones: Bool { if case .said = event { count > 1 } else { false } }
+
         /// In Android's words. [me]: this phone's own member.
         public func words(me: String?) -> String {
             let who = name ?? "Someone", isMine = member != nil && member == me
             switch event {
             case .joined: return "\(who) tuned in"
             case .back: return "\(who) is back"
-            // Said by several it is nobody's in particular.
-            case .said(let id): return count > 1 ? "\(RoomFace.phrase(id) ?? "") ×\(count)" : "\(who) · \(RoomFace.phrase(id) ?? "")"
+            case .said(let id): return isEveryones ? "\(RoomFace.phrase(id) ?? "") ×\(count)" : "\(who) · \(RoomFace.phrase(id) ?? "")"
             case .reacted(let id): return "\(who)  \(RoomFace.text(id) ?? "")" + (count > 1 ? " ×\(count)" : "")
             case .favorite(let title): return "\(title) is a crowd favourite"
             case .offDecks: return "\(who) is off the decks"

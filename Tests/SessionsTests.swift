@@ -136,8 +136,8 @@ final class SessionsTests: XCTestCase {
 
     func testAGuestFollows() async throws {
         room.isHosted = false
-        sessions.join("R2YHWS55")
-        try await until("the room") { sessions.now != nil }
+        let isIn = await sessions.join("R2YHWS55")
+        XCTAssertTrue(isIn)
         room.number = 1
         room.tell(["t": "prepare", "trackKey": 1, "track": ["t": "Flac Song", "a": "Test Artist", "d": 2_000], "positionMs": 0, "by": "m2"])
         try await until("the song") { player.position > 0.3 }

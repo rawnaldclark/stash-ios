@@ -129,7 +129,7 @@ public struct RoomSite: Sendable {
         public let station: String?
         public let listeners: Int?
     }
-    public enum Look: Equatable, Sendable { case found(Preview), over, away }
+    public enum Look: Equatable, Sendable { case found(Preview), over, busy, away }
     private let site: StashSite
     public init(send: @escaping Send) { site = StashSite(send: send) }
 
@@ -160,6 +160,7 @@ public struct RoomSite: Sendable {
             return .found(Preview(host: answer["hostName"]?.text?.cut(40), members: max(0, answer["memberCount"]?.whole ?? 0), isFull: answer["full"]?.isTrue == true, song: answer["track"].flatMap(SharedSong.init),
                                   station: answer["station"]?.text, listeners: answer["listeners"]?.whole))
         case .missing, .over: return .over
+        case .busy: return .busy
         default: return .away
         }
     }

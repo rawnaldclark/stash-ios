@@ -1,0 +1,115 @@
+import Foundation
+
+/// One person in a session: a colour and the first letters of their name stand for them (Android's personColor and initials).
+public enum RoomPerson {
+    /// Which of the eight colours is theirs, the same on every phone: by Java's hash of their id.
+    public static func colour(_ id: String) -> Int {
+        let hash = id.utf16.reduce(Int32(0)) { $0 &* 31 &+ Int32($1) }
+        return ((Int(hash) % 8) + 8) % 8
+    }
+    /// "Maya Lopez" is ML, "Pixel5" is P.
+    public static func initials(_ name: String?) -> String {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace).prefix(2)
+        return words.isEmpty ? "?" : words.map { $0.prefix(1).uppercased() }.joined()
+    }
+}
+
+/// A guest's own songs in a private session: in Up next, or still waiting for the host's word.
+public struct RoomMine: Equatable, Sendable, Identifiable {
+    public let song: SharedSong
+    /// Where it stands in Up next; nil while it waits.
+    public let place: Int?
+    public let id: String
+}
+
+/// What the screens say of a session (Android's CrowdBand, SessionUi and SessionDjUi).
+extension RoomNow {
+    public static let mostAdded = 20, mostWaiting = 3
+
+    /// The host first, then the others as they came.
+    public var everyone: [RoomMember] { members.filter { $0.id == host } + others }
+    /// Everyone but the host.
+    public var others: [RoomMember] { members.filter { $0.id != host }.sorted { $0.joinedAt < $1.joinedAt } }
+
+    /// "You, Lee and 8 more": who is there besides the host. This phone comes first.
+    public var crowdWords: String {
+        let floor = others
+        if floor.isEmpty { return isPrivate ? "Waiting for friends to join" : "Nobody's tuned in yet" }
+        let isMine = !isHost && floor.contains { $0.id == me }
+        let names = floor.filter { $0.id != me }.map { $0.name?.nilIfEmpty ?? "Someone" }
+        let shown = isMine ? ["You"] + names.prefix(2) : Array(names.prefix(3)), rest = floor.count - shown.count
+        let list = shown.joined(separator: ", ")
+        return rest > 0 ? "\(list) and \(rest) more" : list
+    }
+
+    /// "Rae's session".
+    public var title: String { isHost ? "Your session" : hostName.map { "\($0)'s session" } ?? "Private session" }
+    /// "3 here", or "just you".
+    public var countWords: String { members.count > 1 ? "\(members.count) here" : "just you" }
+    /// What the mini player says to VoiceOver.
+    public var listeningWords: String {
+        let names = members.filter { $0.id != me }.map { $0.name?.nilIfEmpty ?? "Someone" }
+        if names.isEmpty { return "Waiting for friends to join" }
+        let who = "Listening with " + (names.count <= 2 ? names.joined(separator: ", ") : "\(names[0]), \(names[1]) +\(names.count - 2)")
+        return isHost && !suggestions.isEmpty ? who + ", a suggestion is waiting" : who
+    }
+    /// Who hosts when this phone leaves: whoever has been there longest.
+    public var nextHost: String { members.filter { $0.id != me }.min { $0.joinedAt < $1.joinedAt }?.name?.nilIfEmpty ?? "Someone" }
+
+    /// "Lee's pick", while a guest's song plays; nothing for the host's own.
+    public var pick: (member: String, words: String)? {
+        guard let by = song?.by, by != host else { return nil }
+        return (by, by == me ? "Your pick" : name(of: by)?.nilIfEmpty.map { "\($0)'s pick" } ?? "A listener's pick")
+    }
+
+    /// This guest's songs: first what is in Up next, as it will play, then what waits.
+    public var mine: [RoomMine] {
+        queue.enumerated().compactMap { $1.by == me ? RoomMine(song: $1.song, place: $0, id: "q\($0)") : nil } + waiting.map { RoomMine(song: $0.song, place: nil, id: $0.id) }
+    }
+    private var waiting: [RoomWish] { (isPrivate ? suggestions : requests).filter { $0.from == me } }
+    public var waitingCount: Int { waiting.count }
+    /// The room would refuse another one.
+    public var isFull: Bool { isPrivate && guestsAdd ? queue.filter { $0.by == me }.count >= Self.mostAdded : waitingCount >= Self.mostWaiting }
+
+    /// Between the song's two times: true is LIVE, for whoever is with the room; false BACK TO LIVE, for a guest who paused here. A private session's host has none.
+    public func isLive(isPlaying: Bool) -> Bool? { isHost ? (air != nil && isPlaying ? true : nil) : !isPausedHere }
+
+    /// The notice in a few words, for the bar at the top.
+    public func words(_ notice: RoomNotice) -> String {
+        let host = hostName ?? "The host"
+        return switch notice {
+        case .reconnecting: "Reconnecting…"
+        case .hostPaused: "Paused"
+        case .nothingPlays: "Nothing playing yet"
+        case .unavailable: "This phone can't play this song"
+        case .waitsForHost: "Waiting for \(host)…"
+        case .lastSong: "Last song"
+        case .hostAway: "\(host) is away"
+        case .hostGone: "Finding a new host…"
+        case .otherVersion: "Another version here"
+        }
+    }
+    /// And in full, for the open room; nothing for a host who is away, which Up next says.
+    public func longWords(_ notice: RoomNotice) -> String? {
+        let host = hostName ?? "The host"
+        return switch notice {
+        case .reconnecting: "Reconnecting to the room. The music carries on meanwhile."
+        case .hostPaused: isPrivate ? "Paused for everyone. Press play to carry on." : "Paused. Press play to go on the air."
+        case .nothingPlays: isHost ? "Nothing is playing. Play a song to start the session." : "\(host) hasn't played a song yet."
+        case .unavailable: song.map { "This phone can't play \($0.song.title) · \($0.song.artist). You'll hear the room again with the next song." } ?? "This phone can't play this song"
+        case .waitsForHost: "This phone has the song. Waiting for \(host)'s phone to load it."
+        case .lastSong: "Last song. The session ends when it finishes."
+        case .hostAway: nil
+        case .hostGone: "The host's phone dropped out. Someone else takes over in a moment."
+        case .otherVersion: "This phone plays another version of the song, so it may be a few seconds off."
+        }
+    }
+}
+
+extension RoomMember {
+    /// Why a friend doesn't hear the song, as their phone says it; nil while they do.
+    public var trouble: String? { status == "ok" ? nil : status == "unavailable" ? "can't play this song" : "catching up" }
+}
+
+/// Where a face rises over the cover: across it from 0 to 1, so that several sent at once don't cover each other (Android's floatLane).
+public func roomLane(_ id: Int) -> Double { Double((id * 67) % 210) / 210 }

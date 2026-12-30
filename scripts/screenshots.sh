@@ -262,6 +262,22 @@ shot dark-player-no-buttons 6 -tab library -demo YES -sheet player -playerPins "
 shot dark-player-pinning 6 -tab library -demo YES -online YES -sheet player -ask buttons
 shot dark-player-pinning-full 6 -tab library -demo YES -sheet player -ask buttons -playerPins "(radio, lyrics, queue, save, quality)"
 shot dark-player-quality 6 -tab library -demo YES -online YES -sheet player -ask quality
+# Listening together: one's own session, a friend's, and what the room opens.
+shot dark-session 9 -tab library -demo YES -sheet player -session host
+shot dark-session-up 10 -tab library -demo YES -sheet player -session host -ask up
+shot dark-session-guest 9 -tab library -demo YES -sheet player -session guest
+shot dark-session-guest-up 10 -tab library -demo YES -sheet player -session guest -ask up
+shot dark-session-empty 8 -tab library -session empty -sheet player
+shot dark-session-start 7 -tab library -demo YES -sheet player -session start
+shot dark-session-code 7 -tab library -demo YES -sheet player -session start -ask code
+shot dark-session-join 7 -tab library -demo YES -session join
+shot dark-session-invite 9 -tab library -demo YES -sheet player -session alone -ask invite
+shot dark-session-guests 9 -tab library -demo YES -sheet player -session host -ask guests
+shot dark-session-everyone 9 -tab library -demo YES -sheet player -session host -ask everyone
+shot dark-session-next 9 -tab library -demo YES -sheet player -session host -ask upNext
+shot dark-session-add 9 -tab library -demo YES -sheet player -session guest -ask add
+shot dark-session-leave 9 -tab library -demo YES -sheet player -session host -ask leave
+shot dark-session-mini 9 -tab library -demo YES -session host
 shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark
@@ -273,6 +289,8 @@ shot dark-home-own 6 -tab home -demo YES -own YES
 xcrun simctl ui "$PHONE" appearance light
 shot light-save 7 -tab library -demo YES -own save
 shot light-playlist-own 6 -tab library -chip playlists -demo YES -own YES -playlist 'Late Drives'
+shot light-session-up 10 -tab library -demo YES -sheet player -session host -ask up
+shot light-session-start 7 -tab library -demo YES -sheet player -session start
 shot light-shared-mix 7 -tab library -demo YES -link https://stashfm.app/m/Pretend1
 shot light-share-mix 7 -tab library -chip playlists -demo YES -own YES -sharemix new
 # "Delete & Block", and the songs that stay out. These come late: what is blocked stays so.
