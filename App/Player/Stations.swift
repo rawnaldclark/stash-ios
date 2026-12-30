@@ -22,7 +22,7 @@ final class Stations {
         var isArtist = false
 
         static func song(_ track: Track) -> Pick {
-            let came = track.came, song = RadioSeed.Song(came.title, by: came.artist, video: track.stream?.service == "youtubeMusic" ? track.asked?.song.id : nil)
+            let asked = track.lookedUp, song = RadioSeed.Song(asked.title, by: asked.artist, video: track.stream?.service == "youtubeMusic" ? track.asked?.song.id : nil)
             return Pick(id: "song:\(track.artist)\u{2}\(track.title)".lowercased(), name: track.title, artist: track.artist, track: track, songs: [song])
         }
         static func song(_ song: RemoteTrack) -> Pick {
@@ -181,7 +181,8 @@ final class Stations {
     /// What a station of this song would go on with, for a session.
     func songs(after track: Track) async -> [Track] {
         guard let radio, streams.isOnline, let found = try? await radio.start(Self.seed([.song(track)]), reach) else { return [] }
-        return library.file(found.songs).filter { $0.title.lowercased() != track.title.lowercased() || $0.artist.lowercased() != track.artist.lowercased() }
+        let its = track.lookedUp
+        return library.file(found.songs).filter { $0.came.title.lowercased() != its.title.lowercased() || $0.came.artist.lowercased() != its.artist.lowercased() }
     }
 
     private static func seed(_ picks: [Pick]) -> RadioSeed {
