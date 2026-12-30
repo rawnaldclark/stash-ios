@@ -98,7 +98,7 @@ final class OnAirTests: XCTestCase {
     private func station(_ n: Int) throws -> Station { try XCTUnwrap(onAir.live?.first { $0.id == "Station\(n)" }) }
 
     func testWhoIsOnTheAir() async throws {
-        await onAir.look(all: true)
+        await onAir.look()
         XCTAssertNil(onAir.live)
         XCTAssertEqual(site.asked, [], "Community is off")
         layout.setShown(.community, true)
