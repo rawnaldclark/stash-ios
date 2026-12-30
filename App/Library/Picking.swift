@@ -95,12 +95,12 @@ private struct Picks: ViewModifier {
 
     private var bottom: some View {
         HStack(alignment: .top, spacing: 0) {
-            action("Add to queue", "text.append") { each { player.addToQueue($0) } }
+            action("Add to queue", "text.append") { take { player.addToQueue($0) } }
             action("Add to playlist", "text.badge.plus") { sync.saving = Saving(songs: picked) { picking.clear() } }
             // On an iPhone, a download that goes and a song that is deleted are one and the same: a service's song streams again after it.
             if !away.isEmpty { action("Download", "arrow.down.circle") { if away.count > 100 { asksToDownload = true } else { download() } } }
             if canDelete, !here.isEmpty { action("Delete", "trash") { asksToDelete = true } }
-            action("Play next", "text.line.first.and.arrowtriangle.forward") { each { player.playNext($0) } }
+            action("Play next", "text.line.first.and.arrowtriangle.forward") { take { player.playNext($0) } }
         }
         .padding(8)
         .frame(minHeight: 64)
@@ -126,10 +126,10 @@ private struct Picks: ViewModifier {
         .foregroundStyle(Color(palette.text))
     }
 
-    private func each(_ work: (Track) -> Void) {
+    private func take(_ work: ([Track]) -> Void) {
         let songs = picked
         picking.clear()
-        for song in songs { work(song) }
+        work(songs)
     }
 
     private func download() {
