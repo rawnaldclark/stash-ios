@@ -120,6 +120,7 @@ extension LibraryStore {
     func list(_ listed: Remote<RemotePlaylist>, kind: Playlist.Kind, of service: String, at date: Date) throws -> Int {
         try db.transaction {
             let known = Set(try db.query("SELECT ref FROM playlists WHERE service = ?", [.text(service)]) { $0.text(0) ?? "" })
+            let doubles = service == "youtubeMusic" ? try copies() : [], listed = Remote(listed.items.filter { !doubles.contains(YouTubeMusicClient.plain($0.id)) }, isComplete: listed.isComplete)
             if listed.isComplete {
                 try db.run("UPDATE playlists SET is_gone = NOT (kind = 'mix' AND is_on) WHERE service = ? AND kind = ? AND is_gone < 2", [.text(service), .text(kind.rawValue)])
             }

@@ -131,6 +131,36 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(trouble, "This mix is no longer shared.")
     }
 
+    /// It becomes a playlist there, says what it couldn't find, and doesn't come back with a sync.
+    func testAPlaylistGoesToYouTubeMusic() async throws {
+        struct Tube: PlaylistMaker {
+            func make(_ name: String, with videos: [String]) async -> PlaylistEdit { videos == ["video000000", "video999999"] ? .done("PLcopy") : .failed }
+            func add(_ videos: [String], to playlist: String) async -> PlaylistEdit { .done(playlist) }
+        }
+        let phone = try Phone("sharing-owner", Site())
+        defer { phone.clear() }
+        let songs = phone.songs("Low Tide") + phone.library.file([RemoteTrack(id: "0000000000000000000001", title: "Tin Roof", artists: ["Ada Voss"], durationMs: 180_000),
+                                                                  RemoteTrack(id: "0000000000000000000002", title: "Sundial", artists: ["Ada Voss"], durationMs: 180_000)], from: "spotify")
+        let made = await phone.sync.make("Late Drives", with: songs), playlist = try XCTUnwrap(made), what = Shareable.playlist(playlist.id)
+        let defaults = phone.defaults
+        let toYouTube = ToYouTube(sync: phone.sync, library: phone.library, maker: { defaults.bool(forKey: "isSignedIn") ? Tube() : nil }) { asked in
+            if asked.song.title == "Sundial" { throw SoundProblem.noMatch }
+            return "video999999"
+        }
+        toYouTube.start(what, as: playlist.name) { songs }
+        XCTAssertEqual(toYouTube.runs[what]?.text, "Sign in to YouTube in Stash's settings to add playlists there.")
+        defaults.set(true, forKey: "isSignedIn")
+        toYouTube.start(what, as: playlist.name) { songs }
+        XCTAssertEqual(toYouTube.runs[what]?.isWorking, true)
+        try await until("it is there") { toYouTube.runs[what]?.isWorking == false }
+        let run = try XCTUnwrap(toYouTube.runs[what])
+        XCTAssertEqual(run.text, "Added 2 songs to a private playlist on YouTube Music.")
+        XCTAssertEqual(run.address?.absoluteString, "https://music.youtube.com/playlist?list=PLcopy")
+        XCTAssertEqual(run.missingTitle, "Not found on YouTube Music")
+        XCTAssertEqual(run.missing, ["Ada Voss - Sundial"])
+        XCTAssertFalse(run.isError)
+    }
+
     func testLeavingOneAndKeepingACopy() async throws {
         let site = Site(), owner = try Phone("sharing-owner", site), friend = try Phone("sharing-friend", site)
         defer { owner.clear(); friend.clear() }
