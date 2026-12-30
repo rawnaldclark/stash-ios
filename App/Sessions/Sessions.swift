@@ -36,11 +36,20 @@ final class Sessions {
             session.letGuestsAdd(guestsAdd)
         }
     }
+    /// The listener's own station: requests go straight into the queue, in every session.
+    var takesAll: Bool {
+        didSet {
+            guard takesAll != oldValue else { return }
+            defaults.set(takesAll, forKey: "sessionTakesAll")
+            session.takeAll(takesAll)
+        }
+    }
+    static let longestName = 40
     /// What the others see. The same that Share mix and Community use.
     var name: String {
         get { defaults.string(forKey: "shareName") ?? "" }
         set {
-            let name = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Room.nameLength))
+            let name = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longestName))
             defaults.set(name.isEmpty ? nil : name, forKey: "shareName")
         }
     }
@@ -51,22 +60,36 @@ final class Sessions {
     @ObservationIgnored private let player: Player
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var risen = 0
+    /// The session this phone is in now, or nil; and one that the listener leaves by themselves.
+    @ObservationIgnored var onRoom: (RoomNow?) -> Void = { _ in }
+    @ObservationIgnored var onLeave: (RoomNow) -> Void = { _ in }
+    /// A station was listened to long enough to vote on it.
+    @ObservationIgnored var onListened: (String) -> Void = { _ in }
     /// This phone is starting one: its invite opens with it, since friends are the next step.
     @ObservationIgnored private var invites = false
 
-    init(library: Library, player: Player, stations: Stations, defaults: UserDefaults = .standard, send: @escaping Send, dial: @escaping RoomLine.Dial, clock: RoomClock = .usual) {
+    init(library: Library, player: Player, stations: Stations, community: CommunityModel? = nil, defaults: UserDefaults = .standard, send: @escaping Send, dial: @escaping RoomLine.Dial, clock: RoomClock = .usual) {
         (self.library, self.player, self.defaults) = (library, player, defaults)
         guestsAdd = defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true
+        takesAll = defaults.bool(forKey: "sessionTakesAll")
         site = RoomSite(send: send)
         var needs = RoomSession.Needs()
         needs.name = { defaults.string(forKey: "shareName") }
         needs.guestsAdd = { defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true }
+        needs.takesAll = { defaults.bool(forKey: "sessionTakesAll") }
         needs.playsRadioAfter = { stations.followsQueue && stations.isPossible }
+        let heard = Heard()
+        if let community {
+            needs.key = { await community.kit?.listenerKey() }
+            needs.room = { try? await community.kit?.station($0).live?.room }
+            needs.listened = { station, ms in if await community.kit?.listened(to: station, ms: ms) == true { heard.tell(station) } }
+        }
         let seat = RoomSeat(player)
         session = RoomSession(player: seat, catalog: RoomShelf(library: library, stations: stations), site: site, clock: clock, dial: dial, needs: needs)
         seat.session = session
+        heard.tell = { [weak self] in self?.onListened($0) }
         session.onStage = { [weak self] in self?.takes($0) }
-        session.onWords = { [weak self] words in if self?.sheet == .start { self?.trouble = words } else { self?.library.message = words } }
+        session.onWords = { [weak self] words in if self?.sheet == .start || self?.sheet == .goLive { self?.trouble = words } else { self?.library.message = words } }
         session.onDeed = { [weak self] deed in self?.adds(self?.now?.isPrivate == false && deed.kind == .joined ? .joined : .did(deed), of: deed.member, deed.name) }
         session.onReaction = { [weak self] from, face in
             self?.rises(face, from)
@@ -76,9 +99,12 @@ final class Sessions {
         session.onOffDecks = { [weak self] in self?.adds(.offDecks, of: $0) }
     }
 
-    static func built(_ library: Library, _ player: Player, _ stations: Stations) -> Sessions {
+    /// What is told of a station comes before there is somebody to tell.
+    private final class Heard { var tell: (String) -> Void = { _ in } }
+
+    static func built(_ library: Library, _ player: Player, _ stations: Stations, _ community: CommunityModel) -> Sessions {
         // An invite is as good as a key: the journal has only the server's name.
-        Sessions(library: library, player: player, stations: stations, send: Journal.shared.noting("sessions", showsPath: false, Downloads.plain)) { try await WebRoomSocket.dial($0) }
+        Sessions(library: library, player: player, stations: stations, community: community, send: Journal.shared.noting("sessions", showsPath: false, Downloads.plain)) { try await WebRoomSocket.dial($0) }
     }
 
     private func takes(_ new: RoomStage) {
@@ -88,6 +114,7 @@ final class Sessions {
         if new.now?.air?.isLastSong == true, now?.air?.isLastSong == false { feed.add(.lastSong, at: Self.time) }
         stage = new
         guard isOther else { return }
+        onRoom(new.now)
         // Nothing stays open from one session to the next.
         sheet = nil
         guard let new = new.now, invites else { return }
@@ -134,6 +161,29 @@ final class Sessions {
     func join(_ code: String) async -> Bool {
         if now?.code == code { return true }
         session.join(code)
+        return await isIn(code)
+    }
+    /// The listener's own station on the air, with what plays now.
+    func goLive(_ station: String, as name: String?) async -> Bool {
+        trouble = nil
+        await session.goLive(station, as: name)
+        for _ in 0..<200 {
+            if let now, now.isHost, !now.isPrivate { return true }
+            if stage == .idle { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+    /// Why the listener's station isn't on the air, for the sheet that is open for it.
+    func says(_ words: String?) { trouble = words }
+    /// A station's session.
+    func tuneIn(_ code: String, station: String) async -> Bool {
+        if now?.code == code { return true }
+        await session.tuneIn(code, station: station)
+        // Without a key it doesn't even try.
+        return stage == .idle ? false : await isIn(code)
+    }
+    private func isIn(_ code: String) async -> Bool {
         var isOnItsWay = false
         for _ in 0..<200 {
             if now?.code == code { return true }
@@ -143,7 +193,11 @@ final class Sessions {
         return false
     }
     /// A host with friends there is asked: one of them takes it over.
-    func leave() { if now?.isHost == true { asks = .leave } else { session.leave() } }
+    func leave() {
+        if now?.isHost == true { return asks = .leave }
+        if let now { onLeave(now) }
+        session.leave()
+    }
     func end() { if let now, now.isPrivate, now.members.count <= 1 { session.end() } else { asks = .end } }
     /// A code or an invite; false when it is neither.
     func open(_ typed: String) -> Bool {

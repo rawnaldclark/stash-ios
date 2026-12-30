@@ -3,7 +3,7 @@ import Foundation
 import StashKit
 
 /// A made-up session for the screenshots, with songs of this phone. `-session host`: the listener's own, with three friends in it. `guest`: Rae's, `empty`: one of Rae's before its first song,
-/// `alone`: their own before anybody came, `start`: the sheet that starts one, `join`: the page for somebody else's. `-ask` opens what the room opens.
+/// `alone`: their own before anybody came, `start`: the sheet that starts one, `join`: the page for somebody else's, `public`: a station's, heard for long enough to vote. `-ask` opens what the room opens.
 @MainActor
 final class PretendRoom: RoomSocket {
     private static var how: String? { UserDefaults.standard.string(forKey: "session") }
@@ -17,9 +17,9 @@ final class PretendRoom: RoomSocket {
     }
 
     /// No screenshot may open a room in the real place.
-    static func sessions(_ library: Library, _ player: Player, _ stations: Stations) -> Sessions? {
+    static func sessions(_ library: Library, _ player: Player, _ stations: Stations, _ community: CommunityModel) -> Sessions? {
         guard how != nil || UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
-        return Sessions(library: library, player: player, stations: stations, send: { request in
+        return Sessions(library: library, player: player, stations: stations, community: community, send: { request in
             let song = await library.tracks.first
             let fields: [String: Any] = request.httpMethod == "POST" ? ["code": "R2YHWS55", "hostKey": "x"] : ["hostName": "Rae", "memberCount": 3, "full": false, "track": ["t": song?.title ?? "Low Tide", "a": song?.artist ?? "Ines Okoro"]]
             return (try JSONSerialization.data(withJSONObject: fields), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -34,6 +34,7 @@ final class PretendRoom: RoomSocket {
         case "host", "alone":
             sessions.name = "Sam"
             await sessions.session.host()
+        case "public": _ = await sessions.tuneIn("R2YHWS54", station: "Station2")
         default: _ = await sessions.join("R2YHWS55")
         }
         try? await Task.sleep(for: .seconds(1.5))
@@ -41,7 +42,7 @@ final class PretendRoom: RoomSocket {
         if ask == "up" { sessions.isUp = true } else if ask == "leave" { sessions.leave() } else if ask == "end" { sessions.end() } else { sessions.sheet = SessionSheet(rawValue: ask) }
     }
 
-    private var isHost: Bool { Self.how != "guest" && Self.how != "empty" }
+    private var isHost: Bool { Self.how != "guest" && Self.how != "empty" && Self.how != "public" }
     private func song(_ n: Int, by: String? = nil) -> [String: Any] {
         guard !songs.isEmpty else { return ["t": "Low Tide", "a": "Ines Okoro"] }
         return songs[n % songs.count].merging(by.map { ["by": $0] } ?? [:]) { $1 }
@@ -56,13 +57,17 @@ final class PretendRoom: RoomSocket {
             if !isHost { members[0]["name"] = "Rae" }
             var state: [String: Any] = ["host": isHost ? "m1" : "m2", "v": 4, "qv": 1, "guestsAdd": isHost, "trackKey": 0, "members": [me] + members]
             if isHost, Self.how != "alone" { state["suggestions"] = [["id": "s1", "from": "m2", "track": song(3)], ["id": "s2", "from": "m4", "track": song(0)]] as [[String: Any]] }
+            if Self.how == "public" {
+                state["session"] = ["station": "Station2", "listeners": 14, "cohosts": ["m3"], "autoAccept": false, "presence": "booth"] as [String: Any]
+                state["guestsAdd"] = nil
+            }
             tell(["t": "welcome", "memberId": "m1", "token": "x", "state": state])
-            if Self.how == "guest" {
+            if Self.how == "guest" || Self.how == "public" {
                 position = Int(Double(songs.dropFirst().first?["d"] as? Int ?? 0) * 0.4)
                 tell(["t": "prepare", "trackKey": 1, "track": song(1, by: "m3"), "positionMs": position, "by": "m2"])
                 tell(["t": "queue", "queue": [song(2), song(3, by: "m1"), song(0, by: "m4")], "qv": 2])
             }
-            guard Self.how == "host" || Self.how == "guest" else { return }
+            guard Self.how == "host" || Self.how == "guest" || Self.how == "public" else { return }
             Task {
                 try? await Task.sleep(for: .seconds(2))
                 tell(["t": "said", "from": "m4", "phrase": "tune"])

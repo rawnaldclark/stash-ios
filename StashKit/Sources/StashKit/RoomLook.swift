@@ -28,8 +28,25 @@ extension RoomNow {
 
     /// The host first, then the others as they came.
     public var everyone: [RoomMember] { members.filter { $0.id == host } + others }
-    /// Everyone but the host.
-    public var others: [RoomMember] { members.filter { $0.id != host }.sorted { $0.joinedAt < $1.joinedAt } }
+    /// Everyone but the host: the co-hosts first.
+    public var others: [RoomMember] {
+        let all = members.filter { $0.id != host }.sorted { $0.joinedAt < $1.joinedAt }
+        return all.filter { isCohost($0.id) } + all.filter { !isCohost($0.id) }
+    }
+    public func isCohost(_ member: String) -> Bool { air?.cohosts.contains(member) == true }
+    public static let mostCohosts = 3
+    /// The host of a public session makes co-hosts of listeners and sends them away; nobody else does, and nobody themselves.
+    public func isInHands(_ member: String) -> Bool { role == .host && member != me && member != host }
+    public var hasRoomForCohost: Bool { (air?.cohosts.count ?? 0) < Self.mostCohosts }
+
+    /// What waits for this phone's word: friends' suggestions, or a public session's requests, which its co-hosts answer too.
+    public var toAnswer: [RoomWish] { isPrivate ? (isHost ? suggestions : []) : role == .host || role == .cohost ? requests : [] }
+    /// "2 songs suggested", "1 request waiting".
+    public var toAnswerWords: String? {
+        let n = toAnswer.count
+        if n == 0 { return nil }
+        return isPrivate ? (n == 1 ? "1 song suggested" : "\(n) songs suggested") : n == 1 ? "1 request waiting" : "\(n) requests waiting"
+    }
 
     /// "You, Lee and 8 more": who is there besides the host. This phone comes first.
     public var crowdWords: String {
@@ -70,6 +87,30 @@ extension RoomNow {
     public var waitingCount: Int { waiting.count }
     /// The room would refuse another one.
     public var isFull: Bool { isPrivate && guestsAdd ? queue.filter { $0.by == me }.count >= Self.mostAdded : waitingCount >= Self.mostWaiting }
+
+    /// How a guest gets a song into this room, in the words of the sheet for it.
+    public struct Ask: Equatable, Sendable {
+        /// "Add a song", "Add", and what the guest's own songs are called there.
+        public let title, verb, own: String
+        /// What becomes of the song.
+        public let line: String?
+        public let foot, full, none: String
+        /// It goes straight in, and doesn't count as waiting.
+        public let isDirect: Bool
+    }
+    public var ask: Ask {
+        let same = "Play next and Add to queue, on any song in Stash, do the same.", nothing = "Nothing in your library matches. Search anywhere in Stash and choose Add to queue."
+        guard let air else {
+            return guestsAdd ? Ask(title: "Add a song", verb: "Add", own: "YOUR SONGS", line: guestSongs, foot: same, full: "You have \(Self.mostAdded) songs in Up next. You can add more when one has played.", none: nothing, isDirect: true)
+                : Ask(title: "Suggest a song", verb: "Suggest", own: "YOUR SONGS", line: guestSongs, foot: "Up to \(Self.mostWaiting) waiting at a time. \(same)",
+                      full: "You have \(Self.mostWaiting) waiting. You can suggest more when one is answered.", none: nothing, isDirect: false)
+        }
+        let host = hostName?.nilIfEmpty ?? "The host", all = "Requests play automatically."
+        let line = air.isHostThere ? "\(host) is in the booth\(air.takesAll ? ". \(all)" : " and sees requests.")" : "\(host) is away. \(air.takesAll ? all : "Requests wait.")"
+        return Ask(title: "Request a song", verb: "Request", own: "YOUR REQUESTS", line: line,
+                   foot: "Up to \(Self.mostWaiting) waiting at a time. When \(host) plays yours, the room sees your name on it. You can also request from any song in Stash.",
+                   full: "You have \(Self.mostWaiting) waiting. You can request more when one is answered.", none: nothing, isDirect: false)
+    }
 
     /// Between the song's two times: true is LIVE, for whoever is with the room; false BACK TO LIVE, for a guest who paused here. A private session's host has none.
     public func isLive(isPlaying: Bool) -> Bool? { isHost ? (air != nil && isPlaying ? true : nil) : !isPausedHere }

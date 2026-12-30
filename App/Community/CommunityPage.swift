@@ -3,11 +3,13 @@ import SwiftUI
 
 /// What of Community opens as a page.
 enum CommunityPlace: Hashable {
-    case all(CommunityList), post(String)
+    case all(CommunityList), post(String), station(String), mine
     @ViewBuilder @MainActor var page: some View {
         switch self {
         case .all(let list): CommunityPage(list: list)
         case .post(let id): PostPage(id: id)
+        case .station(let id): StationPage(id: id)
+        case .mine: YourStationPage()
         }
     }
 }
@@ -16,12 +18,13 @@ enum CommunityPlace: Hashable {
 struct CommunitySection: View {
     let open: (CommunityPlace) -> Void
     @Environment(CommunityModel.self) private var community
+    @Environment(OnAir.self) private var onAir
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        let chart = community.posts.map { CommunityChart($0, nil, now: community.now) }
+        let chart = community.posts.map { CommunityChart($0, nil, now: community.now) }, items = FrontItem.row(chart?.posts ?? [], onAir.front)
         VStack(alignment: .leading, spacing: 8) {
-            if let chart, !chart.isEmpty { FrontRow(posts: chart.posts, top: .header, open: { open(.post($0.id)) }, post: { community.offering = .pick }) { header } } else {
+            if chart != nil, !items.isEmpty { FrontRow(items: items, top: .header, open: open, post: { community.offering = .pick }) { header } } else {
                 header
                 Group {
                     if chart != nil { CommunityCard.empty(nil) { community.offering = .pick } } else if community.hasFailed {
@@ -34,8 +37,13 @@ struct CommunitySection: View {
         }
         .padding(.top, 10)
         // Each time Home is there again: opened, come back to, or back from the background.
-        .onAppear { Task { await community.look() } }
-        .onChange(of: phase) { _, now in if now == .active { Task { await community.look() } } }
+        .onAppear(perform: look)
+        .onChange(of: phase) { _, now in if now == .active { look() } }
+    }
+
+    private func look() {
+        Task { await community.look() }
+        Task { await onAir.look() }
     }
 
     private var header: some View {
@@ -55,6 +63,8 @@ struct CommunitySection: View {
 struct CommunityPage: View {
     @State var list: CommunityList
     @Environment(CommunityModel.self) private var community
+    @Environment(OnAir.self) private var onAir
+    @Environment(\.scenePhase) private var phase
     @Environment(HomeLayout.self) private var layout
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -67,20 +77,22 @@ struct CommunityPage: View {
 
     var body: some View {
         let isMine = list == .yours, everyone = community.posts.map { CommunityChart($0, .everything, now: community.now) }
-        let front = Array((everyone?.posts ?? []).prefix(Self.inFront)), isPinned = chips <= clock + 1
+        let front = FrontItem.row(everyone?.posts ?? [], onAir.front, mostPosts: Self.inFront, mostLive: 1), isPinned = chips <= clock + 1
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                     Group {
-                        if !front.isEmpty { FrontRow(posts: front, top: .title, above: clock, open: { opened = .post($0.id) }, post: { community.offering = .pick }) { header } } else {
+                        if !front.isEmpty { FrontRow(items: front, top: .title, above: clock, open: { opened = $0 }, post: { community.offering = .pick }) { header } } else {
                             header
                             if community.posts == nil, !community.hasFailed { FrontSkeleton(top: .title) }
                         }
                     }
                     .padding(.bottom, 12)
                     Section {
-                        rows(isMine ? community.mine.map { CommunityChart($0, .yours, now: community.now) } : community.posts.map { CommunityChart($0, list, now: community.now) },
-                             hasFailed: isMine ? community.hasMineFailed : community.hasFailed, without: list == .everything ? Set(front.map(\.id)) : [])
+                        if list == .live { LiveList { opened = $0 } } else {
+                            rows(isMine ? community.mine.map { CommunityChart($0, .yours, now: community.now) } : community.posts.map { CommunityChart($0, list, now: community.now) },
+                                 hasFailed: isMine ? community.hasMineFailed : community.hasFailed, without: list == .everything ? Set(everyone?.posts.prefix(Self.inFront).map(\.id) ?? []) : [])
+                        }
                     } header: {
                         bar(isPinned) { new in
                             guard new != list else { return }
@@ -100,8 +112,15 @@ struct CommunityPage: View {
         .foregroundStyle(Color(palette.text))
         .stashPage()
         .navigationDestination(item: $opened) { $0.page }
-        .refreshable { await community.load(mine: list == .yours, isAsked: true) }
+        .refreshable {
+            if list == .live { return await onAir.load(isAsked: true) }
+            await community.load(mine: list == .yours, isAsked: true)
+            if list != .yours { await onAir.look(all: true) }
+        }
         .task { await community.look() }
+        // Who is on the air changes quickly: also when Stash is come back to.
+        .onAppear { Task { await onAir.look(all: true) } }
+        .onChange(of: phase) { _, now in if now == .active { Task { await onAir.look(all: true) } } }
         .task(id: list) { if list == .yours { await community.load(mine: true) } }
         .onChange(of: layout.hasCommunity) { if !layout.hasCommunity { dismiss() } }
     }
@@ -116,6 +135,17 @@ struct CommunityPage: View {
             StageButton(icon: "chevron.left", label: "Back") { dismiss() }
             Text("Community").stashFont(.title).onCover().accessibilityAddTraits(.isHeader)
             Spacer()
+            if onAir.isPossible {
+                Button { onAir.goLive() } label: {
+                    HStack(spacing: 6) {
+                        if onAir.isGoing { ProgressView().controlSize(.mini) } else { LiveDot(side: 7) }
+                        Text(onAir.isMineOn ? "On the air" : "Go live").stashFont(.bodyStrong)
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 34).background(Color(palette.background).opacity(0.6), in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color(palette.text).opacity(0.16)) }.frame(minHeight: 44)
+                }
+                .buttonStyle(Pressed())
+            }
             Button { community.offering = .pick } label: {
                 Text("Post").stashFont(.bodyStrong).padding(.horizontal, 14).frame(minHeight: 34).background(Color(palette.background).opacity(0.6), in: Capsule())
                     .overlay { Capsule().strokeBorder(Color(palette.text).opacity(0.16)) }.frame(minHeight: 44)
@@ -126,11 +156,14 @@ struct CommunityPage: View {
         .padding(.trailing, 14)
     }
 
+    /// Without sessions on the server there is no list of them, but for a page that was opened on it: that says so.
+    private var lists: [CommunityList] { CommunityList.allCases.filter { $0 != .live || onAir.isOn != false || list == .live } }
+
     /// The chips, which make room for the way back once they are at the top, on a ground that covers what goes by under them.
     private func bar(_ isPinned: Bool, _ pick: @escaping (CommunityList) -> Void) -> some View {
         HStack(spacing: 0) {
             if isPinned { IconButton("chevron.left", "Back", size: 19) { dismiss() }.padding(.leading, 8).transition(.move(edge: .leading).combined(with: .opacity)) }
-            ChipRow(choices: CommunityList.allCases.map { ($0, $0.name) }, picked: Binding { list } set: { pick($0) }, sides: isPinned ? 8 : 20)
+            ChipRow(choices: lists.map { ($0, $0.name) }, picked: Binding { list } set: { pick($0) }, sides: isPinned ? 8 : 20)
         }
         .frame(minHeight: 52)
         .background { if isPinned { Color(palette.background).padding(.top, -clock) } }

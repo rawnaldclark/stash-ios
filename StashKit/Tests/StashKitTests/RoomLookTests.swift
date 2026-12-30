@@ -3,7 +3,7 @@ import XCTest
 
 final class RoomLookTests: XCTestCase {
     /// A private session with these people, the first of them its host.
-    private func now(_ people: [String], me: Int = 0, playing by: String? = nil, queue: [String?] = [], suggestions: [String] = [], guestsAdd: Bool = true, hostIsAway: Bool = false, isOutdated: Bool = false) -> RoomNow {
+    private func now(_ people: [String], me: Int = 0, playing by: String? = nil, queue: [String?] = [], suggestions: [String] = [], guestsAdd: Bool = true, hostIsAway: Bool = false, isOutdated: Bool = false, air: [String: Any]? = nil) -> RoomNow {
         func json(_ fields: [String: Any]) -> JSON { JSON(try! JSONSerialization.data(withJSONObject: fields))! }
         func song(_ n: Int) -> SharedSong { SharedSong(title: "Song \(n)", artist: "Act")! }
         let members = people.enumerated().map { RoomMember(json(["id": "m\($0)", "name": $1, "joinedAt": 100 - $0 * ($0 == 2 ? 40 : 1), "status": $0 == 1 ? "buffering" : "ok"]))! }
@@ -11,7 +11,7 @@ final class RoomLookTests: XCTestCase {
                        suggestions: suggestions.enumerated().map { RoomWish(json(["id": "w\($0)", "from": $1, "track": ["t": "Wish \($0)", "a": "Act"]]))! },
                        isReconnecting: false, isUnavailable: false, waitsForHost: false, isOtherVersion: me != 0, isPausedHere: false, song: RoomSong(song(0), by: by), number: 1,
                        queue: queue.enumerated().map { RoomSong(song($0 + 1), by: $1) }, queueNumber: 1, names: Dictionary(uniqueKeysWithValues: people.enumerated().map { ("m\($0)", $1) }),
-                       knowsAdds: true, guestsAdd: guestsAdd, isLively: true, myGuestsAdd: true, isHostOutdated: isOutdated, air: nil, role: nil, requests: [], isOnAir: false, crowd: nil, decks: nil, visits: [:])
+                       knowsAdds: true, guestsAdd: guestsAdd, isLively: true, myGuestsAdd: true, isHostOutdated: isOutdated, air: air.flatMap { RoomAir(json($0)) }, role: nil, requests: [], isOnAir: false, crowd: nil, decks: nil, visits: [:])
     }
 
     func testAPersonsColourAndLetters() {
@@ -51,6 +51,29 @@ final class RoomLookTests: XCTestCase {
         XCTAssertEqual(now(["Rae", "Maya"], me: 1, guestsAdd: false).guestSongs, "Rae approves each song first.")
         XCTAssertEqual(now(["Rae", "Maya"], me: 1, isOutdated: true).guestSongs, "Rae's Stash needs an update to let you add songs.")
         XCTAssertNil(now(["Rae", "Maya"]).guestSongs)
+    }
+
+    func testAskingForASong() {
+        let adds = now(["Rae", "Maya"], me: 1).ask, suggests = now(["Rae", "Maya"], me: 1, guestsAdd: false).ask
+        XCTAssertEqual([adds.title, adds.verb, suggests.title, suggests.verb], ["Add a song", "Add", "Suggest a song", "Suggest"])
+        XCTAssertEqual([adds.isDirect, suggests.isDirect], [true, false])
+        XCTAssertEqual(suggests.line, "Rae approves each song first.")
+        func line(isThere: Bool, takesAll: Bool) -> String? { now(["Rae", "Maya"], me: 1, air: ["station": "Station1", "listeners": 3, "presence": isThere ? "booth" : "away", "autoAccept": takesAll]).ask.line }
+        XCTAssertEqual(line(isThere: true, takesAll: false), "Rae is in the booth and sees requests.")
+        XCTAssertEqual(line(isThere: true, takesAll: true), "Rae is in the booth. Requests play automatically.")
+        XCTAssertEqual(line(isThere: false, takesAll: false), "Rae is away. Requests wait.")
+        XCTAssertEqual(line(isThere: false, takesAll: true), "Rae is away. Requests play automatically.")
+        XCTAssertEqual(now(["", "Maya"], me: 1, air: ["station": "Station1"]).ask.title, "Request a song")
+    }
+
+    func testCohosts() {
+        let room = now(["Rae", "Maya", "Lee", "Jo"], me: 1, air: ["station": "Station1", "listeners": 3, "cohosts": ["m3"]])
+        XCTAssertEqual(room.everyone.map(\.id), ["m0", "m3", "m2", "m1"], "co-hosts stand beside the host")
+        XCTAssertTrue(room.isCohost("m3"))
+        XCTAssertFalse(room.isInHands("m2"), "a listener has nobody in hand")
+        XCTAssertNil(room.toAnswerWords)
+        XCTAssertEqual(now(["Rae", "Maya"], suggestions: ["m1", "m1"]).toAnswerWords, "2 songs suggested")
+        XCTAssertNil(now(["Rae", "Maya"], me: 1, suggestions: ["m1"]).toAnswerWords)
     }
 
     func testNotices() {

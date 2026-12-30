@@ -1,18 +1,19 @@
 import StashKit
 import SwiftUI
 
-/// Community's front row (Android's FrontRow): what others posted, one at a time. The cover fills it and fades into the page, a sentence on it says who made what, and it plays right there. Three
+/// Community's front row (Android's FrontRow): what others posted and who is on the air, one at a time. The cover fills it and fades into the page, a sentence on it says who made what, and it plays right there. Three
 /// more wait under it, and one that is tapped comes to the front. Left alone it moves on by itself, slowly, until someone touches it.
 struct FrontRow<Header: View>: View {
-    let posts: [CommunityPost]
+    let items: [FrontItem]
     let top: CoverFade.Top
     /// What the cover also stands behind, above its own height: the status bar on a page of its own.
     var above: CGFloat = 0
-    let open: (CommunityPost) -> Void
+    let open: (CommunityPlace) -> Void
     /// Where few wait, a last row to post something.
     let post: () -> Void
     @ViewBuilder let header: Header
     @Environment(CommunityModel.self) private var community
+    @Environment(OnAir.self) private var onAir
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,9 +32,9 @@ struct FrontRow<Header: View>: View {
     private static var patience: Double { 7 }
 
     var body: some View {
-        let at = posts.firstIndex { $0.id == front } ?? 0, now = posts[at], next = (1..<max(1, posts.count)).prefix(Self.waiting).map { posts[(at + $0) % posts.count] }
+        let at = items.firstIndex { $0.id == front } ?? 0, now = items[at], next = (1..<max(1, items.count)).prefix(Self.waiting).map { items[(at + $0) % items.count] }
         let height = CoverStage.height(width, top) + above
-        CoverLook(url: now.covers.first) { roles in
+        CoverLook(url: now.cover) { roles in
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 0) {
                     header.padding(.top, above)
@@ -47,50 +48,78 @@ struct FrontRow<Header: View>: View {
                 }
                 .frame(minHeight: max(0, height - 4))
                 .contentShape(Rectangle())
-                .onTapGesture { touched { open(now) } }
+                .onTapGesture { touched { open(now.place) } }
                 waiting(next)
             }
-            .background(alignment: .top) { CoverStage(url: now.covers.first, height: height, text: max(0, height - 4 - words), top: top, fallback: Color(roles.accent)) }
+            .background(alignment: .top) { CoverStage(url: now.cover, height: height, text: max(0, height - 4 - words), top: top, fallback: ground(now, roles)) }
         }
         .padding(.top, -above)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .foregroundStyle(Color(palette.text))
-        .task(id: Moment(post: now.id, isMoving: posts.count > 1 && phase == .active && !isTouched && !reduceMotion && !isSpoken)) {
-            guard posts.count > 1, phase == .active, !isTouched, !reduceMotion, !isSpoken else { return }
+        .task(id: Moment(item: now.id, isMoving: items.count > 1 && phase == .active && !isTouched && !reduceMotion && !isSpoken)) {
+            guard items.count > 1, phase == .active, !isTouched, !reduceMotion, !isSpoken else { return }
             // Loaded ahead, the next cover comes up whole.
-            if let cover = next.first?.covers.first { _ = await RemoteCovers.shared.load(cover, side: Int(height * 3)) }
+            if let cover = next.first?.cover { _ = await RemoteCovers.shared.load(cover, side: Int(height * 3)) }
             try? await Task.sleep(for: .seconds(Self.patience))
-            if !Task.isCancelled { bring(posts[(at + 1) % posts.count]) }
+            if !Task.isCancelled { bring(items[(at + 1) % items.count]) }
         }
     }
-    private struct Moment: Equatable { let post: String, isMoving: Bool }
+    private struct Moment: Equatable { let item: String, isMoving: Bool }
 
     private func touched(_ work: () -> Void) {
         isTouched = true
         work()
     }
 
-    private func bring(_ post: CommunityPost) {
-        let from = posts.firstIndex { $0.id == front } ?? 0, to = posts.firstIndex { $0.id == post.id } ?? 0
-        (hasMoved, slide) = (true, reduceMotion ? 0 : Double((to - from + posts.count) % posts.count))
-        front = post.id
+    /// A station whose song has no cover stands on its own colour.
+    private func ground(_ item: FrontItem, _ roles: AlbumRoles) -> Color {
+        if case .live(let station) = item { RoomInk.of(station.id) } else { Color(roles.accent) }
+    }
+
+    private func bring(_ item: FrontItem) {
+        let from = items.firstIndex { $0.id == front } ?? 0, to = items.firstIndex { $0.id == item.id } ?? 0
+        (hasMoved, slide) = (true, reduceMotion ? 0 : Double((to - from + items.count) % items.count))
+        front = item.id
         // They stand where they were for one frame, and go up from there.
         Task { withAnimation(.timingCurve(0.3, 0.75, 0.2, 1, duration: 0.9)) { slide = 0 } }
     }
 
-    private func said(_ post: CommunityPost) -> some View {
+    private func said(_ item: FrontItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: CommunityAge.words(post.postedAt, now: community.now)).stashFont(.label).onCover()
-            LitSentence(pieces: post.sentence, lightsUp: hasMoved)
-            Text(verbatim: post.line).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).lineLimit(1).onCover()
+            switch item {
+            case .post(let post): Text(verbatim: CommunityAge.words(post.postedAt, now: community.now)).stashFont(.label).onCover()
+            case .live: LiveWords("Live now")
+            }
+            LitSentence(pieces: item.sentence, lightsUp: hasMoved)
+            Text(verbatim: item.line).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).lineLimit(1).onCover()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .id(post.id)
+        .id(item.id)
         .transition(.opacity)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Open post")
-        .accessibilityAction { touched { open(post) } }
+        .accessibilityHint(item.isLive ? "Open station" : "Open post")
+        .accessibilityAction { touched { open(item.place) } }
+    }
+
+    @ViewBuilder private func go(_ item: FrontItem, _ roles: AlbumRoles) -> some View {
+        switch item {
+        case .post(let post): go(post, roles)
+        case .live(let station):
+            HStack(spacing: 8) {
+                Button { touched { onAir.tuneIn(station) } } label: {
+                    Group {
+                        if onAir.tuning == station.id { ProgressView().tint(Color(roles.onAccent)) } else { Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 22)) }
+                    }
+                    .foregroundStyle(Color(roles.onAccent)).frame(width: 52, height: 52).background(Color(roles.accent), in: Circle())
+                }
+                .buttonStyle(Pressed())
+                .disabled(onAir.tuning != nil)
+                .accessibilityLabel("Tune in")
+                KeepButton(isKept: station.isFollowed, isBusy: false, staysOn: true, accent: Color(roles.accent), label: station.isFollowed ? "Following" : "Follow") { touched { onAir.follow(station) } }
+                Spacer(minLength: 8)
+            }
+        }
     }
 
     private func go(_ post: CommunityPost, _ roles: AlbumRoles) -> some View {
@@ -115,12 +144,12 @@ struct FrontRow<Header: View>: View {
         }
     }
 
-    private func waiting(_ next: [CommunityPost]) -> some View {
+    private func waiting(_ next: [FrontItem]) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 ForEach(next) { one in
                     Button { touched { bring(one) } } label: {
-                        SentenceLabel(pieces: one.sentence, line: one.line) { PostCover(covers: one.covers, side: 46, isMosaic: false) }.frame(height: row)
+                        SentenceLabel(pieces: one.sentence, line: one.line, isLive: one.isLive) { PostCover(covers: [one.cover].compactMap(\.self), side: 46, isMosaic: false) }.frame(height: row)
                     }
                     .buttonStyle(Pressed())
                     .accessibilityHint("Bring to the front")
@@ -142,9 +171,34 @@ struct FrontRow<Header: View>: View {
     }
 }
 
+extension FrontItem {
+    var isLive: Bool { if case .live = self { true } else { false } }
+    var place: CommunityPlace {
+        switch self {
+        case .post(let post): .post(post.id)
+        case .live(let station): .station(station.id)
+        }
+    }
+}
+
+/// On the air.
+struct LiveDot: View {
+    var side: CGFloat = 8
+    var body: some View { Circle().fill(RoomInk.live).frame(width: side, height: side).accessibilityHidden(true) }
+}
+
+/// "Live now", over a station's sentence on its cover.
+struct LiveWords: View {
+    let words: String
+    init(_ words: String) { self.words = words }
+    var body: some View { HStack(spacing: 7) { LiveDot(); Text(verbatim: words).stashFont(.label).onCover() } }
+}
+
 /// The app's plus in a ring, and its tick once a post is kept.
 struct KeepButton: View {
     let isKept, isBusy: Bool
+    /// A second tap undoes it.
+    var staysOn = false
     let accent: Color
     let label: LocalizedStringKey
     let action: () -> Void
@@ -161,7 +215,7 @@ struct KeepButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(Pressed())
-        .disabled(isBusy || isKept)
+        .disabled(isBusy || isKept && !staysOn)
         .accessibilityLabel(label)
     }
 }
@@ -172,6 +226,8 @@ struct SentenceLabel<Lead: View>: View {
     let line: String
     var lines = 1
     var warning: LocalizedStringKey?
+    /// On the air: a red dot stands before it.
+    var isLive = false
     @ViewBuilder let lead: Lead
     @Environment(\.palette) private var palette
 
@@ -179,10 +235,13 @@ struct SentenceLabel<Lead: View>: View {
         HStack(spacing: 13) {
             lead
             VStack(alignment: .leading, spacing: 2) {
-                pieces.reduce(Text(verbatim: "")) { all, piece in
-                    all + Text(verbatim: piece.text).foregroundColor(Color(piece.isName ? palette.text : palette.textSecondary))
+                HStack(spacing: 7) {
+                    if isLive { LiveDot(side: 7) }
+                    pieces.reduce(Text(verbatim: "")) { all, piece in
+                        all + Text(verbatim: piece.text).foregroundColor(Color(piece.isName ? palette.text : palette.textSecondary))
+                    }
+                    .stashFont(.bodyStrong).lineLimit(lines)
                 }
-                .stashFont(.bodyStrong).lineLimit(lines)
                 Text(verbatim: line).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).lineLimit(lines)
                 if let warning { Text(warning).stashFont(.bodySmall).foregroundStyle(Color(Palette.error)) }
             }

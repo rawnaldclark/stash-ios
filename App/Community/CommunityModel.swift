@@ -46,6 +46,10 @@ final class CommunityModel {
     typealias Make = @MainActor (_ library: String) throws -> Community
     @ObservationIgnored private let make: Make
     @ObservationIgnored private var community: Community?
+    /// Stations ask the same server, with the same key.
+    var kit: Community? { community }
+    /// Told when the listener turns Community off.
+    @ObservationIgnored var onOff: () -> Void = {}
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let player: Player
     @ObservationIgnored private let streams: Streams
@@ -114,7 +118,9 @@ final class CommunityModel {
     private func turn(on: Bool) {
         let community = community
         Task { await community?.turn(on: on) }
-        if !on { (posts, mine, opened, hasFailed, hasMineFailed, loadedAt) = (nil, nil, [:], false, false, .distantPast) }
+        if on { return }
+        (posts, mine, opened, hasFailed, hasMineFailed, loadedAt) = (nil, nil, [:], false, false, .distantPast)
+        onOff()
     }
 
     // MARK: Reading

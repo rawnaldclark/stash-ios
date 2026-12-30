@@ -4,26 +4,29 @@ import SwiftUI
 
 /// What a session opens over the app, one at a time.
 enum SessionSheet: String, Identifiable {
-    case start, invite, add, guests, everyone, upNext, song
+    case start, goLive, invite, add, guests, requests, everyone, upNext, song, about
     var id: Self { self }
 }
 
 struct SessionSheets: View {
     let sheet: SessionSheet
     @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
     @Environment(\.palette) private var palette
 
     var body: some View {
         Group {
-            if sheet == .start { StartSheet() } else if let room = sessions.now {
+            if sheet == .start { StartSheet() } else if sheet == .goLive { GoLiveSheet() } else if let room = sessions.now {
                 switch sheet {
-                case .start: EmptyView()
+                case .start, .goLive: EmptyView()
                 case .invite: InviteSheet(room: room)
                 case .add: AddSongSheet(room: room)
                 case .guests: GuestSongsSheet(room: room)
+                case .requests: RequestsSheet(room: room)
                 case .everyone: EveryoneSheet(room: room)
                 case .upNext: RoomQueueSheet(room: room)
                 case .song: SongCard()
+                case .about: if let station = onAir.here { AboutStation(station: station) }
                 }
             } else { Color.clear }
         }
@@ -87,6 +90,9 @@ private struct SessionField: View {
 /// "Start a session" (Android's StartSessionSheet): private or public, or someone else's by its code.
 private struct StartSheet: View {
     @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
+    @Environment(HomeLayout.self) private var layout
+    @State private var isPublic = UserDefaults.standard.string(forKey: "ask") == "public"
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var name = ""
@@ -102,13 +108,16 @@ private struct StartSheet: View {
                 Text("Start a session").stashFont(.title).accessibilityAddTraits(.isHeader)
                 Text("Everyone in it hears the same song at the same moment.").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).padding(.top, 4)
                 VStack(spacing: 10) {
-                    choice("Private", "Friends with your invite, up to 10 people.", "lock.fill", isPicked: true)
-                    choice("Public", "Not available right now.", "dot.radiowaves.left.and.right", isPicked: false)
+                    choice("Private", "Friends with your invite, up to 10 people.", "lock.fill", isPicked: !isPublic) { isPublic = false }
+                    let words: LocalizedStringKey = onAir.isPossible ? "Your station, on the air for anyone in Community." : layout.hasCommunity ? "Not available right now." : "Turn on Community first, in Home's Edit page."
+                    choice("Public", words, "dot.radiowaves.left.and.right", isPicked: isPublic, isPossible: onAir.isPossible) { isPublic = true }
                 }
                 .padding(.top, 16)
-                SessionField(title: "Show my name as", text: $name).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done).disabled(isBusy).padding(.top, 14)
+                // A station has its own name for its host.
+                if !isPublic { SessionField(title: "Show my name as", text: $name).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done).disabled(isBusy).padding(.top, 14) }
                 if let trouble = sessions.trouble { Text(verbatim: trouble).stashFont(.body).foregroundStyle(Color(Palette.error)).padding(.top, 10) }
                 SessionButton(title: "Start", isBusy: isBusy) {
+                    if isPublic { return goLive() }
                     sessions.name = name
                     sessions.start()
                 }
@@ -124,13 +133,27 @@ private struct StartSheet: View {
         .presentationDetents([.height(isCoding ? 560 : 500), .large])
         .interactiveDismissDisabled(isBusy)
         .onAppear { name = sessions.name }
+        // Whether the server has sessions at all.
+        .task { await onAir.look() }
     }
 
-    private func choice(_ title: LocalizedStringKey, _ body: LocalizedStringKey, _ icon: String, isPicked: Bool) -> some View {
+    private func goLive() {
+        sessions.sheet = nil
+        Task {
+            // One sheet after the other.
+            try? await Task.sleep(for: .milliseconds(650))
+            onAir.goLive()
+        }
+    }
+
+    private func choice(_ title: LocalizedStringKey, _ body: LocalizedStringKey, _ icon: String, isPicked: Bool, isPossible: Bool = true, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) { choice(title, body, icon, isPicked: isPicked, isPossible: isPossible) }.buttonStyle(Pressed()).disabled(!isPossible)
+    }
+    private func choice(_ title: LocalizedStringKey, _ body: LocalizedStringKey, _ icon: String, isPicked: Bool, isPossible: Bool) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 17)).frame(width: 24).opacity(isPicked ? 1 : 0.45)
+            Image(systemName: icon).font(.system(size: 17)).frame(width: 24).opacity(isPossible ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).stashFont(.titleSmall).opacity(isPicked ? 1 : 0.55)
+                Text(title).stashFont(.titleSmall).opacity(isPossible ? 1 : 0.55)
                 Text(body).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
             }
             Spacer(minLength: 0)
@@ -170,9 +193,103 @@ private struct StartSheet: View {
     }
 }
 
+/// Before the listener's first public session (Android's GoLiveSheet): what it shares, and their station's name.
+private struct GoLiveSheet: View {
+    @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var host = ""
+    @State private var vibe = ""
+
+    var body: some View {
+        let quiet = Color(palette.textSecondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) { LiveDot(side: 10); Text("Go live").stashFont(.title).accessibilityAddTraits(.isHeader) }
+                Text("Going live shares each song you play, your station's name and your name with anyone who tunes in.").stashFont(.body).foregroundStyle(quiet).padding(.top, 8).padding(.bottom, 20)
+                label("Name your station")
+                SessionField(title: "Like Rae's Basement", text: $name).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.next).padding(.bottom, 18)
+                label("Your name")
+                SessionField(title: "Your name", text: $host).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.next).padding(.bottom, 18)
+                HStack {
+                    label("What's playing tonight?")
+                    Spacer()
+                    Text(verbatim: "optional · \(vibe.count) / 60").stashFont(.bodySmall).monospacedDigit().foregroundStyle(quiet)
+                }
+                SessionField(title: "90s house, requests open", text: $vibe, most: 60).textInputAutocapitalization(.sentences).submitLabel(.done)
+                Text("Shown on your Live now card and in your session. Kept for next time.").stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 6)
+                if let trouble = sessions.trouble { Text(verbatim: trouble).stashFont(.body).foregroundStyle(Color(Palette.error)).padding(.top, 10) }
+                HStack(spacing: 10) {
+                    SessionButton(title: "Not now", isStrong: false) { dismiss() }.frame(width: 120)
+                    SessionButton(title: "Go live", isBusy: onAir.isGoing) { onAir.goLive(name: name, host: host, vibe: vibe) }
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).opacity(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
+                }
+                .padding(.top, 24)
+            }
+            .disabled(onAir.isGoing)
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .presentationDetents([.large])
+        .interactiveDismissDisabled(onAir.isGoing)
+        .onAppear { (name, host, vibe) = (onAir.form.station?.name ?? "", onAir.form.host, onAir.form.station?.vibe ?? "") }
+    }
+    private func label(_ words: LocalizedStringKey) -> some View {
+        Text(words).textCase(.uppercase).font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption)).kerning(1.4).foregroundStyle(album.ink).padding(.bottom, 8)
+    }
+}
+
+/// What listeners asked for (Android's RequestsSheet), for the host of a public session and its co-hosts.
+private struct RequestsSheet: View {
+    let room: RoomNow
+    @Environment(Sessions.self) private var sessions
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+
+    var body: some View {
+        @Bindable var sessions = sessions
+        let quiet = Color(palette.textSecondary), takesAll = room.air?.takesAll == true
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: room.toAnswerWords ?? "Requests").stashFont(.title).accessibilityAddTraits(.isHeader)
+                if room.role == .host {
+                    Toggle(isOn: $sessions.takesAll) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Auto-accept").stashFont(.bodyStrong)
+                            Text("Requests go straight into the queue").stashFont(.bodySmall).foregroundStyle(quiet)
+                        }
+                    }
+                    .tint(album.accent).padding(.horizontal, 14).padding(.vertical, 10).glassCard().padding(.top, 4)
+                }
+                if room.requests.isEmpty { Text(takesAll ? "Nothing is waiting." : "Nobody has asked for a song yet.").stashFont(.body).foregroundStyle(quiet).padding(.top, 4) }
+                ForEach(room.requests) { wish in
+                    VStack(alignment: .leading, spacing: 4) {
+                        RoomSongRow(song: wish.song, detail: "from \(room.name(of: wish.from) ?? "Someone")", ink: RoomInk.of(wish.from)) { EmptyView() }
+                        HStack(spacing: 8) {
+                            SmallButton(title: "Next") { sessions.session.answer(request: wish.id, .next) }
+                            SmallButton(title: "Queue", isStrong: false) { sessions.session.answer(request: wish.id, .queue) }
+                            SmallButton(title: "Pass", isStrong: false) { sessions.session.answer(request: wish.id, .pass) }
+                        }
+                        .padding(.leading, 52)
+                    }
+                    .padding(.top, 6)
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.medium, .large])
+    }
+}
+
 /// The invite (Android's InviteSheet): to scan, to read out, to copy or to send.
 private struct InviteSheet: View {
     let room: RoomNow
+    @Environment(OnAir.self) private var onAir
     @Environment(\.palette) private var palette
     @State private var isCopied = false
 
@@ -180,7 +297,7 @@ private struct InviteSheet: View {
         ScrollView {
             VStack(spacing: 0) {
                 Text("Invite").stashFont(.title).accessibilityAddTraits(.isHeader)
-                Text(room.isPrivate ? "Anyone with this can join, up to 10 people." : "Anyone with this can tune in.").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).padding(.top, 4)
+                Text(room.isPrivate ? "Anyone with this can join, up to 10 people." : "Anyone with this can tune in to \(station).").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).padding(.top, 4)
                 if let picture = Self.picture(room.link) {
                     Image(decorative: picture, scale: 1).interpolation(.none).resizable().scaledToFit().padding(16).frame(width: 216, height: 216)
                         .background(.white, in: RoundedRectangle(cornerRadius: 20)).padding(.top, 20)
@@ -194,7 +311,7 @@ private struct InviteSheet: View {
                         UIPasteboard.general.string = room.link
                         isCopied = true
                     }
-                    ShareLink(item: "Listen with me on Stash: \(room.link)") { SessionButtonLabel(title: "Share", icon: "square.and.arrow.up") }.buttonStyle(Pressed())
+                    ShareLink(item: room.isPrivate ? "Listen with me on Stash: \(room.link)" : "Tune in to \(station) on Stash: \(room.link)") { SessionButtonLabel(title: "Share", icon: "square.and.arrow.up") }.buttonStyle(Pressed())
                 }
                 .padding(.top, 20)
             }
@@ -204,6 +321,8 @@ private struct InviteSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(500), .large])
     }
+
+    private var station: String { onAir.here?.name ?? room.hostName ?? "this station" }
 
     static func picture(_ link: String) -> CGImage? {
         let code = CIFilter.qrCodeGenerator()
@@ -298,7 +417,7 @@ private struct GuestSongsSheet: View {
     }
 }
 
-/// A guest's own songs, and their library to add from (Android's RequestSheet in a private session).
+/// A guest's own songs, and their library to add from (Android's RequestSheet).
 private struct AddSongSheet: View {
     let room: RoomNow
     @Environment(Sessions.self) private var sessions
@@ -308,43 +427,43 @@ private struct AddSongSheet: View {
     @State private var query = ""
 
     var body: some View {
-        let quiet = Color(palette.textSecondary), wanted = query.trimmingCharacters(in: .whitespacesAndNewlines), adds = room.guestsAdd
+        let quiet = Color(palette.textSecondary), wanted = query.trimmingCharacters(in: .whitespacesAndNewlines), ask = room.ask
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(adds ? "Add a song" : "Suggest a song").stashFont(.title).accessibilityAddTraits(.isHeader)
-                    if let words = room.guestSongs { Text(verbatim: words).stashFont(.body).foregroundStyle(quiet) }
+                    Text(verbatim: ask.title).stashFont(.title).accessibilityAddTraits(.isHeader)
+                    if let words = ask.line { Text(verbatim: words).stashFont(.body).foregroundStyle(quiet) }
                 }
                 if !room.mine.isEmpty {
                     HStack {
-                        Text("YOUR SONGS").font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).accessibilityAddTraits(.isHeader)
+                        Text(verbatim: ask.own).font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).accessibilityAddTraits(.isHeader)
                         Spacer()
-                        if !adds { Text(verbatim: "\(room.waitingCount) of \(RoomNow.mostWaiting) waiting").stashFont(.bodySmall) }
+                        if !ask.isDirect { Text(verbatim: "\(room.waitingCount) of \(RoomNow.mostWaiting) waiting").stashFont(.bodySmall) }
                     }
                     .foregroundStyle(quiet).padding(.top, 6)
                     ForEach(room.mine) { mine in
                         RoomSongRow(song: mine.song) {
                             Text(mine.place == nil ? "Waiting" : "Up next").font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption)).foregroundStyle(mine.place == nil ? quiet : album.ink)
-                            if let place = mine.place, room.queue.indices.contains(place) { SmallButton(title: "Take back", isStrong: false) { sessions.session.remove(room.queue[place], at: place) } }
+                            if let place = mine.place, room.queue.indices.contains(place) { SmallButton(title: "Take back", isStrong: false) { sessions.session.remove(room.queue[place], at: place) } } else if mine.place == nil, !room.isPrivate {
+                                SmallButton(title: "Take back", isStrong: false) { sessions.session.takeBack(request: mine.id) }
+                            }
                         }
                     }
                 }
                 if room.isFull {
-                    Text(verbatim: adds ? "You have \(RoomNow.mostAdded) songs in Up next. You can add more when one has played." : "You have \(RoomNow.mostWaiting) waiting. You can suggest more when one is answered.")
-                        .stashFont(.body).foregroundStyle(quiet).padding(.vertical, 6)
+                    Text(verbatim: ask.full).stashFont(.body).foregroundStyle(quiet).padding(.vertical, 6)
                 } else {
                     SessionField(title: "Search your library", text: $query, most: 80).autocorrectionDisabled().submitLabel(.search).padding(.top, 6)
                     let found = songs(wanted)
-                    if found.isEmpty, !wanted.isEmpty { Text("Nothing in your library matches. Search anywhere in Stash and choose Add to queue.").stashFont(.body).foregroundStyle(quiet) }
+                    if found.isEmpty, !wanted.isEmpty { Text(verbatim: ask.none).stashFont(.body).foregroundStyle(quiet) }
                     ForEach(found) { track in
                         HStack(spacing: 12) {
                             SongText(track: track, isCurrent: false)
-                            SmallButton(title: adds ? "Add" : "Suggest") { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(adds ? "Add" : "Suggest") \(track.title)")
+                            SmallButton(title: ask.verb) { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(ask.verb) \(track.title)")
                         }
                     }
                 }
-                Text(verbatim: adds ? "Play next and Add to queue, on any song in Stash, do the same." : "Up to \(RoomNow.mostWaiting) waiting at a time. Play next and Add to queue, on any song in Stash, do the same.")
-                    .stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 4)
+                Text(verbatim: ask.foot).stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 4)
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 20)
         }
@@ -359,29 +478,31 @@ private struct AddSongSheet: View {
     }
 }
 
-/// Everyone here, by name. In a private session the host can hand it to one of them.
+/// Everyone here, by name. In a private session the host can hand it to one of them; in a public one they make co-hosts and send people away.
 private struct EveryoneSheet: View {
     let room: RoomNow
     @Environment(Sessions.self) private var sessions
     @Environment(\.palette) private var palette
     /// Whose row is open.
     @State private var opened: String?
+    /// Who is about to be sent away.
+    @State private var booted: RoomMember?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: room.members.count == 1 ? "1 person here" : "\(room.members.count) people here").stashFont(.title).accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.bottom, 8)
                 ForEach(room.everyone) { member in
-                    let canHost = room.isPrivate && room.isHost && member.id != room.me
+                    let canHost = room.isPrivate && room.isHost && member.id != room.me, isOpen = canHost || room.isInHands(member.id)
                     VStack(alignment: .leading, spacing: 0) {
-                        Button { if canHost { opened = opened == member.id ? nil : member.id } } label: { row(member) }.buttonStyle(.plain).allowsHitTesting(canHost)
+                        Button { if isOpen { opened = opened == member.id ? nil : member.id } } label: { row(member) }.buttonStyle(.plain).allowsHitTesting(isOpen)
                         if canHost, opened == member.id {
                             SmallButton(title: "Make host") {
                                 sessions.session.makeHost(member.id)
                                 opened = nil
                             }
                             .padding(.leading, 68).padding(.bottom, 8)
-                        }
+                        } else if isOpen, opened == member.id { hands(member).padding(.leading, 68).padding(.trailing, 20).padding(.bottom, 8) }
                     }
                 }
             }
@@ -389,16 +510,38 @@ private struct EveryoneSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.medium, .large])
+        .alert("Boot \(name(booted))?", isPresented: Binding { booted != nil } set: { if !$0 { booted = nil } }, presenting: booted) { member in
+            Button("Boot", role: .destructive) { sessions.session.boot(member.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("They leave now and can't come back to this session.") }
+    }
+    private func name(_ member: RoomMember?) -> String { member?.name.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone" }
+
+    private func hands(_ member: RoomMember) -> some View {
+        let isCohost = room.isCohost(member.id)
+        return HStack(spacing: 8) {
+            if isCohost || room.hasRoomForCohost {
+                SmallButton(title: isCohost ? "Remove co-host" : "Co-host", isStrong: !isCohost) {
+                    sessions.session.setCohost(member.id, !isCohost)
+                    opened = nil
+                }
+            } else { Text("3 co-hosts already").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
+            SmallButton(title: "Boot", isStrong: false) { booted = member }
+        }
     }
 
     private func row(_ member: RoomMember) -> some View {
         HStack(spacing: 12) {
             PersonFace(id: member.id, name: member.name, side: 36)
-            Text(verbatim: member.id == room.me ? "You" : member.name.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone").font(.custom("Inter-Regular", size: 16, relativeTo: .body)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: member.id == room.me ? "You" : name(member)).font(.custom("Inter-Regular", size: 16, relativeTo: .body)).lineLimit(1)
+                // Only the host is told.
+                if let visits = room.visits[member.id], visits > 0 { Text(verbatim: visits == 1 ? "here 1 time before" : "here \(visits) times before").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
+            }
             Spacer(minLength: 0)
             // Among friends: who doesn't hear the song, and why.
             if room.isPrivate, let trouble = member.trouble { Text(verbatim: trouble).stashFont(.label).foregroundStyle(Color(Palette.warning)) }
-            if member.id == room.host { Text("host").stashFont(.label).foregroundStyle(Color(palette.textSecondary)) }
+            if member.id == room.host || room.isCohost(member.id) { Text(member.id == room.host ? "host" : "co-host").stashFont(.label).foregroundStyle(Color(palette.textSecondary)) }
         }
         .padding(.horizontal, 20).padding(.vertical, 8).contentShape(Rectangle())
         .accessibilityElement(children: .combine)

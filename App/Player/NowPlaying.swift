@@ -68,12 +68,13 @@ private struct PlayerFace: View {
                 Button("Leave") { sessions.session.leave() }
                 Button("Cancel", role: .cancel) {}
             } message: { Text(verbatim: "It carries on without you, and \($0.nextHost) hosts it next. Your own queue comes back as you left it.") }
-            .alert("End the session for everyone?", isPresented: asks(.end), presenting: room) { _ in
+            .alert("End the session for everyone?", isPresented: asks(.end), presenting: room) {
                 Button("End now", role: .destructive) { sessions.session.end() }
+                if let air = $0.air, $0.song != nil { Button(air.isLastSong ? "Don't end after this song" : "End after this song") { sessions.session.setLastSong(!air.isLastSong) } }
                 Button("Cancel", role: .cancel) {}
             } message: { room in
                 let others = room.air?.listeners ?? room.members.count - 1
-                Text(verbatim: (others < 1 ? "Nobody else is here." : others == 1 ? "1 person is listening." : "\(others) people are listening.") + " Your own queue comes back as you left it.")
+                Text(verbatim: (others < 1 ? (room.isPrivate ? "Nobody else is here." : "Your station goes off the air.") : others == 1 ? "1 person is listening." : "\(others) people are listening.") + " Your own queue comes back as you left it.")
             }
     }
     private func asks(_ what: Sessions.Ask) -> Binding<Bool> { Binding { sessions.asks == what } set: { if !$0, sessions.asks == what { sessions.asks = nil } } }
