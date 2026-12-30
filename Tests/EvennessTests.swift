@@ -42,7 +42,7 @@ final class EvennessTests: XCTestCase {
 
     private func song(_ title: String) throws -> Track { try XCTUnwrap(library.tracks.first { $0.title == title }, title) }
 
-    /// Measuring takes a slow Mac a few seconds for each second of sound, as the tests are built; the app is some hundred times as fast.
+    /// Unoptimised, as the tests are built, measuring takes a slow Mac a few seconds for each second of sound.
     private func wait(_ seconds: Double = 12, for what: String, _ met: () -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while !met() {
