@@ -51,6 +51,19 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(all.songs.count, 4)
     }
 
+    func testASongAndAnAlbumAreTheSameWithAGuestNamed() throws {
+        let one = try own("Jumpman", "Drake", "What a Time"), other = try own("jumpman ", "Drake, Future", "What a Time"), last = try own("Live", "Drake, Future", "What a Time")
+        for (n, track) in [one, other, last].enumerated() { try play(track, today, 9 + Double(n)) }
+        let all = try store.listened()
+        XCTAssertEqual(all.songs.map(\.plays), [2, 1])
+        XCTAssertEqual(all.albums.map(\.plays), [3])
+        XCTAssertEqual(all.albums.first?.artist, "Drake")
+        let shelf = try store.tracks().byAlbum()
+        XCTAssertEqual(shelf.map(\.tracks.count), [3])
+        XCTAssertEqual(shelf.first?.id, all.albums.first?.id, "a tap on the album finds the library's")
+        XCTAssertEqual(PlayedFrom.album("What a Time", "Drake, Future").key, PlayedFrom.album("what a time", "Drake").key)
+    }
+
     func testWhatWasPlayedAddsUp() throws {
         XCTAssertNil(try store.firstDay())
         XCTAssertEqual(try store.listened(), Listened())
