@@ -200,6 +200,10 @@ final class Player {
         publish()
     }
 
+    /// 1 is what the listener set the phone to: the sleep timer goes down from there. A song that is loaded meanwhile keeps to it.
+    func setVolume(_ volume: Float) { engine.mainMixerNode.outputVolume = volume }
+    var volume: Float { engine.mainMixerNode.outputVolume }
+
     func next() { if queue.advance(skipping: true) { load(playing: isPlaying) } }
 
     /// Back to the start of the song, or to the one before within its first three seconds.

@@ -7,6 +7,7 @@ import SwiftUI
 struct StashApp: App {
     @State private var library: Library
     @State private var player: Player
+    @State private var sleep: Sleep
     @State private var accounts: Accounts
     @State private var sync: SyncModel
     @State private var downloads: Downloads
@@ -66,6 +67,12 @@ struct StashApp: App {
         _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
         _player = State(initialValue: player)
+        let sleep = Sleep(player: player)
+        // `-sleep 45`: a timer of so many minutes runs, for the screenshots.
+        #if DEBUG
+        if UserDefaults.standard.integer(forKey: "sleep") > 0 { sleep.start(minutes: UserDefaults.standard.integer(forKey: "sleep")) }
+        #endif
+        _sleep = State(initialValue: sleep)
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
         #else
@@ -142,6 +149,7 @@ struct StashApp: App {
                 .stashTheme()
                 .environment(library)
                 .environment(player)
+                .environment(sleep)
                 .environment(accounts)
                 .environment(sync)
                 .environment(downloads)

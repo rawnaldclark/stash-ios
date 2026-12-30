@@ -86,7 +86,10 @@ struct NowPlaying: View {
         HStack(spacing: 12) {
             Text(track.title).font(.custom("Inter-SemiBold", size: 22, relativeTo: .title2)).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            LikeButton(track: track)
+            HStack(spacing: 0) {
+                SleepButton()
+                LikeButton(track: track)
+            }
         }
         Text(track.album.isEmpty ? track.artist : "\(track.artist) • \(track.album)")
             .font(.custom("Inter-Regular", size: 15, relativeTo: .body))

@@ -17,6 +17,7 @@ struct LyricsHeader: View {
             .lineLimit(1)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
+                SleepButton()
                 LikeButton(track: track)
                 LyricsMenu()
             }

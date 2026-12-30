@@ -143,6 +143,11 @@ shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -re
 shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES
 shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
 shot light-mix-genre 8 -tab home -demo YES -mixes YES -online YES -sheet mixes
+# The sleep timer.
+xcrun simctl ui "$PHONE" appearance dark
+shot dark-player-sleep 6 -tab library -demo YES -sheet player -sleep 65
+shot dark-sleep 6 -tab library -demo YES -sheet player -sleep 65 -ask sleep
+shot dark-lyrics-sleep 6 -tab library -demo YES -sheet player -sleep 65 -lyrics words -reading YES
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark
 shot dark-save 7 -tab library -demo YES -own save
