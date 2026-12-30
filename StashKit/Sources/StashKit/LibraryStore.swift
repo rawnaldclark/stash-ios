@@ -58,6 +58,7 @@ public final class LibraryStore {
         pinsSchema,
         sharesSchema,
         copiesSchema,
+        communitySchema,
     ]
 
     let db: Database

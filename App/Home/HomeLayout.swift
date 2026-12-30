@@ -16,6 +16,11 @@ final class HomeLayout {
     var firstTab: StashTab { didSet { if firstTab != oldValue { defaults.set(firstTab.rawValue, forKey: "firstTab") } } }
     /// The listener's order for the cards at the top, by the mixes' numbers.
     private(set) var cards: [Int64]
+    /// Community has a switch of its own, off until the listener turns it on, and whether they were asked.
+    private(set) var hasCommunity: Bool
+    private(set) var isCommunityUnasked: Bool
+    /// Told when it is turned on or off.
+    @ObservationIgnored var onCommunity: (Bool) -> Void = { _ in }
     /// What the order of the services' mixes goes by.
     private(set) var facts: [Int64: MixFacts] = [:]
     @ObservationIgnored private let defaults: UserDefaults
@@ -24,16 +29,22 @@ final class HomeLayout {
         self.defaults = defaults
         let kept = Kept(defaults)
         (order, hidden, showsLiked, rotation, unplayedFirst, firstTab, cards) = (kept.order, kept.hidden, kept.showsLiked, kept.rotation, kept.unplayedFirst, kept.firstTab, kept.cards)
+        (hasCommunity, isCommunityUnasked) = (kept.hasCommunity, kept.isCommunityUnasked)
     }
 
     /// Reads it again: see `StashApp.openAgain`.
     func read() {
         let kept = Kept(defaults)
         (order, hidden, showsLiked, rotation, unplayedFirst, firstTab, cards) = (kept.order, kept.hidden, kept.showsLiked, kept.rotation, kept.unplayedFirst, kept.firstTab, kept.cards)
+        isCommunityUnasked = kept.isCommunityUnasked
+        if hasCommunity != kept.hasCommunity {
+            hasCommunity = kept.hasCommunity
+            onCommunity(hasCommunity)
+        }
     }
 
     private struct Kept {
-        let order: [HomeSection], hidden: Set<HomeSection>, showsLiked: Bool, rotation: MixRotation, unplayedFirst: Bool, firstTab: StashTab, cards: [Int64]
+        let order: [HomeSection], hidden: Set<HomeSection>, showsLiked: Bool, rotation: MixRotation, unplayedFirst: Bool, firstTab: StashTab, cards: [Int64], hasCommunity: Bool, isCommunityUnasked: Bool
 
         @MainActor init(_ defaults: UserDefaults) {
             order = HomeSection.order(kept: defaults.stringArray(forKey: "homeOrder") ?? [])
@@ -44,16 +55,36 @@ final class HomeLayout {
             let tab = defaults.string(forKey: "firstTab").flatMap(StashTab.init) ?? .home
             firstTab = HomeLayout.firstTabs.contains(tab) ? tab : .home
             cards = (defaults.array(forKey: "homeCards") as? [NSNumber] ?? []).map(\.int64Value)
+            hasCommunity = defaults.bool(forKey: "community")
+            isCommunityUnasked = defaults.object(forKey: "community") == nil && !defaults.bool(forKey: "communityAsked")
         }
     }
 
-    var shown: [HomeSection] { order.filter { !hidden.contains($0) } }
+    func isShown(_ section: HomeSection) -> Bool { section == .community ? hasCommunity : !hidden.contains(section) }
+    var shown: [HomeSection] { order.filter(isShown) }
     /// "7 of 8 sections shown", in Settings.
     var summary: String { "\(shown.count) of \(order.count) sections shown" }
 
     func setShown(_ section: HomeSection, _ isShown: Bool) {
+        if section == .community { return setCommunity(isShown) }
         if isShown { hidden.remove(section) } else { hidden.insert(section) }
         defaults.set(hidden.map(\.rawValue).sorted(), forKey: "homeHidden")
+    }
+
+    /// The first time it comes to the top, where it is seen.
+    private func setCommunity(_ on: Bool) {
+        if on, defaults.object(forKey: "community") == nil {
+            order = HomeSection.withCommunityFirst(order)
+            defaults.set(order.map(\.rawValue), forKey: "homeOrder")
+        }
+        defaults.set(on, forKey: "community")
+        (hasCommunity, isCommunityUnasked) = (on, false)
+        onCommunity(on)
+    }
+    /// "Not now" on Home's card about it, which then doesn't come again.
+    func leaveCommunity() {
+        defaults.set(true, forKey: "communityAsked")
+        isCommunityUnasked = false
     }
 
     /// As a list tells of a drag.
@@ -122,7 +153,7 @@ struct HomeLayoutPage: View {
     }
 
     private func row(_ section: HomeSection) -> some View {
-        let isShown = !layout.hidden.contains(section)
+        let isShown = layout.isShown(section)
         return Toggle(isOn: Binding { isShown } set: { layout.setShown(section, $0) }) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(section.name).stashFont(.body).foregroundStyle(Color(isShown ? palette.text : palette.textSecondary))

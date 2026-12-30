@@ -2,7 +2,7 @@ import Foundation
 
 /// The parts of Home, in the order it opens with (Android's HomeSection). Each can be moved and hidden.
 public enum HomeSection: String, CaseIterable, Sendable {
-    case discover, yourListening, yourPlaylists, becauseYouLike, newFromArtists, madeForYou, radios, moodDecades
+    case discover, yourListening, yourPlaylists, becauseYouLike, newFromArtists, madeForYou, radios, moodDecades, community
 
     public var name: String {
         switch self {
@@ -14,6 +14,7 @@ public enum HomeSection: String, CaseIterable, Sendable {
         case .madeForYou: "Made for you"
         case .radios: "Radios"
         case .moodDecades: "Mood & decades"
+        case .community: "Community"
         }
     }
 
@@ -24,8 +25,15 @@ public enum HomeSection: String, CaseIterable, Sendable {
         case .yourListening: "Recently played and your History. Appears after your first listen."
         case .becauseYouLike: "Songs like the ones you play most lately. Appears once you've listened a while."
         case .newFromArtists: "The newest albums and singles from the artists you play most."
+        case .community: "Playlists and songs other Stash listeners are into. Your posts show your name."
         default: ""
         }
+    }
+
+    /// [order] with Community where it comes the first time it is turned on: under Daily Discover where that is first, else first itself.
+    public static func withCommunityFirst(_ order: [HomeSection]) -> [HomeSection] {
+        let rest = order.filter { $0 != .community }
+        return rest.first == .discover ? [.discover, .community] + rest.dropFirst() : [.community] + rest
     }
 
     /// The order that was kept, with the parts that have come to Stash since: each behind the one it stands behind by default, so that no update hides one.

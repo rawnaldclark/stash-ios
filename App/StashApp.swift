@@ -19,6 +19,7 @@ struct StashApp: App {
     @State private var theme: ThemeChoice
     @State private var layout: HomeLayout
     @State private var stations: Stations
+    @State private var community: CommunityModel
     @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
@@ -166,6 +167,13 @@ struct StashApp: App {
         #endif
         _stations = State(initialValue: stations)
         #if DEBUG
+        let community = DebugLaunch.community(library, player, streams, stations, layout) ?? .built(library, player, streams, stations, layout, isFresh: library.isNew)
+        #else
+        let community = CommunityModel.built(library, player, streams, stations, layout, isFresh: library.isNew)
+        #endif
+        _community = State(initialValue: community)
+        community.onChange = { [weak sync] in await sync?.followedChanged() }
+        #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
         #else
         let lyrics = LyricsModel.built(library)
@@ -296,6 +304,7 @@ struct StashApp: App {
             scrobbling.open()
             sharing.open()
             stations.open()
+            community.open()
             listening.open()
             because.open()
             releases.open()
@@ -341,6 +350,7 @@ struct StashApp: App {
                 .environment(layout)
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
+                .environment(community)
                 .environment(listening)
                 .environment(accounts)
                 .environment(sync)
@@ -550,6 +560,14 @@ enum DebugLaunch {
     static func sharing(_ library: Library) -> Sharing? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         return Sharing(library: library) { try SharedMixes(path: $0, send: PretendLinks.mixes) }
+    }
+
+    /// A made-up Community: no screenshot and no test may ask the real one, or vote there.
+    static func community(_ library: Library, _ player: Player, _ streams: Streams, _ stations: Stations, _ layout: HomeLayout) -> CommunityModel? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return CommunityModel(library: library, player: player, streams: streams, stations: stations, layout: layout) {
+            try Community(path: $0, key: CommunityKey(read: { String(repeating: "k", count: 43) }, save: { _ in }), send: PretendCommunity.send)
+        }
     }
 
     /// A made-up YouTube Music that takes every song but two. No screenshot and no test may make a playlist in the real one.

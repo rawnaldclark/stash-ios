@@ -20,6 +20,10 @@ final class RemoteCovers: @unchecked Sendable {
 
     func load(_ url: String, side: Int) async -> UIImage? {
         if let known = remembered(url, side: side) { return known }
+        #if DEBUG
+        // One of the made-up Community's, at an address that a real one could have.
+        let url = url.hasPrefix(PretendCommunity.pictures) ? PretendService.art(Int(url.dropFirst(PretendCommunity.pictures.count)) ?? 0) : url
+        #endif
         guard let address = URL(string: url), let (data, response) = try? await session.data(from: address) else { return nil }
         if let http = response as? HTTPURLResponse, http.statusCode != 200 { return nil }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
