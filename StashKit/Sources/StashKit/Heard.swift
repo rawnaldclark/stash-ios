@@ -69,7 +69,8 @@ public struct Heard: Identifiable, Equatable, Sendable {
     /// A song of the library that it is, or that it holds: for its cover, and to play it. Nil once that is gone.
     public var track: Int64?
 
-    static func id(ofSong title: String, _ artist: String) -> String { fold(title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + fold(artist.trimmingCharacters(in: .whitespaces)) }
+    /// A song is its main act's: with a guest named or not, it is the same one.
+    static func id(ofSong title: String, _ artist: String) -> String { fold(title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + fold(artist.firstArtist) }
 }
 
 /// What was listened to on some days, as Android's Your listening counts it.
@@ -240,7 +241,7 @@ public extension LibraryStore {
             }
             // A song and an album are their main act's too: with a guest named or not, they are the same one.
             let act = fold(r.artist.firstArtist)
-            add(&songs, fold(r.title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + act, r.title, r.artist)
+            add(&songs, Heard.id(ofSong: r.title, r.artist), r.title, r.artist)
             if !artist.isEmpty { add(&artists, artist, r.artist, "") }
             if !r.album.isEmpty { add(&albums, fold(r.album.trimmingCharacters(in: .whitespaces)) + "\u{1}" + act, r.album, r.artist.firstArtist) }
         }
