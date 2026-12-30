@@ -8,11 +8,13 @@ final class CommunityTests: XCTestCase {
     /// A song, a playlist and a post of the listener's own, with their votes.
     private final class Site: @unchecked Sendable {
         private let lock = NSLock()
-        private var votes = ["Post0001": 0, "Post0002": 0, "Post0003": 0], heard: Set<String> = [], log: [String] = [], isDown = false, wait = false
+        private var votes = ["Post0001": 0, "Post0002": 0, "Post0003": 0], heard: Set<String> = [], log: [String] = [], isDown = false, mine = ["Post0003"], sent: [String: Any] = [:]
 
         var asked: [String] { lock.withLock { defer { log = [] }; return log } }
         func set(down: Bool) { lock.withLock { isDown = down } }
         func vote(_ id: String) -> Int { lock.withLock { votes[id] ?? 0 } }
+        /// What was posted last: its name, and how many songs it had.
+        var posted: String { lock.withLock { "\(sent["kind"] ?? "") \(sent["title"] ?? "") by \(sent["name"] ?? "")" } }
 
         func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
             try lock.withLock {
@@ -21,8 +23,16 @@ final class CommunityTests: XCTestCase {
                 guard !isDown else { throw URLError(.timedOut) }
                 var fields: [String: Any] = [:], code = 200
                 switch last {
-                case "feed": fields = ["posts": ["Post0001", "Post0002", "Post0003"].map { post($0, isOpen: false) }]
-                case "mine": fields = ["posts": [post("Post0003", isOpen: false)]]
+                case "feed": fields = ["posts": (["Post0001", "Post0002"] + mine).map { post($0, isOpen: false) }]
+                case "mine": fields = ["posts": mine.map { post($0, isOpen: false) }]
+                case "me": fields = ["postsLeftToday": 3 - mine.count, "spotsFree": 20 - mine.count, "blocked": false]
+                case "posts":
+                    if mine.count > 1 { (code, fields) = (429, ["error": "live_limit"]) } else {
+                        sent = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any] ?? [:]
+                        mine.append("Post0004")
+                        fields = ["id": "Post0004"]
+                    }
+                case _ where request.httpMethod == "DELETE": mine.removeAll { $0 == last }
                 case "heard": heard.insert(parts[3])
                 case "vote":
                     let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any], vote = body?["value"] as? Int ?? 0
@@ -44,7 +54,7 @@ final class CommunityTests: XCTestCase {
             fields["up"] = 4 + max(0, vote)
             fields["down"] = max(0, -vote)
             fields["myVote"] = vote
-            fields["mine"] = id == "Post0003"
+            fields["mine"] = id >= "Post0003"
             fields["heard"] = heard.contains(id)
             if isSong { fields["artist"] = "The Lanterns" }
             if isOpen, isSong { fields["track"] = ["t": "Low Tide", "a": "The Lanterns", "d": 200_000, "yt": "lowtide0001"] as [String: Any] }
@@ -143,6 +153,41 @@ final class CommunityTests: XCTestCase {
         community.wake(try post(3))
         XCTAssertEqual(try post(3).score, 4)
         XCTAssertEqual(site.asked, [])
+    }
+
+    func testPostingAndTakingDown() async throws {
+        layout.setShown(.community, true)
+        await community.load()
+        await community.load(mine: true)
+        let songs = library.file([RemoteTrack(id: "lowtide0001", title: "Low Tide", artists: ["The Lanterns"], durationMs: 200_000)]), room = await community.room()
+        XCTAssertEqual(room?.leftToday, 2)
+        let draft = try await community.draft(.song(songs[0]))
+        XCTAssertEqual(draft.facts, "Song · The Lanterns")
+        // Under no name it isn't sent.
+        let nameless = await community.post(draft, as: "  ")
+        XCTAssertEqual(nameless, .refused("bad_request"))
+        XCTAssertEqual(community.mine?.count, 1)
+
+        let trouble = await community.post(draft, as: " Rae ")
+        XCTAssertNil(trouble)
+        XCTAssertEqual(site.posted, "song Low Tide by Rae")
+        XCTAssertEqual(library.message, "Posted to Community")
+        try await until("both lists have it") { community.posts?.count == 4 && community.mine?.count == 2 }
+        // The server has the last word on how many.
+        let more = await community.post(draft, as: "Rae")
+        XCTAssertEqual(more, .refused("live_limit"))
+
+        let own = try post(4)
+        site.set(down: true)
+        let isDown = await community.takeDown(own)
+        XCTAssertFalse(isDown)
+        XCTAssertEqual(community.mine?.count, 2, "it is still up")
+        site.set(down: false)
+        let isGone = await community.takeDown(own)
+        XCTAssertTrue(isGone)
+        XCTAssertEqual(community.posts?.contains(own), false)
+        XCTAssertEqual(community.mine?.map(\.id), ["Post0003"])
+        XCTAssertEqual(library.message, "Post taken down")
     }
 
     func testPlayingAndKeeping() async throws {

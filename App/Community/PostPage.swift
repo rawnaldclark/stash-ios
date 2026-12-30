@@ -15,6 +15,7 @@ struct PostPage: View {
     @State private var tries = 0
     @State private var opened: CommunityPlace?
     @State private var copied: Playlist?
+    @State private var isTakingDown = false
     @State private var clock = 0.0
     @State private var width = 0.0
 
@@ -81,9 +82,24 @@ struct PostPage: View {
             HStack {
                 StageButton(icon: "chevron.left", label: "Back") { dismiss() }
                 Spacer()
+                if post.isMine {
+                    Menu { Button("Take down my post", systemImage: "trash", role: .destructive) { isTakingDown = true } } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .medium)).frame(width: 40, height: 40).background(Color(palette.background).opacity(0.6), in: Circle()).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("More options")
+                }
             }
             .padding(.horizontal, 8)
         }
+        .alert("Take down this post?", isPresented: $isTakingDown) {
+            Button("Take down", role: .destructive) { Task { if await community.takeDown(post) { dismiss() } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(whatGoes(post)) }
+    }
+
+    /// The server counts it for a day, whether it is still there or not.
+    private func whatGoes(_ post: CommunityPost) -> LocalizedStringKey {
+        Date().timeIntervalSince(post.postedAt) < 86_400 ? "It leaves Community for everyone. It still counts toward today's posts." : "It leaves Community for everyone."
     }
 
     @ViewBuilder private func words(_ post: CommunityPost) -> some View {

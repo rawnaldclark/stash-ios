@@ -12,6 +12,7 @@ struct Shell: View {
     @Environment(Stations.self) private var stations
     @Environment(Pages.self) private var pages
     @Environment(Sharing.self) private var sharing
+    @Environment(CommunityModel.self) private var community
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: StashTab = Shell.firstTab
@@ -86,6 +87,11 @@ struct Shell: View {
             @Bindable var pages = pages
             Color.clear.sheet(item: $pages.sharing) { ShareSheet(track: $0).followsAlbum(of: player).stashTheme() }
         }
+        .background {
+            @Bindable var community = community
+            Color.clear.sheet(item: $community.offering) { PostSheet(offer: $0).followsAlbum(of: player).stashTheme() }
+        }
+        .onChange(of: community.wanted) { if community.wanted != nil { (tab, playerOpen) = (.home, false) } }
         .background {
             @Bindable var sharing = sharing
             Color.clear.sheet(item: $sharing.opening) { ShareMixSheet(opening: $0).followsAlbum(of: player).stashTheme() }
