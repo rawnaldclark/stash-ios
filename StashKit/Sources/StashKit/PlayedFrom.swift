@@ -32,7 +32,7 @@ public struct PlayedFrom: Codable, Hashable, Sendable {
     /// The same for all songs of one card; nil for songs that have a card each. The library's copy of an album and its page are one.
     public var key: String? {
         switch kind {
-        case .album: "album\u{1}" + fold(name ?? "") + "\u{1}" + fold(artist ?? "")
+        case .album: "album\u{1}" + fold(name ?? "") + "\u{1}" + fold((artist ?? "").firstArtist)
         case .playlist, .mix: id.map { "list\u{1}" + $0 }
         case .liked: "liked"
         default: nil

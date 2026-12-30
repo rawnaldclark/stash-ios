@@ -126,6 +126,14 @@ final class Streams {
         return try await StreamReader(kept)
     }
 
+    /// A song's sound for a few seconds of it: a recap plays one under each card.
+    func taste(_ track: Track) async throws -> StreamReader {
+        guard let song = track.asked else { throw SoundProblem.noMatch }
+        guard isOnline else { throw Refusal.offline }
+        if let refusal { throw refusal }
+        return try await StreamReader(finder.taste(of: song))
+    }
+
     // MARK: The song cache
 
     func cacheSize() async -> Int { await finder.cache.size() }

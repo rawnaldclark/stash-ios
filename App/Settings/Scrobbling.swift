@@ -51,6 +51,10 @@ final class Scrobbling {
     let hasLastFm: Bool
     /// The listener's name on Last.fm.
     var user: String? { session?.name }
+    /// The listener's sign-in there while they are connected, for the recaps of their page.
+    var lastFmAccount: LastFm.Session? { if case .connected = lastFm { session } else { nil } }
+    /// Told when the account has gone.
+    @ObservationIgnored var onLastFmGone: () -> Void = {}
 
     @ObservationIgnored private let tools: Tools
     @ObservationIgnored private let api: LastFm?
@@ -229,6 +233,7 @@ final class Scrobbling {
     func disconnectLastFm() {
         guard (try? store.remove("lastFm")) != nil else { return }
         (session, lastFm, said) = (nil, .signedOut, nil)
+        onLastFmGone()
         Journal.shared.note("accounts", "Last.fm disconnected")
     }
 
@@ -236,6 +241,7 @@ final class Scrobbling {
     private func turnedAway(_ old: LastFm.Session) {
         guard session == old, (try? store.remove("lastFm")) != nil else { return }
         (session, lastFm) = (nil, .failed("Last.fm no longer accepts Stash's sign-in. Connect again to send your plays."))
+        onLastFmGone()
         Journal.shared.note("accounts", "Last.fm: the sign-in no longer works")
     }
 
