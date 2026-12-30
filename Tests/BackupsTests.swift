@@ -6,17 +6,17 @@ import XCTest
 @MainActor
 final class BackupsTests: XCTestCase {
     private var folder: URL!
-    private var name = ""
+    private var suite = ""
     private var defaults: UserDefaults!
 
     override func setUp() async throws {
         folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        name = UUID().uuidString
-        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        suite = UUID().uuidString
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     }
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: folder)
-        defaults.removePersistentDomain(forName: name)
+        defaults.removePersistentDomain(forName: suite)
     }
 
     private func tagged(_ names: String...) throws -> [URL] { try names.map { try XCTUnwrap(Bundle(for: Self.self).url(forResource: $0, withExtension: nil), $0) } }
