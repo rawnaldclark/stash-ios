@@ -54,7 +54,8 @@ public struct AddToYouTube: Sendable {
         /// [video]: what YouTube calls it, where that is known.
         public init(_ track: Track, video: String?) {
             (title, artist) = (track.title, track.artist)
-            song = RemoteTrack(id: "", title: track.title, artists: track.artist.components(separatedBy: ", ").filter { !$0.isEmpty }, album: track.album, durationMs: track.durationMs)
+            let asked = track.lookedUp
+            song = RemoteTrack(id: "", title: asked.title, artists: asked.artist.components(separatedBy: ", ").filter { !$0.isEmpty }, album: asked.album, durationMs: asked.durationMs)
             self.video = video.flatMap { YouTubeSound.isVideo($0) ? $0 : nil }
         }
         public var words: String { artist.isEmpty ? title : "\(artist) - \(title)" }

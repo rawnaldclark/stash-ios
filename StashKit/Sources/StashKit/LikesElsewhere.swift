@@ -141,6 +141,8 @@ extension LibraryStore {
     struct Heart: Equatable { let service, key: String; let song: RemoteTrack; let ref: String?; let isWanted, isOurs: Bool; let tries: Int; let at: Date }
 
     func wantLiked(_ isLiked: Bool, _ track: Track, on services: [String], known: [String: String] = [:], at date: Date) throws {
+        // Looked for there, and known here again, by names that an edit doesn't change.
+        let track = track.lookedUp
         for service in services {
             let ref = try known[service] ?? db.query("SELECT ref FROM songs WHERE service = ? AND \(track.id < 0 ? "id" : "track_id") = ? ORDER BY id LIMIT 1", [.text(service), .int(abs(track.id))]) { $0.text(0) }.first ?? nil
             try db.run("""
