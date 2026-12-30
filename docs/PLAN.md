@@ -65,9 +65,17 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     same cards and marked as Last.fm's wherever they are shown. It is kept apart from Stash's own listening. Months are read a page at a time, a few questions a second at most, and kept
     until the account is disconnected.
 
-Later: sound (tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
+18. **The player's own buttons (built).** Up to five of the menu's rows can stand in the player's top bar, and one beside the title: "Customize top bar", last in the player's menu, and
+    Settings › Appearance. On a narrow screen the last pins wait in the menu; the queue keeps the far right. New in the menu are Lyrics, Queue and Streaming quality, whose sheet has the
+    streaming switches of the settings.
+
+19. **Add from a link (built).** Library's "+": a pasted link to a playlist, an album or a song at Spotify, YouTube Music or Deezer, or to a ListenBrainz playlist, shows what it has, and Add to library
+    makes it one of the listener's own playlists, kept on the phone when Download is on. Pasted again it adds what is new. Nothing needs an account, but for Spotify playlists of more than a
+    hundred songs. ListenBrainz's card has Weekly Jams and Weekly Exploration, opened the same way. Tidal's and SoundCloud's links, and links shared from another app, aren't there yet.
+
+Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
-library. In ListenBrainz: Weekly Jams.
+library.
 
 **Before Stash's Tidal asks every phone for a pass:** Android gets one by itself, or through a quick check on a page. The iPhone can only do the second (built): Settings › Audio & Quality offers
 it once the server gives the check's page. The server has to take `"app": "ios"` with the solved check first; without that the card says "The check didn't go through."

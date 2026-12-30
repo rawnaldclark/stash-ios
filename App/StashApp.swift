@@ -12,6 +12,7 @@ struct StashApp: App {
     @State private var crossfading: Crossfading
     @State private var evenness: Evenness
     @State private var fullArt: FullArtChoice
+    @State private var buttons: PlayerButtons
     @State private var theme: ThemeChoice
     @State private var stations: Stations
     @State private var listening: Listening
@@ -23,6 +24,7 @@ struct StashApp: App {
     @State private var mixes: Mixes
     @State private var lyrics: LyricsModel
     @State private var scrobbling: Scrobbling
+    @State private var links: Links
     @State private var search: Search
     @State private var moods: Moods
     @State private var because: Because
@@ -73,6 +75,11 @@ struct StashApp: App {
         #endif
         _scrobbling = State(initialValue: scrobbling)
         #if DEBUG
+        _links = State(initialValue: DebugLaunch.links() ?? .built(accounts, scrobbling))
+        #else
+        _links = State(initialValue: Links.built(accounts, scrobbling))
+        #endif
+        #if DEBUG
         let listening = DebugLaunch.listening(library) ?? .built(library)
         #else
         let listening = Listening.built(library)
@@ -114,6 +121,8 @@ struct StashApp: App {
         }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
+        let buttons = PlayerButtons()
+        _buttons = State(initialValue: buttons)
         let theme = ThemeChoice()
         _theme = State(initialValue: theme)
         #if DEBUG
@@ -217,6 +226,7 @@ struct StashApp: App {
             evenness.open()
             evenness.read()
             fullArt.read()
+            buttons.read()
             theme.read()
             stations.read()
             listening.read()
@@ -238,6 +248,8 @@ struct StashApp: App {
                 .environment(crossfading)
                 .environment(evenness)
                 .environment(fullArt)
+                .environment(buttons)
+                .environment(links)
                 .environment(theme)
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
@@ -422,11 +434,19 @@ enum DebugLaunch {
         }
         let how = UserDefaults.standard.string(forKey: "scrobbling")
         let scrobbling = Scrobbling(.init(keys: how.flatMap { _ in LastFmKeys(key: "pretend", secret: "pretend", server: "", version: "0") }, send: { request in
+            // `-weekly YES`: this week's playlists of ListenBrainz are there. `-weekly none`: it hasn't made any yet.
+            if let weekly = UserDefaults.standard.string(forKey: "weekly"), request.url?.host == "api.listenbrainz.org" { return try PretendLinks.weekly(request, isNone: weekly == "none") }
             guard request.url?.query?.contains("auth.getToken") == true else { throw URLError(.notConnectedToInternet) }
             return (Data(#"{"token":"pretend"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }, path: library.folder.appending(path: "library.db").path(percentEncoded: false)), store: Pretend(isConnected: how == "YES"), isFresh: false)
         if how == "approve" { Task { _ = await scrobbling.connectLastFm() } }
         return scrobbling
+    }
+
+    /// A pasted link leads to something made up: no screenshot and no test may ask the real services.
+    static func links() -> Links? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return Links(LinkReader(send: PretendLinks.send, youTube: YouTubeSound(send: PretendLinks.send)))
     }
 
     /// `-lyrics words`, `lines`, `plain`, `none` or `fails`: the same made-up words for every song. No screenshot and no test may ask the real sites.
@@ -665,6 +685,33 @@ enum PretendLastFm {
             return try answer(["recenttracks": ["track": shown, "@attr": ["totalPages": "\((all.count + limit - 1) / limit)", "total": "\(all.count)"]] as [String: Any]])
         default: return try answer(["error": 6])
         }
+    }
+}
+
+enum PretendLinks {
+    /// Spotify's embed pages, for a playlist with an A in front as long as the page can hold, one with a B that is private, and one song at Deezer.
+    static let send: Send = { request in
+        func answer(_ text: String, _ status: Int = 200) -> (Data, HTTPURLResponse) { (Data(text.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!) }
+        func json(_ object: Any) throws -> String { String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self) }
+        let id = request.url!.lastPathComponent, names = PretendRadio.artists, titles = ["Paper Moon", "Second Sun", "Low Tide", "Salt Flats", "Ferry Lights", "Tin Roof", "Sundial", "Cold Harbor", "Long Division"]
+        if request.url?.host == "api.deezer.com" {
+            return answer(try json(["id": 7, "title": "Night Ferry", "duration": 214, "artist": ["name": "Vesper Line"], "contributors": [["name": "Vesper Line"], ["name": "Ada Voss"]],
+                                    "album": ["title": "Harbour", "cover_xl": PretendService.art(66)]] as [String: Any]))
+        }
+        guard request.url?.host == "open.spotify.com", !id.hasPrefix("B") else { throw URLError(.notConnectedToInternet) }
+        let isAlbum = request.url!.path.contains("/album/"), rows = (0..<(isAlbum ? 9 : id.hasPrefix("A") ? 100 : 14)).map { n in
+            ["uri": "spotify:track:\(String(format: "%022d", n + (isAlbum ? 500 : 0)))", "title": n < 9 ? titles[n] : "\(titles[n % 9]) \(n / 9 + 1)", "subtitle": isAlbum ? "Halden Row" : names[n * 5 % names.count],
+             "duration": 171_000 + n * 9_000 % 100_000, "entityType": "track"] as [String: Any]
+        }
+        let entity: [String: Any] = ["type": isAlbum ? "album" : "playlist", "name": isAlbum ? "Switchboard" : "Songs for the drive home", "subtitle": isAlbum ? "Halden Row" : "Ines", "trackList": rows,
+                                     "coverArt": ["sources": [["url": PretendService.art(63), "width": 640]]]]
+        return answer("<script id=\"__NEXT_DATA__\" type=\"application/json\">" + (try json(["props": ["pageProps": ["state": ["data": ["entity": entity]]]]])) + "</script>")
+    }
+
+    static func weekly(_ request: URLRequest, isNone: Bool) throws -> (Data, HTTPURLResponse) {
+        let lists = ["Weekly Jams", "Weekly Exploration"].enumerated().map { n, name in ["playlist": ["title": "\(name) for demo", "identifier": "https://listenbrainz.org/playlist/00000000-0000-4000-8000-00000000000\(n)", "date": "2026-12-28"]] }
+        let answer: [String: Any] = request.url!.path.contains("createdfor") ? ["playlists": isNone ? [] : lists] : ["valid": true, "user_name": "demo"]
+        return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 

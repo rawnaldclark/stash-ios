@@ -181,7 +181,15 @@ shot dark-library-picked-online 7 -tab library -demo YES -online YES -pretend YE
 # Scrobbling.
 shot dark-accounts-scrobbling-new 5 -tab settings -page accounts -scrobbling new
 shot dark-accounts-scrobbling-approve 5 -tab settings -page accounts -scrobbling approve
-shot dark-accounts-scrobbling 5 -tab settings -page accounts -scrobbling YES -accounts YES -connected YES
+shot dark-accounts-scrobbling 5 -tab settings -page accounts -scrobbling YES -accounts YES -connected YES -weekly YES
+shot dark-accounts-weekly-none 5 -tab settings -page accounts -scrobbling YES -accounts YES -connected YES -weekly none
+shot dark-link-paste 5 -tab library -demo YES -sheet link -paste "Listen to this https://open.spotify.com/playlist/0000000000000000000000"
+shot dark-link-paste-wrong 5 -tab library -demo YES -sheet link -paste "https://example.com/x"
+shot dark-link-playlist 7 -tab library -demo YES -link https://open.spotify.com/playlist/0000000000000000000000
+shot dark-link-long 7 -tab library -demo YES -link https://open.spotify.com/playlist/A000000000000000000000
+shot dark-link-album-added 7 -tab library -demo YES -link https://open.spotify.com/album/0000000000000000000000 -adds YES
+shot dark-link-song 7 -tab library -demo YES -link https://www.deezer.com/track/7
+shot dark-link-private 6 -tab library -demo YES -link https://open.spotify.com/playlist/B000000000000000000000
 shot dark-accounts-listenbrainz 5 -tab settings -page accounts -scrobbling new -sheet listenbrainz
 xcrun simctl ui "$PHONE" appearance light
 shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
@@ -199,6 +207,11 @@ shot dark-lyrics-sleep 6 -tab library -demo YES -sheet player -sleep 65 -lyrics 
 shot dark-speed 6 -tab library -demo YES -sheet player -ask speed
 shot dark-sound 6 -tab library -demo YES -sheet player -ask sound -look bright
 shot dark-sound-off 6 -tab library -demo YES -sheet player -ask sound
+shot dark-player-buttons 6 -tab library -demo YES -online YES -sheet player -playerPins "(radio, lyrics, queue, save, sound)" -playerTitleButton speed -look bright
+shot dark-player-no-buttons 6 -tab library -demo YES -sheet player -playerPins "()" -playerTitleButton none
+shot dark-player-pinning 6 -tab library -demo YES -online YES -sheet player -ask buttons
+shot dark-player-pinning-full 6 -tab library -demo YES -sheet player -ask buttons -playerPins "(radio, lyrics, queue, save, quality)"
+shot dark-player-quality 6 -tab library -demo YES -online YES -sheet player -ask quality
 shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark

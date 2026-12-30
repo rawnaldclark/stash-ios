@@ -232,8 +232,10 @@ struct AppearancePage: View {
     @Environment(FullArtChoice.self) private var choice
     @Environment(ThemeChoice.self) private var theme
     @Environment(Moods.self) private var moods
+    @Environment(PlayerButtons.self) private var buttons
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
+    @State private var isChoosing = false
 
     var body: some View {
         @Bindable var choice = choice
@@ -259,6 +261,8 @@ struct AppearancePage: View {
                     .glassCard()
                     SettingsLabel("Search")
                     SettingsToggleRow("Moods & genres in Search", "Tiles to browse before you type", $moods.isOn).glassCard()
+                    SettingsLabel("Now Playing")
+                    SettingsValueRow(title: "Button beside the title", now: buttons.title.name) { isChoosing = true }.glassCard()
                     SettingsLabel("Full art")
                     VStack(spacing: 0) {
                         row("Full art zoom", "How close full art shows the album. 1.0x fits the whole cover across the screen.") {
@@ -285,6 +289,9 @@ struct AppearancePage: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
+        .sheet(isPresented: $isChoosing) {
+            ChoiceSheet(title: "Button beside the title", choices: TitleButton.all.map { .init($0, $0.name, "") }, selected: buttons.title) { buttons.title = $0 }.stashTheme()
+        }
     }
 
     private var times: String { String(format: "%.1fx", choice.zoom) }

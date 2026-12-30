@@ -26,6 +26,8 @@ private struct PlayerFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
     @Environment(FullArtChoice.self) private var fullArt
+    @Environment(PlayerButtons.self) private var buttons
+    @Environment(Streams.self) private var streams
     /// Where the square cover is: Full art grows from there, and back into it.
     @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
@@ -34,25 +36,34 @@ private struct PlayerFace: View {
     /// `-ask speed`: for the screenshots.
     @State private var isSettingSpeed = UserDefaults.standard.string(forKey: "ask") == "speed"
     @State private var isShapingSound = UserDefaults.standard.string(forKey: "ask") == "sound"
+    @State private var isChoosingQuality = UserDefaults.standard.string(forKey: "ask") == "quality"
+    @State private var isPinning = UserDefaults.standard.string(forKey: "ask") == "buttons"
+    /// The top bar's: how many buttons it has room for.
+    @State private var width: CGFloat = 360
 
     var body: some View {
         if let queued = player.current {
-            let track = library.current(queued)
+            let track = library.current(queued), now = now(track), bar = PlayerBar(buttons.pins, now, width: width, others: track.art == nil ? 0 : 1)
+            let isComing = !bar.buttons.contains(.download) && downloads.isFetching(track)
             VStack(spacing: 0) {
-                HStack {
-                    IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }
-                    Spacer()
-                    RadioButton(track: track)
+                HStack(spacing: 0) {
+                    IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }.frame(width: bar.slot)
+                    Spacer(minLength: 0)
+                    ForEach(bar.buttons) { PlayerActionButton(action: $0, track: track, isReading: isReading) { act($0, on: track) }.frame(width: bar.slot) }
                     if track.art != nil {
                         let isOn = fullArt.isOn
-                        IconButton(isOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", isOn ? "Standard art" : "Full art", size: 16) { fullArt.isOn = !isOn }
+                        IconButton(isOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", isOn ? "Standard art" : "Full art", size: 16) { fullArt.isOn = !isOn }.frame(width: bar.slot)
                     }
-                    Menu { actions(track) } label: {
-                        Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
+                    Menu { menu(track, bar.menu) } label: {
+                        // A download that no button of its own shows.
+                        Group { if isComing { ProgressView().controlSize(.small) } else { Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18, weight: .medium)) } }
+                            .frame(width: 48, height: 48).contentShape(Rectangle())
                     }
-                    .accessibilityLabel("More options")
-                    IconButton("music.note.list", "Up next", size: 18, action: openQueue)
+                    .accessibilityLabel(isComing ? "More options, downloading" : "More options")
+                    .frame(width: bar.slot)
+                    if bar.hasQueue { PlayerActionButton(action: .queue, track: track, isReading: isReading) { act($0, on: track) }.frame(width: bar.slot) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .padding(.horizontal, 8)
                 if isReading { words(track).transition(.opacity) } else { cover(track).transition(.opacity) }
             }
@@ -83,18 +94,55 @@ private struct PlayerFace: View {
             .accessibilityAction(.escape) { isReading ? read(false) : close() }
             .sheet(isPresented: $isSettingSpeed) { SpeedSheet().followsAlbum(of: player).stashTheme() }
             .sheet(isPresented: $isShapingSound) { SoundSheet().followsAlbum(of: player).stashTheme() }
+            .sheet(isPresented: $isChoosingQuality) { QualitySheet().followsAlbum(of: player).stashTheme() }
+            .sheet(isPresented: $isPinning) { PlayerButtonsSheet(now: now, noRoom: bar.noRoom).followsAlbum(of: player).stashTheme() }
         }
     }
 
-    /// What Android has in this menu, as far as the iPhone can do it.
-    @ViewBuilder private func actions(_ track: Track) -> some View {
-        // The button skips the sheet then: this is the way to it.
+    /// What this song and this app can do now.
+    private func now(_ track: Track) -> PlayerBar.Now {
+        let song = PageSong(track.title, by: track.artist, album: track.album)
+        return PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere)
+    }
+
+    /// What isn't pinned, as far as the iPhone can do it.
+    @ViewBuilder private func menu(_ track: Track, _ rows: [PlayerAction]) -> some View {
+        ForEach(rows) { action in
+            switch action {
+            case .radio: Button(stations.isTuning ? "Tuning radio" : stations.onAir != nil ? "Stop radio" : "Start radio", systemImage: action.icon) { act(.radio, on: track) }
+            case .lyrics: Button(isReading ? "Hide lyrics" : "Lyrics", systemImage: action.icon) { act(.lyrics, on: track) }
+            case .speed: Button(PlayerAction.speed(player.speed), systemImage: action.icon) { act(.speed, on: track) }
+            default: Button(action.name, systemImage: action.icon) { act(action, on: track) }
+            }
+            if action == .radio { radioOptions(track) }
+        }
+        if !rows.contains(.radio) { radioOptions(track) }
+        Divider()
+        Button("Customize top bar", systemImage: "pin") { isPinning = true }
+    }
+
+    /// The radio's button skips the sheet then: this is the way to it.
+    @ViewBuilder private func radioOptions(_ track: Track) -> some View {
         if stations.isPossible, stations.startsAtOnce { Button("Radio options", systemImage: "dot.radiowaves.left.and.right") { stations.show(.song(track), keepsPlaying: true) } }
-        SaveButton { sync.saving = Saving(track) }
-        PageButtons(song: PageSong(track.title, by: track.artist, album: track.album), share: "Share song") { track }
-        Button(player.speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(player.speed))", systemImage: "gauge.with.dots.needle.67percent") { isSettingSpeed = true }
-        Button("Equalizer", systemImage: "slider.vertical.3") { isShapingSound = true }
-        if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
+    }
+
+    private func act(_ action: PlayerAction, on track: Track) {
+        switch action {
+        case .radio:
+            if stations.isTuning { return }
+            if stations.onAir != nil { stations.stop() } else { stations.ask(.song(track), keepsPlaying: true) }
+        case .lyrics: read(!isReading)
+        case .queue: openQueue()
+        case .save: sync.saving = Saving(track)
+        case .share: pages.sharing = track
+        case .album: pages.view(.album, of: track)
+        case .artist: pages.view(.artist, of: track)
+        case .speed: isSettingSpeed = true
+        case .sound: isShapingSound = true
+        case .quality: isChoosingQuality = true
+        // Pinned, it stays where it is once the song is here, and only says so.
+        case .download: if let song = track.stream?.id { downloads.want(song) } else { library.message = "Downloaded" }
+        }
     }
 
     private func read(_ on: Bool) { withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3)) { isReading = on } }
@@ -149,7 +197,11 @@ private struct PlayerFace: View {
             Text(track.title).font(.custom("Inter-SemiBold", size: 22, relativeTo: .title2)).accessibilityAddTraits(.isHeader).onTapGesture { viewArtist(track) }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                SleepButton()
+                switch buttons.title {
+                case .sleep: SleepButton()
+                case .nothing: EmptyView()
+                case .action(let action): if now(track).allows(action) { PlayerActionButton(action: action, track: track, isReading: isReading, size: 19) { act($0, on: track) }.frame(width: 40, height: 44) }
+                }
                 LikeButton(track: track)
             }
         }
