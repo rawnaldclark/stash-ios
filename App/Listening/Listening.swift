@@ -87,7 +87,10 @@ final class Listening {
     func load() async {
         let found = await ask { try await $0.glance(today: $1) } ?? nil
         guard found != glance || songs.isEmpty else { return }
-        songs = library.songs((found?.last ?? []).compactMap(\.track) + (found?.covers.values.flatMap { $0 } ?? []) + [found?.top?.track].compactMap { $0 })
+        var ids: [Int64] = (found?.last ?? []).compactMap(\.track)
+        for covers in (found?.covers ?? [:]).values { ids += covers }
+        if let top = found?.top?.track { ids.append(top) }
+        songs = library.songs(ids)
         top = found?.top?.track.flatMap { songs[$0] }
         glance = found
     }
