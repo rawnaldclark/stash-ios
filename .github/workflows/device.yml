@@ -1,0 +1,39 @@
+# Packs the tests for a real iPhone in a device cloud. Only on this branch, which is for testing alone.
+name: Tests for a real iPhone
+
+on:
+  push:
+    branches: [claude/ios-device-tests-kuf4to]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    name: Pack
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Walk through four screens in a simulator first
+        run: |
+          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          TEST_RUNNER_SHOTS=4 xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- -collect-test-diagnostics never test > walk.log || failed=1
+          grep -E "error:|Executed|TEST|\*\*" walk.log | sort -u | tail -40
+          exit ${failed:-0}
+      - run: scripts/device_zip.sh Stash stash-tests.zip
+      - run: scripts/device_zip.sh StashWalk stash-walk.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests-for-a-real-iphone
+          path: |
+            stash-tests.zip
+            stash-walk.zip
+          if-no-files-found: error

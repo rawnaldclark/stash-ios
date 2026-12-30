@@ -24,7 +24,8 @@ targets:
   Stash:
     type: application
     platform: iOS
-    sources: [App]
+    # The demo's songs come along: nothing can be copied into the app on a phone in the cloud.
+    sources: [App, { path: scripts/demo, type: folder, buildPhase: resources }]
     dependencies: [{ package: StashKit }]
     settings:
       base:
@@ -53,7 +54,16 @@ targets:
     sources: [Tests]
     dependencies: [{ target: Stash }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+  StashWalk:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Walk, { path: scripts/screenshots.sh, buildPhase: resources }]
+    dependencies: [{ target: Stash }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
 schemes:
+  StashWalk:
+    build: { targets: { Stash: all, StashWalk: [test] } }
+    test: { targets: [StashWalk] }
   Stash:
     build: { targets: { Stash: all, StashTests: [test] } }
     test: { targets: [StashTests] }
