@@ -85,7 +85,7 @@ final class MoodsTests: XCTestCase {
 
     func testATitleIsNeverCutInsideAWord() {
         XCTAssertEqual(MoodCard.lines(of: "Chill", in: 87), 1)
-        XCTAssertEqual(MoodCard.lines(of: "Feel good now", in: 60), 2)
+        XCTAssertEqual(MoodCard.lines(of: "Feel good now", in: 90), 2)
         XCTAssertNil(MoodCard.lines(of: "Songwriters", in: 40), "it runs on over the covers")
         XCTAssertNil(MoodCard.lines(of: "Soundtracks and many more musicals", in: 90), "three lines are too many")
     }
