@@ -17,7 +17,7 @@ struct StashApp: App {
     @State private var fullArt: FullArtChoice
     @State private var albumPages: AlbumPages
     @State private var buttons: PlayerButtons
-    @State private var look = PlayerLook()
+    @State private var look: PlayerLook
     @State private var theme: ThemeChoice
     @State private var layout: HomeLayout
     @State private var stations: Stations
@@ -170,6 +170,8 @@ struct StashApp: App {
         _buttons = State(initialValue: buttons)
         let theme = ThemeChoice()
         _theme = State(initialValue: theme)
+        let playerLook = PlayerLook()
+        _look = State(initialValue: playerLook)
         let layout = HomeLayout()
         _layout = State(initialValue: layout)
         #if DEBUG
@@ -293,7 +295,7 @@ struct StashApp: App {
             fullArt.read()
             albumPages.read()
             buttons.read()
-            look.read()
+            playerLook.read()
             theme.read()
             layout.read()
             stations.read()
