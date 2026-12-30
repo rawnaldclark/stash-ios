@@ -553,16 +553,17 @@ enum DebugLaunch {
         }
     }
 
+    nonisolated private static func version(_ n: Int, _ words: String, _ label: String, _ by: String, _ seconds: Int, isSong: Bool) -> SongVersion {
+        SongVersion(song: RemoteTrack(id: "pretendver\(n)", title: words + label, artists: [by], artURL: PretendService.art(n * 7), durationMs: seconds * 1000), isSong: isSong)
+    }
+
     /// Made-up versions of whatever is on: no screenshot and no test may ask the real YouTube.
     static func versions() -> BetterMatch.Source? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
-        func made(_ n: Int, _ words: String, _ label: String, _ by: String, _ seconds: Int, isSong: Bool) -> SongVersion {
-            SongVersion(song: RemoteTrack(id: "pretendver\(n)", title: words + label, artists: [by], artURL: PretendService.art(n * 7), durationMs: seconds * 1000), isSong: isSong)
-        }
         return BetterMatch.Source(songs: { words in
-            [made(1, words, "", "Marlow Vane", 187, isSong: true), made(2, words, " (Live)", "Marlow Vane", 251, isSong: true), made(3, words, " (Acoustic)", "Ines Okoro", 204, isSong: true)]
+            [version(1, words, "", "Marlow Vane", 187, isSong: true), version(2, words, " (Live)", "Marlow Vane", 251, isSong: true), version(3, words, " (Acoustic)", "Ines Okoro", 204, isSong: true)]
         }, videos: { words in
-            [made(4, words, " (Official Video)", "Marlow Vane", 233, isSong: false), made(5, words, " full album version", "Slow Uploads", 0, isSong: false)]
+            [version(4, words, " (Official Video)", "Marlow Vane", 233, isSong: false), version(5, words, " full album version", "Slow Uploads", 0, isSong: false)]
         })
     }
 
