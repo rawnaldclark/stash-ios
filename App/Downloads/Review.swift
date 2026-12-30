@@ -413,12 +413,14 @@ private struct AsksWhatIsWrong: ViewModifier {
     @Binding var isPresented: Bool
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @Environment(Downloads.self) private var downloads
     @State private var isDeleting = false
     @State private var reviewing: Track?
 
     func body(content: Content) -> some View {
         content
             .confirmationDialog("What's wrong with this song?", isPresented: $isPresented, titleVisibility: .visible, presenting: track) { track in
+                if downloads.canFindInFlac(track) { Button("Find in FLAC") { Task { await downloads.findInFlac(track) } } }
                 Button("Find a better match") {
                     library.flag(track)
                     reviewing = track

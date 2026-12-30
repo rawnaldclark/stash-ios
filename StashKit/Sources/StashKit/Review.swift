@@ -56,14 +56,15 @@ extension LibraryStore {
 
     /// Puts another file in the place of [track]'s, where the song stands: its hearts, plays, date and playlists stay. What was measured in the old one goes.
     /// Returns the song as it is now and the old file's name; nil when the song has gone meanwhile.
-    func swap(_ track: Int64, for new: Track, picked video: String, at date: Date) throws -> (track: Track, old: String)? {
+    /// [video]: which one the new file is; nil when it is none of YouTube's.
+    func swap(_ track: Int64, for new: Track, picked video: String?, at date: Date) throws -> (track: Track, old: String)? {
         try db.transaction {
             guard let before = try tracks().first(where: { $0.id == track }) else { return nil }
             try db.run("""
                 UPDATE tracks SET file_name = ?, format = ?, duration_ms = ?, art_name = COALESCE(?, art_name), flagged_at = NULL,
                     lufs = NULL, peak = NULL, measured_at = NULL, tuning = NULL, tuning_sure = NULL, tuned_at = NULL WHERE id = ?
                 """, [.text(new.fileName), .text(new.format), .int(Int64(new.durationMs)), new.artName.map { .text($0) } ?? .null, .int(track)])
-            try db.run("UPDATE songs SET picked = ?1, video = ?1, downloaded_at = ?2 WHERE track_id = ?3 AND downloaded_at IS NOT NULL", [.text(video), .real(date.timeIntervalSince1970), .int(track)])
+            try db.run("UPDATE songs SET picked = ?1, video = ?1, downloaded_at = ?2 WHERE track_id = ?3 AND downloaded_at IS NOT NULL", [video.map { .text($0) } ?? .null, .real(date.timeIntervalSince1970), .int(track)])
             guard let now = try tracks().first(where: { $0.id == track }) else { return nil }
             return (now, before.fileName)
         }
@@ -74,7 +75,7 @@ extension DownloadQueue {
     public func picked(for song: Int64) throws -> String? { try store.picked(for: song) }
     public func pick(_ video: String, for song: Int64) throws { try store.pick(video, for: song) }
     public func download(of track: Int64) throws -> SyncedSong? { try store.download(of: track) }
-    public func swap(_ track: Int64, for new: Track, picked video: String) throws -> (track: Track, old: String)? { try store.swap(track, for: new, picked: video, at: now()) }
+    public func swap(_ track: Int64, for new: Track, picked video: String?) throws -> (track: Track, old: String)? { try store.swap(track, for: new, picked: video, at: now()) }
 }
 
 extension SyncedSong {
