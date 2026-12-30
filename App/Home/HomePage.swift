@@ -12,6 +12,8 @@ struct HomePage: View {
     @Environment(Mixes.self) private var mixes
     @Environment(Listening.self) private var listening
     @Environment(HomeLayout.self) private var layout
+    @Environment(CommunityModel.self) private var posts
+    @Environment(\.scenePhase) private var phase
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var opened: Playlist?
@@ -94,6 +96,8 @@ struct HomePage: View {
         // On a view of its own: one view shows one cover.
         .background { Color.clear.recaps($recap) }
         .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
+        .onAppear(perform: invite)
+        .onChange(of: phase) { _, now in if now == .active { invite() } }
         .task {
             await sync.load()
             await mixes.load()
@@ -103,12 +107,12 @@ struct HomePage: View {
         .task {
             while !Task.isCancelled {
                 await listening.load()
-                if invited == nil { invite() }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
         // `-sheet mixes`, `-sheet mix`, `-recap YES`: for the screenshots.
         #if DEBUG
+        .onChange(of: posts.played) { invite() }
         // `-posts everything`, `yours` or a post's name: a page of Community.
         .task { if let name = UserDefaults.standard.string(forKey: "posts") { community = CommunityList(rawValue: name).map { .all($0) } ?? .post(name) } }
         .task(id: listening.glance?.recap?.period) { if UserDefaults.standard.bool(forKey: "recap") { recap = listening.glance?.recap?.period } }
@@ -122,14 +126,13 @@ struct HomePage: View {
         #endif
     }
 
-    /// The last song that was played. Looked for once: nothing pushes into Home under a finger, and the song stays the same while the card is there.
+    /// Looked at when Home comes to the front, never while somebody is on it: nothing pushes into it under a finger, and the song stays the same while the card is there.
     private func invite() {
         #if DEBUG
         // `-invite YES`: no other screenshot has the card.
         if UserDefaults.standard.string(forKey: "tab") != nil, !UserDefaults.standard.bool(forKey: "invite") { return }
         #endif
-        guard layout.isCommunityUnasked, let id = listening.glance?.last.lazy.compactMap(\.track).first else { return }
-        invited = library.songs([id])[id]
+        if layout.isCommunityUnasked { invited = posts.played }
     }
 
     @ViewBuilder private func rail(_ rail: MixRail, of playlists: [Playlist]) -> some View {

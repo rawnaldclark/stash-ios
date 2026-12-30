@@ -21,6 +21,8 @@ final class CommunityModel {
     private(set) var progress: [String: PostListening.Progress] = [:]
     /// What the ages of the posts are counted from.
     private(set) var now = Date()
+    /// The last song that played since Stash was opened, for Home's card about Community: only until the listener has answered it.
+    private(set) var played: Track?
 
     /// What asks the server, given the library's file.
     typealias Make = @MainActor (_ library: String) throws -> Community
@@ -329,6 +331,7 @@ final class CommunityModel {
 
     private func turn() {
         let entry = player.queue.current, at = Self.clock
+        if layout.isCommunityUnasked, player.isPlaying, let track = player.current, track.id != played?.id { played = track }
         for id in listening.turn(to: entry?.track.id, from: entry?.from, isSounding: player.isPlaying && !player.isBuffering, at: at) {
             change(id) { $0.heard() }
             Task { await community?.hear(id) }
