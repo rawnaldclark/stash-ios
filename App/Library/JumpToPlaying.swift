@@ -7,7 +7,9 @@ final class RowsInSight {
     enum Way { case up, down }
     /// Nil while its row is on the screen, or it isn't in the list.
     private(set) var way: Way?
-    @ObservationIgnored private var seen: Set<Int64> = [], places: [Int64: Int] = [:], playing: Int64?
+    @ObservationIgnored private var seen: Set<Int64> = []
+    @ObservationIgnored private var places: [Int64: Int] = [:]
+    @ObservationIgnored private var playing: Int64?
 
     func came(_ song: Int64) { if seen.insert(song).inserted { look() } }
     func went(_ song: Int64) { if seen.remove(song) != nil { look() } }
@@ -95,13 +97,14 @@ extension View {
 struct FilterField: View {
     @Binding var query: String
     let isTyping: FocusState<Bool>.Binding
+    var words = "Filter tracks"
     @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
-            TextField("", text: $query, prompt: Text("Filter tracks").foregroundStyle(Color(palette.textTertiary)))
-                .stashFont(.body).focused(isTyping).autocorrectionDisabled().submitLabel(.done).accessibilityLabel("Filter tracks")
+            TextField("", text: $query, prompt: Text(verbatim: words).foregroundStyle(Color(palette.textTertiary)))
+                .stashFont(.body).focused(isTyping).autocorrectionDisabled().submitLabel(.done).accessibilityLabel(Text(verbatim: words))
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark").frame(width: 32, height: 32) }.buttonStyle(.plain).foregroundStyle(Color(palette.textTertiary)).accessibilityLabel("Clear search")
             }
