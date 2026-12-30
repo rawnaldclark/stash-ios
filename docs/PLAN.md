@@ -130,8 +130,10 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    Post to Community is in every song's menu, among the player's buttons, in Share mix and in Community itself; one look at what everyone will see comes first. One's own post can be taken down.
    The listener is a random key in the Keychain, made with the first vote or post. It isn't in a backup, and a phone that Stash is installed on anew is somebody new, as on Android.
 34. **Sessions** (`StashKit/Room.swift`, `RoomLine.swift`, `RoomSession.swift`, `App/Sessions/`): several phones hear the same song at the same moment, iPhones and Android phones alike, over Android's own server and in its words. The room
-    says what plays and when by its own clock; `RoomSession` keeps the phone at that spot, and `Player` hands its buttons to it while its own queue waits. Private ones so far: whoever has the code or the link, ten people at the most.
+    says what plays and when by its own clock; `RoomSession` keeps the phone at that spot, and `Player` hands its buttons to it while its own queue waits. A private one takes whoever has the code or the link, ten people at the most.
     iOS opens the link in Safari, not in Stash (that takes a paid account's signature), so one joins with the code or pastes the link under "+". The screenshots and tests use `PretendRoom`; none of them opens a real one.
+    Public ones are part of Community (`Stations.swift`, `OnAir.swift`): stations that are on the air stand in Front row and in the Live list, and anyone tunes in. The listener's own (`YourStationPage.swift`) takes requests, has co-hosts, and opens its decks to four listeners who take turns.
+    It goes on the air when they say so, or by itself with their music (`AutoLive.swift`, `SelfLive.swift`): never while Offline, and never out of another session. What a public session was stays on the phone for a week (`SessionRecap.swift`).
 
 Later: the back and inside of an album, Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

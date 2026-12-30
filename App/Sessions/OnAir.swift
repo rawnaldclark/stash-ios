@@ -277,7 +277,11 @@ final class OnAir {
     func loadMine() async {
         guard let kit = community.kit, layout.hasCommunity else { return }
         await kit.turn(on: true)
-        do { (mine, knowsMine, hasMineFailed) = (try await kit.myStation(), true, false) } catch { hasMineFailed = !knowsMine }
+        do {
+            // An answer also says that there are sessions.
+            (mine, knowsMine, hasMineFailed, isOn) = (try await kit.myStation(), true, false, true)
+            if !layout.hasCommunity { forget() }
+        } catch { hasMineFailed = !knowsMine }
     }
 
     /// On the air: at once for whoever has a station, else after a sheet that names it.
@@ -320,12 +324,26 @@ final class OnAir {
             } catch { sessions.says(Self.trouble(error).stationText) }
         }
     }
+    /// By itself: the player doesn't come up for it. True once it is on the air.
+    func goesLive(_ station: Station) async -> Bool {
+        guard !isGoing, sessions.stage == .idle else { return false }
+        isGoing = true
+        defer { isGoing = false }
+        guard await sessions.goLive(station.id, as: station.host) else { return false }
+        loadedAt = .distantPast
+        return true
+    }
     private func go(_ station: Station) async {
         guard await sessions.goLive(station.id, as: station.host) else { return }
         sessions.wantsPlayer = true
         loadedAt = .distantPast
     }
 
+    /// Its hours go with a schedule, also when there are none yet.
+    func change(_ mode: AutoLiveMode) {
+        guard let mine, mine.mode != mode else { return }
+        change(StationEdit(goesLive: mode.rawValue, schedule: mode == .schedule ? mine.schedule ?? StationSchedule(zone: TimeZone.current.identifier, windows: []) : nil))
+    }
     func change(_ edit: StationEdit) {
         guard let kit = community.kit, let station = mine, !isSaving else { return }
         isSaving = true

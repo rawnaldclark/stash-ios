@@ -12,6 +12,7 @@ struct YourStationPage: View {
     @State private var editing: Edit?
     @State private var text = ""
     @State private var isDeleting = false
+    @State private var isAdding = UserDefaults.standard.string(forKey: "ask") == "hours"
 
     private enum Edit { case name, vibe }
 
@@ -39,6 +40,10 @@ struct YourStationPage: View {
         .stashPage()
         .task { await onAir.loadMine() }
         .onChange(of: layout.hasCommunity) { if !layout.hasCommunity { dismiss() } }
+        .sheet(isPresented: $isAdding) {
+            HoursSheet { window in if let hours = (onAir.mine?.schedule ?? StationSchedule(zone: TimeZone.current.identifier, windows: [])).adding(window) { onAir.change(StationEdit(schedule: hours)) } }
+                .stashTheme()
+        }
         .alert(editing == .vibe ? "What's playing tonight?" : "Rename your station", isPresented: Binding { editing != nil } set: { if !$0 { editing = nil } }, presenting: editing) { what in
             let most = what == .vibe ? 60 : 40
             TextField(what == .vibe ? "What's playing tonight?" : "Station name", text: Binding { text } set: { text = String($0.prefix(most)) }).textInputAutocapitalization(.sentences)
@@ -79,6 +84,7 @@ struct YourStationPage: View {
         .buttonStyle(Pressed())
         .disabled(onAir.isSaving)
         requests
+        byItself(station).disabled(onAir.isSaving)
         goLive(station)
         // Being on the air is what keeps it.
         if !onAir.isMineOn, let day = station.leavesWords() {
@@ -135,6 +141,30 @@ struct YourStationPage: View {
         .tint(album.accent).padding(.horizontal, 16).padding(.vertical, 12).glassCard()
     }
 
+    private func byItself(_ station: Station) -> some View {
+        let quiet = Color(palette.textSecondary), windows = station.schedule?.windows ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("GO LIVE ON ITS OWN").font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).foregroundStyle(quiet).accessibilityAddTraits(.isHeader)
+            Flow { ForEach(AutoLiveMode.allCases, id: \.self) { mode in DayChip(name: mode.name, isOn: mode == station.mode) { onAir.change(mode) } } }
+            Text(verbatim: station.mode.words).stashFont(.bodySmall).foregroundStyle(quiet)
+            if station.mode == .schedule {
+                ForEach(windows, id: \.self) { window in
+                    HStack {
+                        Text(verbatim: window.words()).stashFont(.bodyStrong)
+                        Spacer(minLength: 8)
+                        Button { onAir.change(StationEdit(schedule: station.schedule?.without(window))) } label: { Text("Remove").stashFont(.bodyStrong).foregroundStyle(album.ink).frame(minHeight: 44).contentShape(Rectangle()) }
+                            .buttonStyle(Pressed()).accessibilityLabel("Remove \(window.words())")
+                    }
+                }
+                if windows.count < StationSchedule.mostWindows {
+                    Button { isAdding = true } label: { Text("Add hours").stashFont(.bodyStrong).foregroundStyle(album.ink).frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(Pressed())
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 14).glassCard()
+    }
+
     private func goLive(_ station: Station) -> some View {
         Button { onAir.goLive() } label: {
             HStack(spacing: 8) {
@@ -148,4 +178,67 @@ struct YourStationPage: View {
         .buttonStyle(Pressed())
         .disabled(onAir.isSaving || onAir.isGoing || station.isRemoved)
     }
+}
+
+private struct DayChip: View {
+    let name: String, isOn: Bool
+    let pick: () -> Void
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+
+    var body: some View {
+        Button(action: pick) {
+            Text(verbatim: name).font(.custom("Inter-SemiBold", size: 13, relativeTo: .body)).foregroundStyle(isOn ? album.onAccent : Color(palette.text)).lineLimit(1)
+                .padding(.horizontal, 14).frame(minHeight: 36).background(isOn ? album.accent : Color(palette.text).opacity(0.08), in: Capsule()).contentShape(Capsule())
+        }
+        .buttonStyle(Pressed())
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A day and its hours, in which music puts the station on the air. Android has the times typed; here they turn.
+struct HoursSheet: View {
+    let add: (StationSchedule.Window) -> Void
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+    @Environment(\.dismiss) private var dismiss
+    @State private var day = 1
+    @State private var start = Self.time(9)
+    @State private var end = Self.time(17)
+
+    private static func time(_ hour: Int) -> Date { Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date() }
+    private static func words(_ time: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+        return StationSchedule.time((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+    }
+    private var window: StationSchedule.Window { .init(day: day, start: Self.words(start), end: Self.words(end)) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Add hours").stashFont(.title).accessibilityAddTraits(.isHeader)
+                Flow { ForEach(1..<8, id: \.self) { n in DayChip(name: StationSchedule.Window.dayName(n), isOn: n == day) { day = n } } }
+                DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
+                DatePicker("To", selection: $end, displayedComponents: .hourAndMinute)
+                Text("On this phone's clock. An end before the start runs past midnight.").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                Button {
+                    add(window)
+                    dismiss()
+                } label: {
+                    Text("Save").font(.custom("Inter-SemiBold", size: 15, relativeTo: .body)).foregroundStyle(album.onAccent).frame(maxWidth: .infinity, minHeight: 50)
+                        .background(album.accent.opacity(isRight ? 1 : 0.4), in: Capsule())
+                }
+                .buttonStyle(Pressed()).disabled(!isRight)
+            }
+            .stashFont(.body).tint(album.accent)
+            // The hours read the same way on the station's page.
+            .environment(\.locale, Locale(identifier: "en_GB"))
+            .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 16)
+        }
+        .foregroundStyle(Color(palette.text))
+        .background(Color(palette.elevated).ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+    private var isRight: Bool { window.start != window.end }
 }

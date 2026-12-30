@@ -22,6 +22,8 @@ struct StashApp: App {
     @State private var community: CommunityModel
     @State private var sessions: Sessions
     @State private var onAir: OnAir
+    /// The listener's station goes on the air by itself, for as long as Stash runs.
+    private let selfLive: SelfLive
     @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
@@ -185,7 +187,12 @@ struct StashApp: App {
             hearted(track, isOn)
             if isOn, track.id == player?.current?.id { sessions.kept() }
         }
-        _onAir = State(initialValue: OnAir(community: community, sessions: sessions, library: library, layout: layout))
+        let onAir = OnAir(community: community, sessions: sessions, library: library, layout: layout), notice = OnAirNotice(end: { sessions.session.end() })
+        _onAir = State(initialValue: onAir)
+        selfLive = SelfLive(onAir: onAir, sessions: sessions, streams: streams, layout: layout, isPlaying: { [weak player] in player?.isPlaying ?? false }) { station in
+            notice.show(station)
+            if let station { library.message = "\(station.name) is on the air" }
+        }
         community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)

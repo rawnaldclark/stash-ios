@@ -110,6 +110,7 @@ shot dark-community-live-none 8 -tab home -demo YES -community YES -posts live -
 shot dark-community-station 8 -tab home -demo YES -community YES -posts Station1
 shot dark-community-station-rest 8 -tab home -demo YES -community YES -posts Station6
 shot dark-community-mine 8 -tab home -demo YES -community YES -posts mine
+shot dark-community-mine-hours 8 -tab home -demo YES -community YES -posts mine -ask hours
 xcrun simctl ui "$PHONE" appearance light
 shot light-home-community 10 -tab home -demo YES -community YES
 shot light-community 8 -tab home -demo YES -community YES -posts everything
