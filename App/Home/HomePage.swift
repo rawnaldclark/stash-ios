@@ -18,6 +18,8 @@ struct HomePage: View {
     @State private var all: MixRail?
     @State private var building: Building?
     @State private var place = Listening.Place.asked
+    /// An album or an artist of YouTube Music.
+    @State private var found: SearchPage.Place?
     /// The mix builder's screen, on a mix or on none.
     private struct Building: Identifiable { let mix: Mix?; var id: Int64 { mix?.id ?? 0 } }
 
@@ -54,6 +56,7 @@ struct HomePage: View {
                 }
                 ListeningSection(place: $place)
                 BecauseSection()
+                ReleasesSection { found = $0 }
                 ForEach(MixRail.allCases) { rail in
                     let mixes = picked.filter { $0.rail == rail }
                     if !mixes.isEmpty {
@@ -69,6 +72,7 @@ struct HomePage: View {
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $all) { MixGridPage(rail: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
+        .navigationDestination(item: $found) { $0.page }
         .listeningPlaces($place)
         .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
         .task {
@@ -117,7 +121,7 @@ struct HomePage: View {
 }
 
 /// Android's CardRail: a title, then cards that scroll sideways.
-private struct HomeRail<Cards: View>: View {
+struct HomeRail<Cards: View>: View {
     let title: String
     var seeAll: (() -> Void)?
     @ViewBuilder let cards: Cards

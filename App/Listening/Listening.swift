@@ -116,13 +116,16 @@ final class Listening {
     func remove(_ play: Play) async { await take("Removed from history") { try await $0.remove(play.id); return 1 } }
     func remove(day: Day) async { await take { try await $0.remove(day...day) } }
     /// Settings: some days, or everything there is with nil.
-    func clear(_ days: ClosedRange<Day>?) async { await take { if let days { try await $0.remove(days) } else { try await $0.removeAll() } } }
+    func clear(_ days: ClosedRange<Day>?) async { await take(all: days == nil) { if let days { try await $0.remove(days) } else { try await $0.removeAll() } } }
+    /// Told when plays were taken out, and whether that was all of them: what Home made from them goes too.
+    @ObservationIgnored var onTaken: (_ all: Bool) -> Void = { _ in }
 
     /// Only this phone's own copy goes, and with it these plays in the songs' numbers.
-    private func take(_ words: String? = nil, _ work: @Sendable (ListeningReader) async throws -> Int) async {
+    private func take(_ words: String? = nil, all: Bool = false, _ work: @Sendable (ListeningReader) async throws -> Int) async {
         guard let plays = await ask({ reader, _ in try await work(reader) }) else { return library.message = "Couldn't clear your history. Try again." }
         library.message = plays == 0 ? "Nothing to clear" : words ?? "Cleared \(HeardWords.count(plays, "play"))"
         library.countAgain()
+        if plays > 0 { onTaken(all) }
         changed()
     }
 
@@ -226,8 +229,7 @@ final class Listening {
 
     /// The library's own page of an artist or an album that was heard; nil when none of its songs are there any more.
     func group(of heard: Heard, isAlbum: Bool) -> SongGroup? {
-        let songs = library.songs
-        return (isAlbum ? songs.byAlbum() : songs.byArtist()).first { $0.id == heard.id }
+        isAlbum ? library.songs.byAlbum().first { $0.id == heard.id } : library.songs.songs(of: heard.title)
     }
 }
 
