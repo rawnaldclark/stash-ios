@@ -18,6 +18,7 @@ struct StashApp: App {
     @State private var albumPages: AlbumPages
     @State private var buttons: PlayerButtons
     @State private var look = PlayerLook()
+    @State private var hearts: HeartsElsewhere
     @State private var theme: ThemeChoice
     @State private var layout: HomeLayout
     @State private var stations: Stations
@@ -121,7 +122,16 @@ struct StashApp: App {
             listening.changed()
             Task { await scrobbling.send() }
         }
-        library.onHeart = { scrobbling.hearted($0, $1) }
+        #if DEBUG
+        let hearts = DebugLaunch.hearts(library) ?? .built(accounts, library)
+        #else
+        let hearts = HeartsElsewhere.built(accounts, library)
+        #endif
+        _hearts = State(initialValue: hearts)
+        library.onHeart = {
+            scrobbling.hearted($0, $1)
+            hearts.hearted($0, $1)
+        }
         _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
         _player = State(initialValue: player)
@@ -333,6 +343,7 @@ struct StashApp: App {
             mixes.open()
             lyrics.open()
             scrobbling.open()
+            hearts.open()
             sharing.open()
             stations.open()
             community.open()
@@ -395,6 +406,7 @@ struct StashApp: App {
                 .environment(mixes)
                 .environment(lyrics)
                 .environment(scrobbling)
+                .environment(hearts)
                 .environment(search)
                 .environment(moods)
                 .environment(because)
@@ -606,6 +618,20 @@ enum DebugLaunch {
     }
 
     /// A made-up YouTube Music that takes every song but two. No screenshot and no test may make a playlist in the real one.
+    /// Services that take every like, and tell nobody. `-heartsToo waits`: one that can't be reached.
+    static func hearts(_ library: Library) -> HeartsElsewhere? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        struct Pretend: LikeTaker {
+            let isThere: Bool
+            func isLiked(_ song: String) async -> Bool? { false }
+            func setLiked(_ song: String, _ isLiked: Bool) async throws { if !isThere { throw URLError(.notConnectedToInternet) } }
+            func find(_ song: RemoteTrack) async throws -> String? { song.title }
+        }
+        let how = UserDefaults.standard.string(forKey: "heartsToo"), hearts = HeartsElsewhere(path: library.folder.appending(path: "library.db").path(percentEncoded: false), taker: { _ in Pretend(isThere: how != "waits") })
+        if how == "ask" { hearts.asks = .spotify } else if how != nil { for service in Service.allCases { hearts.set(service, true) } }
+        return hearts
+    }
+
     static func toYouTube(_ sync: SyncModel, _ library: Library) -> ToYouTube? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         struct Pretend: PlaylistMaker {

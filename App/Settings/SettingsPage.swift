@@ -209,6 +209,7 @@ struct AccountsPage: View {
         } message: { service in
             Text("Stash signs out of \(service.name) on this phone and stops syncing it. Songs from \(service.name) still waiting to download are dropped from the queue.\n\nSongs you've already downloaded stay in your library, and you can reconnect any time.")
         }
+        .modifier(AsksAboutHearts())
         .sheet(isPresented: $choosesProfile) {
             ProfileSheet { profile, name in
                 accounts.use(profile, named: name, of: .youtubeMusic)
@@ -248,6 +249,7 @@ struct AccountsPage: View {
             }
             .padding(16)
             if service == .youtubeMusic, case .connected = accounts.state(service) { profileRow }
+            if case .connected = accounts.state(service) { HeartsRow(service: service) }
         }
         .glassCard()
     }

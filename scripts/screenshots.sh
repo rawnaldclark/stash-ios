@@ -158,6 +158,8 @@ shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless Y
 shot dark-liked-places 12 -tab library -chip liked -accounts YES -connected YES -pretend YES -likes YES -demo YES
 shot dark-player-classic 5 -tab library -demo YES -sheet player -fullArt NO -playerGlow classic -playerCentered YES
 shot dark-settings-search 5 -tab settings -settingsQuery wifi
+shot dark-hearts-too 6 -tab settings -page accounts -accounts YES -connected YES -heartsToo YES
+shot dark-hearts-ask 6 -tab settings -page accounts -accounts YES -connected YES -heartsToo ask
 shot dark-home-liked 12 -tab home -accounts YES -connected YES -pretend YES -likes YES
 # Liked on Spotify only: they came first in the queue at this start.
 shot dark-liked-service 12 -tab library -chip liked -accounts YES -connected YES -pretend YES
