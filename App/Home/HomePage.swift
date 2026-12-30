@@ -97,6 +97,7 @@ struct HomePage: View {
         .background { Color.clear.recaps($recap) }
         .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
         .onAppear(perform: invite)
+        .onChange(of: posts.wanted, initial: true) { if let wanted = posts.wanted { (community, posts.wanted) = (wanted, nil) } }
         .onChange(of: phase) { _, now in if now == .active { invite() } }
         .task {
             await sync.load()

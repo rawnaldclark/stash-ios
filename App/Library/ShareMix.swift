@@ -11,10 +11,10 @@ final class Sharing {
     var opening: Opening?
 
     struct Opening: Identifiable, Equatable {
-        let what: Shareable, name: String, count: Int
+        let what: Shareable, name: String, count: Int, isMix: Bool
         var id: Shareable { what }
-        init(_ playlist: Playlist) { (what, name, count) = (.playlist(playlist.id), playlist.name, playlist.count) }
-        init(_ mix: Mix) { (what, name, count) = (.mix(mix.id), mix.name, mix.songs.count) }
+        init(_ playlist: Playlist) { (what, name, count, isMix) = (.playlist(playlist.id), playlist.name, playlist.count, playlist.kind == .mix) }
+        init(_ mix: Mix) { (what, name, count, isMix) = (.mix(mix.id), mix.name, mix.songs.count, true) }
     }
 
     /// What makes them: the library's file.
@@ -160,6 +160,8 @@ final class Sharing {
 struct ShareMixSheet: View {
     let opening: Sharing.Opening
     @Environment(Sharing.self) private var sharing
+    @Environment(CommunityModel.self) private var community
+    @Environment(HomeLayout.self) private var layout
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
@@ -184,6 +186,20 @@ struct ShareMixSheet: View {
                 }
                 if let link = sharing.links[opening.what] { shared(link) } else { notShared }
                 if let trouble { Text(trouble).stashFont(.bodySmall).foregroundStyle(Color(Palette.error)) }
+                if layout.hasCommunity {
+                    Button {
+                        dismiss()
+                        // iOS shows no sheet while another one goes.
+                        Task {
+                            try? await Task.sleep(for: .seconds(0.6))
+                            community.offering = .list(opening.what, opening.name, isMix: opening.isMix)
+                        }
+                    } label: {
+                        Text("Post to Community").stashFont(.bodyStrong).frame(maxWidth: .infinity, minHeight: 48).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(palette.glassBorderBright)) }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressed())
+                    .disabled(isWorking)
+                }
                 AddToYouTubeSection(opening: opening)
             }
             .padding(.horizontal, 20)

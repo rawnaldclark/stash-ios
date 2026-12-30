@@ -21,10 +21,13 @@ struct CommunitySection: View {
     var body: some View {
         let chart = community.posts.map { CommunityChart($0, nil, now: community.now) }
         VStack(alignment: .leading, spacing: 8) {
-            if let chart, !chart.isEmpty { FrontRow(posts: chart.posts, top: .header, open: { open(.post($0.id)) }) { header } } else {
+            if let chart, !chart.isEmpty { FrontRow(posts: chart.posts, top: .header, open: { open(.post($0.id)) }, post: { community.offering = .pick }) { header } } else {
                 header
                 Group {
-                    if chart != nil { CommunityCard.empty(nil, post: nil) } else if community.hasFailed { CommunityCard.failed { Task { await community.load() } } } else { FrontSkeleton(top: .header) .padding(.horizontal, -20) }
+                    if chart != nil { CommunityCard.empty(nil) { community.offering = .pick } } else if community.hasFailed {
+                        // There is always a way to post.
+                        CommunityCard.failed(retry: { Task { await community.load() } }, post: { community.offering = .pick })
+                    } else { FrontSkeleton(top: .header) .padding(.horizontal, -20) }
                 }
                 .padding(.horizontal, 20)
             }
@@ -39,6 +42,7 @@ struct CommunitySection: View {
         HStack {
             Text("Community").stashFont(.titleSmall).onCover().accessibilityAddTraits(.isHeader)
             Spacer()
+            Button("Post") { community.offering = .pick }.stashFont(.bodyStrong).onCover().buttonStyle(Pressed()).padding(.horizontal, 10).frame(minHeight: 44)
             Button("See all") { open(.all(.everything)) }.stashFont(.bodyStrong).onCover().buttonStyle(Pressed()).padding(.horizontal, 10).frame(minHeight: 44)
         }
         .padding(.leading, 20)
@@ -68,7 +72,7 @@ struct CommunityPage: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                     Group {
-                        if !front.isEmpty { FrontRow(posts: front, top: .title, above: clock, open: { opened = .post($0.id) }) { header } } else {
+                        if !front.isEmpty { FrontRow(posts: front, top: .title, above: clock, open: { opened = .post($0.id) }, post: { community.offering = .pick }) { header } } else {
                             header
                             if community.posts == nil, !community.hasFailed { FrontSkeleton(top: .title) }
                         }
@@ -112,8 +116,14 @@ struct CommunityPage: View {
             StageButton(icon: "chevron.left", label: "Back") { dismiss() }
             Text("Community").stashFont(.title).onCover().accessibilityAddTraits(.isHeader)
             Spacer()
+            Button { community.offering = .pick } label: {
+                Text("Post").stashFont(.bodyStrong).padding(.horizontal, 14).frame(minHeight: 34).background(Color(palette.background).opacity(0.6), in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color(palette.text).opacity(0.16)) }.frame(minHeight: 44)
+            }
+            .buttonStyle(Pressed())
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 8)
+        .padding(.trailing, 14)
     }
 
     /// The chips, which make room for the way back once they are at the top, on a ground that covers what goes by under them.
@@ -129,7 +139,7 @@ struct CommunityPage: View {
 
     @ViewBuilder private func rows(_ chart: CommunityChart?, hasFailed: Bool, without: Set<String>) -> some View {
         if let chart {
-            if chart.isEmpty { CommunityCard.empty(list, post: nil).padding(.horizontal, 20).padding(.top, 10) }
+            if chart.isEmpty { CommunityCard.empty(list) { community.offering = .pick }.padding(.horizontal, 20).padding(.top, 10) }
             let shown = chart.posts.filter { !without.contains($0.id) }
             if !shown.isEmpty, chart.rows.first?.rank != nil {
                 HStack(spacing: 0) {
@@ -143,7 +153,7 @@ struct CommunityPage: View {
                 label("Earlier")
                 ForEach(chart.earlier) { PostRow(post: $0, open: open) }
             }
-        } else if hasFailed { CommunityCard.failed { Task { await community.load(mine: list == .yours) } }.padding(.horizontal, 20).padding(.top, 10) } else {
+        } else if hasFailed { CommunityCard.failed(retry: { Task { await community.load(mine: list == .yours) } }).padding(.horizontal, 20).padding(.top, 10) } else {
             ForEach(0..<5, id: \.self) { _ in PostSkeleton().padding(.horizontal, 20).padding(.vertical, 8) }
         }
     }
@@ -193,7 +203,7 @@ struct PostRow: View {
 
     private var cover: some View {
         Button { community.playOrPause(post) } label: {
-            PostCover(post: post, side: 58)
+            PostCover(covers: post.covers, side: 58)
                 .overlay(alignment: .bottomTrailing) {
                     Group {
                         if community.starting == post.id { ProgressView().controlSize(.mini).tint(.white) } else {

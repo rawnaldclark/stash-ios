@@ -42,6 +42,7 @@ extension PlayerAction {
         case .queue: "music.note.list"
         case .save: "text.badge.plus"
         case .share: "square.and.arrow.up"
+        case .post: "globe"
         case .album: "square.stack"
         case .artist: "person"
         case .speed: "gauge.with.dots.needle.67percent"

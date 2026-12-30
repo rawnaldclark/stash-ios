@@ -96,6 +96,16 @@ public struct CommunityDraft: Equatable, Sendable {
     public let title: String
     public let covers: [String]
     public let songs: [SharedSong]
+
+    /// "Playlist · 24 songs", "Song · Slowdive".
+    public var facts: String { "\(kind.name) · \(kind == .song ? songs.first?.artist ?? "" : "\(songs.count) song\(songs.count == 1 ? "" : "s")")" }
+    /// What the listener agrees to by posting it, in Android's words.
+    public var promise: String {
+        let stays = "It stays up for 90 days, and you can take it down any time."
+        if kind == .song { return "Everyone with Community turned on will see this song. \(stays)" }
+        let what = songs.count == 1 ? "this song exactly as it is" : "these \(songs.count) songs exactly as they are"
+        return "Everyone with Community turned on will see \(what) now. Later changes to your \(kind == .mix ? "mix" : "playlist") won't show. \(stays)"
+    }
 }
 
 /// Why something in Community didn't go through, in Android's words.

@@ -22,6 +22,8 @@ private struct PlayerFace: View {
     @Environment(Downloads.self) private var downloads
     @Environment(Stations.self) private var stations
     @Environment(Pages.self) private var pages
+    @Environment(CommunityModel.self) private var community
+    @Environment(HomeLayout.self) private var layout
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
@@ -111,7 +113,7 @@ private struct PlayerFace: View {
     /// What this song and this app can do now.
     private func now(_ track: Track) -> PlayerBar.Now {
         let song = PageSong(track.title, by: track.artist, album: track.album)
-        return PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere)
+        return PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere, hasCommunity: layout.hasCommunity)
     }
 
     /// What isn't pinned, as far as the iPhone can do it.
@@ -147,6 +149,7 @@ private struct PlayerFace: View {
         case .queue: openQueue()
         case .save: sync.saving = Saving(track)
         case .share: pages.sharing = track
+        case .post: community.offering = .song(track)
         case .album: pages.view(.album, of: track)
         case .artist: pages.view(.artist, of: track)
         case .speed: isSettingSpeed = true

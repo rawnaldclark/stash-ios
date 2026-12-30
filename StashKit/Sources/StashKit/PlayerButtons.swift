@@ -3,7 +3,7 @@ import Foundation
 /// What the player can do with its song (Android's NowPlayingAction): a button in its top bar, or a row of its menu. They stand there in this order. Their names are what is
 /// kept, so none of them can be renamed.
 public enum PlayerAction: String, CaseIterable, Identifiable, Sendable {
-    case radio, lyrics, queue, save, share, album, artist, speed, sound, quality, download
+    case radio, lyrics, queue, save, share, post, album, artist, speed, sound, quality, download
     public var id: Self { self }
 
     /// How many fit in the bar on a small phone.
@@ -26,6 +26,7 @@ public enum PlayerAction: String, CaseIterable, Identifiable, Sendable {
         case .queue: "Queue"
         case .save: "Save to Playlist"
         case .share: "Share song"
+        case .post: "Post to Community"
         case .album: "View Album"
         case .artist: "View Artist"
         case .speed: "Playback speed"
@@ -73,8 +74,10 @@ public struct PlayerBar: Equatable, Sendable {
         public var hasAlbum: Bool, hasArtist: Bool
         /// The song is on this phone: a pinned Download only says so then.
         public var isHere: Bool
-        public init(hasRadio: Bool = true, streams: Bool = true, hasAlbum: Bool = true, hasArtist: Bool = true, isHere: Bool = false) {
-            (self.hasRadio, self.streams, self.hasAlbum, self.hasArtist, self.isHere) = (hasRadio, streams, hasAlbum, hasArtist, isHere)
+        /// Community is on.
+        public var hasCommunity: Bool
+        public init(hasRadio: Bool = true, streams: Bool = true, hasAlbum: Bool = true, hasArtist: Bool = true, isHere: Bool = false, hasCommunity: Bool = false) {
+            (self.hasRadio, self.streams, self.hasAlbum, self.hasArtist, self.isHere, self.hasCommunity) = (hasRadio, streams, hasAlbum, hasArtist, isHere, hasCommunity)
         }
 
         public func allows(_ action: PlayerAction) -> Bool {
@@ -83,6 +86,7 @@ public struct PlayerBar: Equatable, Sendable {
             case .album: hasAlbum
             case .artist: hasArtist
             case .quality: streams
+            case .post: hasCommunity
             default: true
             }
         }
@@ -93,6 +97,7 @@ public struct PlayerBar: Equatable, Sendable {
             case .album: return "This song names no album"
             case .artist: return "This song names no artist"
             case .quality: return "Nothing streams in Offline"
+            case .post: return "Community is turned off"
             default: return "Not available right now"
             }
         }
@@ -122,6 +127,6 @@ public struct PlayerBar: Equatable, Sendable {
         menu = PlayerAction.allCases.filter { now.allows($0) && (!pins.contains($0) || waiting.contains($0)) && !($0 == .download && now.isHere) }
     }
 
-    /// What can be pinned: all of it, also what this song or Offline hides now. A radio that this build doesn't have only while it is pinned.
-    public static func choices(_ pins: Set<PlayerAction>, _ now: Now) -> [PlayerAction] { PlayerAction.allCases.filter { $0 != .radio || now.hasRadio || pins.contains($0) } }
+    /// What can be pinned: all of it, also what this song or Offline hides now. A radio that this build doesn't have, and Community while it is off, only while they are pinned.
+    public static func choices(_ pins: Set<PlayerAction>, _ now: Now) -> [PlayerAction] { PlayerAction.allCases.filter { ($0 != .radio || now.hasRadio) && ($0 != .post || now.hasCommunity) || pins.contains($0) } }
 }

@@ -24,6 +24,22 @@ final class CommunityModel {
     /// The last song that played since Stash was opened, for Home's card about Community: only until the listener has answered it.
     private(set) var played: Track?
 
+    /// What the listener is about to post, or that they still have to pick it.
+    enum Offer: Identifiable {
+        case pick, song(Track), list(Shareable, String, isMix: Bool)
+        var id: String {
+            switch self {
+            case .pick: "pick"
+            case .song(let track): "song \(track.id)"
+            case .list(.playlist(let id), _, _): "playlist \(id)"
+            case .list(.mix(let id), _, _): "mix \(id)"
+            }
+        }
+    }
+    var offering: Offer?
+    /// A page of Community that something outside of it leads to: Home opens it.
+    var wanted: CommunityPlace?
+
     /// What asks the server, given the library's file.
     typealias Make = @MainActor (_ library: String) throws -> Community
     @ObservationIgnored private let make: Make
@@ -314,6 +330,49 @@ final class CommunityModel {
         saved.insert(post.id)
         await onChange()
         return playlist
+    }
+
+    // MARK: The listener's own
+
+    func draft(_ offer: Offer) async throws -> CommunityDraft {
+        guard let community else { throw CommunityTrouble.away }
+        switch offer {
+        case .pick: throw CommunityTrouble.noSongs
+        case .song(let track): return try await community.draft(library.current(track))
+        case .list(let what, let name, let isMix): return try await community.draft(what, as: name, isMix: isMix)
+        }
+    }
+    /// How many posts are left; nil when that can't be told now.
+    func room() async -> CommunityRoom? { try? await community?.room() }
+
+    /// Nil when it is up.
+    func post(_ draft: CommunityDraft, as name: String) async -> CommunityTrouble? {
+        guard let community else { return .away }
+        await community.turn(on: layout.hasCommunity)
+        do { _ = try await community.post(draft, as: name) } catch { return Self.trouble(error) }
+        library.message = "Posted to Community"
+        Task { await readAgain() }
+        return nil
+    }
+
+    func takeDown(_ post: CommunityPost) async -> Bool {
+        do {
+            guard let community else { throw CommunityTrouble.away }
+            try await community.takeDown(post.id)
+        } catch {
+            library.message = Self.trouble(error).text
+            return false
+        }
+        posts?.removeAll { $0.id == post.id }
+        mine?.removeAll { $0.id == post.id }
+        opened[post.id] = nil
+        library.message = "Post taken down"
+        Task { await readAgain() }
+        return true
+    }
+    private func readAgain() async {
+        await load()
+        if mine != nil { await load(mine: true) }
     }
 
     // MARK: Listening
