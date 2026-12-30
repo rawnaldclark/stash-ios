@@ -310,6 +310,7 @@ private struct SeekBar: View {
 /// Android's AmbientBackground: three soft lights in the album's colours turning slowly about the middle.
 private struct Ambient: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.ground) private var ground
     @Environment(\.album) private var album
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var turning = false
@@ -324,7 +325,7 @@ private struct Ambient: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                Color(ARGB(scheme == .light ? 0xFFF4F1FA : 0xFF06060C))
+                Color(ground == .light ? ARGB(0xFFF4F1FA) : ground.palette.background)
                 light(Self.orbs[0], album.roles.dom, unit: min(g.size.width, g.size.height))
                 light(Self.orbs[1], album.roles.vib, unit: min(g.size.width, g.size.height))
                 light(Self.orbs[2], album.roles.mut, unit: min(g.size.width, g.size.height))

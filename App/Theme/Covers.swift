@@ -134,12 +134,12 @@ extension Track {
 // MARK: The album's colour, app-wide
 
 struct AlbumLook: Equatable {
-    var roles = AlbumRoles.idle(light: false)
+    var roles = AlbumRoles.idle(on: .dark)
     var isPlaying = false
-    /// The cover they were read from; nil while nothing plays.
+    /// The playing song's cover, also where the app stays neutral; nil while nothing plays.
     var cover: CoverPalette?
-    /// The same on a dark ground.
-    var onDark: AlbumLook { AlbumLook(roles: cover?.roles(light: false) ?? .idle(light: false), isPlaying: isPlaying, cover: cover) }
+    /// In the song's colours, whatever the app wears: the player's own parts.
+    func ofSong(on ground: ThemeGround) -> AlbumLook { AlbumLook(roles: cover?.roles(on: ground) ?? .idle(on: ground), isPlaying: isPlaying, cover: cover) }
     var accent: Color { Color(roles.accent) }
     var onAccent: Color { Color(roles.onAccent) }
     var ink: Color { Color(roles.ink) }
@@ -158,13 +158,14 @@ extension EnvironmentValues {
 /// Follows the current song's cover and fades from one album's colours to the next.
 private struct FollowsAlbum: ViewModifier {
     let player: Player
-    @Environment(\.colorScheme) private var scheme
+    @Environment(ThemeChoice.self) private var theme: ThemeChoice?
+    @Environment(\.ground) private var ground
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cover: CoverPalette?
 
     func body(content: Content) -> some View {
-        let light = scheme == .light
-        let look = AlbumLook(roles: cover?.roles(light: light) ?? .idle(light: light), isPlaying: player.isPlaying, cover: cover)
+        let worn = theme?.followsSong == false ? nil : cover
+        let look = AlbumLook(roles: worn?.roles(on: ground) ?? .idle(on: ground), isPlaying: player.isPlaying, cover: cover)
         content
             .environment(\.album, look)
             .animation(.easeInOut(duration: reduceMotion ? 0.2 : 0.8), value: look)
@@ -175,6 +176,14 @@ private struct FollowsAlbum: ViewModifier {
     }
 }
 
+/// The song's colours, also where the listener keeps the rest of the app neutral.
+private struct WearsTheSong: ViewModifier {
+    @Environment(\.ground) private var ground
+    @Environment(\.album) private var album
+    func body(content: Content) -> some View { content.environment(\.album, album.ofSong(on: ground)) }
+}
+
 extension View {
     func followsAlbum(of player: Player) -> some View { modifier(FollowsAlbum(player: player)) }
+    func wearsTheSong() -> some View { modifier(WearsTheSong()) }
 }

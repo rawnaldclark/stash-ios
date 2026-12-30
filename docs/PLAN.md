@@ -49,6 +49,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 10. **Full art (built).** On at first, as on Android: the player's cover across the whole width, melting into its own colour behind the controls. The button beside the dots brings the square back;
     Settings › Appearance has its zoom, its drift and what it melts into. The album's back and inside pages, which take turns on Android, aren't there yet. In the light look the clock at the
     top of the screen stays dark.
+11. **Theme (built).** Settings › Appearance: dark, light or as the phone is; pure black in the dark, on at first as on Android; and album colours, or a neutral app with only the player in them.
 
 Later: sound (loudness, tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

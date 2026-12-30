@@ -104,7 +104,7 @@ private struct DiscoverCard: View {
     }
 
     var body: some View {
-        let cover = mixes.cover(of: mix), roles = colours?.roles(light: false) ?? .idle(light: false)
+        let cover = mixes.cover(of: mix), roles = colours?.roles(on: .dark) ?? .idle(on: .dark)
         ZStack(alignment: .trailing) {
             Button(action: open) {
                 DiscoverFrame(cover: cover) {
@@ -184,7 +184,7 @@ private struct BuildingCard: View {
         DiscoverFrame(cover: nil) {
             RoundedRectangle(cornerRadius: 10).fill(Color(Palette.dark.elevated)).frame(width: 80, height: 80)
                 .overlay { RoundedRectangle(cornerRadius: 10).fill(.white.opacity(isLit ? 0.14 : 0.04)) }
-            DiscoverText(above: "Updated daily", title: "Building your Daily Discover…", below: "Fresh finds from what you listen to.", ink: Color(AlbumRoles.idle(light: false).ink))
+            DiscoverText(above: "Updated daily", title: "Building your Daily Discover…", below: "Fresh finds from what you listen to.", ink: Color(AlbumRoles.idle(on: .dark).ink))
                 .padding(.leading, 14)
             Spacer(minLength: 0)
         }

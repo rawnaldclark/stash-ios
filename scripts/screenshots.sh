@@ -143,6 +143,9 @@ shot dark-radio-adding 9 -tab library -demo YES -online YES -radio sheet -ask ad
 shot dark-radio-player 9 -tab library -demo YES -online YES -radio YES -sheet player
 shot dark-settings-radio 5 -tab settings -page playback -online YES -radio none
 shot dark-settings-appearance 5 -tab settings -page appearance
+shot dark-library-grey 4 -tab library -demo YES -pureBlack NO
+shot dark-library-neutral 4 -tab library -demo YES -albumColours NO
+shot dark-asks-for-light 4 -tab library -demo YES -theme light
 shot dark-settings-crossfade 5 -tab settings -page playback -online YES -radio none -crossfade YES -crossfadeSeconds 8
 # Your listening.
 shot dark-home-listening 14 -tab home -demo YES -own YES -heard YES

@@ -39,6 +39,7 @@ struct Shell: View {
                 // While songs are picked, what can be done with them takes their place.
                 if playing, !pages.isPicking {
                     MiniPlayer(open: { playerOpen = true }, openQueue: { queueOpen = true })
+                        .wearsTheSong()
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
                 if !pages.isPicking { TabBar(selection: $tab) }

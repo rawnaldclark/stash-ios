@@ -11,6 +11,7 @@ struct StashApp: App {
     @State private var sound: Sound
     @State private var crossfading: Crossfading
     @State private var fullArt: FullArtChoice
+    @State private var theme: ThemeChoice
     @State private var stations: Stations
     @State private var listening: Listening
     @State private var accounts: Accounts
@@ -99,6 +100,8 @@ struct StashApp: App {
         _crossfading = State(initialValue: crossfading)
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
+        let theme = ThemeChoice()
+        _theme = State(initialValue: theme)
         #if DEBUG
         let stations = DebugLaunch.stations(player, library, streams) ?? .built(player, library, streams)
         #else
@@ -174,6 +177,7 @@ struct StashApp: App {
             sound.read()
             crossfading.read()
             fullArt.read()
+            theme.read()
             stations.read()
             listening.read()
             player.restore()
@@ -193,6 +197,8 @@ struct StashApp: App {
                 .environment(sound)
                 .environment(crossfading)
                 .environment(fullArt)
+                .environment(theme)
+                .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
                 .environment(listening)
                 .environment(accounts)

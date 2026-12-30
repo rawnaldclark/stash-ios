@@ -175,13 +175,13 @@ struct CoverLine: View {
     @Environment(Player.self) private var player
     @Environment(LyricsModel.self) private var lyrics
     @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.ground) private var ground
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let size: CGFloat = 28
 
     var body: some View {
         // Behind the words the cover fades into the page, so that no picture swallows them.
-        let page = Color(ARGB(scheme == .light ? 0xFFF4F1FA : 0xFF06060C))
+        let page = Color(ground == .light ? ARGB(0xFFF4F1FA) : ground.palette.background)
         ZStack(alignment: .bottomLeading) {
             LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.72), location: 0.55), .init(color: page.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom).opacity(isOnFullArt ? 0 : 1)
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isPlaying)) { Line(date: $0.date, rows: rows, reduceMotion: reduceMotion) }.padding(16)
