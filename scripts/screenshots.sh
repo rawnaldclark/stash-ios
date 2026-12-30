@@ -93,7 +93,7 @@ shot dark-diagnostics 7 -tab settings -page diagnostics -accounts YES -demo YES 
 shot dark-downloads-spent 6 -tab sync -accounts YES -connected YES -pretend slow -page downloads -lossless spent
 shot dark-signin-spotify 12 -tab settings -page accounts -signin spotify
 shot dark-signin-youtube 12 -tab settings -page accounts -signin youtubeMusic
-shot dark-community-invite 14 -tab home -demo YES -heard YES -invite YES
+shot dark-community-invite 9 -tab home -demo YES -invite YES
 shot dark-home-community 10 -tab home -demo YES -community YES
 shot dark-community 8 -tab home -demo YES -community YES -posts everything
 shot dark-community-new 8 -tab home -demo YES -community YES -posts new
