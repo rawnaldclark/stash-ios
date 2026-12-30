@@ -26,7 +26,7 @@ final class Covers: @unchecked Sendable {
     /// The colours of a cover, from a 32 by 32 copy, as Android and the web read it.
     func palette(_ name: String) -> CoverPalette? { load(name, side: 64).flatMap { Self.palette(of: $0) } }
 
-    static func palette(of image: UIImage) -> CoverPalette? { pixels(of: image).map { CoverPalette(pixels: $0) } }
+    static func palette(of image: UIImage) -> CoverPalette? { pixels(of: image).flatMap { CoverPalette(pixels: $0) } }
 
     /// The lowest part of a picture, for what Full art melts into.
     static func foot(of image: UIImage) -> [ARGB] { (pixels(of: image) ?? []).suffix(64).map(ARGB.init) }
