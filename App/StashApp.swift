@@ -674,7 +674,12 @@ enum PretendLastFm {
             if how == "waits", page > 1 { try await Task.sleep(for: .seconds(600)) }
             var all: [(at: Int, song: Int)] = []
             for day in from / 86_400...to / 86_400 {
-                for n in 0..<(6 + day * 7 % 6) { all.append((day * 86_400 + [13, 17, 22, 23, 2, 3][(day + n) % 6] * 3600 + n * 240, (day * 3 + n * n) % (n % 2 == 0 ? 3 : 10))) }
+                let hours = [13, 17, 22, 23, 2, 3], count = 6 + day * 7 % 6
+                for n in 0..<count {
+                    let hour: Int = hours[(day + n) % 6], most: Int = n % 2 == 0 ? 3 : 10
+                    let at: Int = day * 86_400 + hour * 3600 + n * 240, song: Int = (day * 3 + n * n) % most
+                    all.append((at, song))
+                }
             }
             all = all.filter { (from...to).contains($0.at) }.sorted { $0.at > $1.at }
             let shown = all.dropFirst((page - 1) * limit).prefix(limit).map { play -> [String: Any] in
