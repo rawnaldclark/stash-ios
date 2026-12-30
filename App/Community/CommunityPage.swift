@@ -3,12 +3,13 @@ import SwiftUI
 
 /// What of Community opens as a page.
 enum CommunityPlace: Hashable {
-    case all(CommunityList), post(String), station(String)
+    case all(CommunityList), post(String), station(String), mine
     @ViewBuilder @MainActor var page: some View {
         switch self {
         case .all(let list): CommunityPage(list: list)
         case .post(let id): PostPage(id: id)
         case .station(let id): StationPage(id: id)
+        case .mine: YourStationPage()
         }
     }
 }
@@ -134,6 +135,17 @@ struct CommunityPage: View {
             StageButton(icon: "chevron.left", label: "Back") { dismiss() }
             Text("Community").stashFont(.title).onCover().accessibilityAddTraits(.isHeader)
             Spacer()
+            if onAir.isPossible {
+                Button { onAir.goLive() } label: {
+                    HStack(spacing: 6) {
+                        if onAir.isGoing { ProgressView().controlSize(.mini) } else { LiveDot(side: 7) }
+                        Text(onAir.isMineOn ? "On the air" : "Go live").stashFont(.bodyStrong)
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 34).background(Color(palette.background).opacity(0.6), in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color(palette.text).opacity(0.16)) }.frame(minHeight: 44)
+                }
+                .buttonStyle(Pressed())
+            }
             Button { community.offering = .pick } label: {
                 Text("Post").stashFont(.bodyStrong).padding(.horizontal, 14).frame(minHeight: 34).background(Color(palette.background).opacity(0.6), in: Capsule())
                     .overlay { Capsule().strokeBorder(Color(palette.text).opacity(0.16)) }.frame(minHeight: 44)

@@ -66,6 +66,16 @@ final class RoomLookTests: XCTestCase {
         XCTAssertEqual(now(["", "Maya"], me: 1, air: ["station": "Station1"]).ask.title, "Request a song")
     }
 
+    func testCohosts() {
+        let room = now(["Rae", "Maya", "Lee", "Jo"], me: 1, air: ["station": "Station1", "listeners": 3, "cohosts": ["m3"]])
+        XCTAssertEqual(room.everyone.map(\.id), ["m0", "m3", "m2", "m1"], "co-hosts stand beside the host")
+        XCTAssertTrue(room.isCohost("m3"))
+        XCTAssertFalse(room.isInHands("m2"), "a listener has nobody in hand")
+        XCTAssertNil(room.toAnswerWords)
+        XCTAssertEqual(now(["Rae", "Maya"], suggestions: ["m1", "m1"]).toAnswerWords, "2 songs suggested")
+        XCTAssertNil(now(["Rae", "Maya"], me: 1, suggestions: ["m1"]).toAnswerWords)
+    }
+
     func testNotices() {
         let guest = now(["Rae", "Maya"], me: 1)
         XCTAssertEqual(guest.notice(isPlaying: true), .otherVersion)

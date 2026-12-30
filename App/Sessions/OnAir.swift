@@ -21,6 +21,16 @@ final class OnAir {
     private(set) var tuning: String?
     /// The first time ever: who will see the listener's name is said before.
     var naming: Station?
+    /// What the listener is asked before their first session: `SessionSheet.goLive`.
+    private(set) var form = Form(host: "")
+    struct Form: Equatable { var station: Station?; var host: String }
+    /// Their station is on its way to the air.
+    private(set) var isGoing = false
+    /// Something of their station is being changed.
+    private(set) var isSaving = false
+    private(set) var hasMineFailed = false
+    /// Their own station was asked for: [mine] says that there is none.
+    private(set) var knowsMine = false
     /// The station of the session just left, while it's asked how it was.
     var parting: Leaving?
     struct Leaving: Identifiable, Equatable { let id: String, name: String }
@@ -50,7 +60,7 @@ final class OnAir {
         sessions.onListened = { [weak self] station in self?.change(station) { $0.heard() } }
     }
 
-    private func forget() { (live, followed, soon, mine, opened, hasFailed, loadedAt, parting) = (nil, [], [], nil, [:], false, .distantPast, nil) }
+    private func forget() { (live, followed, soon, mine, opened, hasFailed, loadedAt, parting, knowsMine, hasMineFailed) = (nil, [], [], nil, [:], false, .distantPast, nil, false, false) }
     private func change(_ id: String, _ work: (Station) -> Station) {
         func changed(_ all: [Station]) -> [Station] { all.map { $0.id == id ? work($0) : $0 } }
         live = live.map(changed)
@@ -85,7 +95,7 @@ final class OnAir {
                 // Each of these stays as it was when it can't be read.
                 if let found = try? await kit.followed() { followed = found }
                 guard all else { return }
-                do { mine = try await kit.myStation() } catch {}
+                await loadMine()
                 if let found = try? await kit.upcoming() { soon = found }
                 // Turned off meanwhile.
                 if !layout.hasCommunity { forget() }
@@ -196,6 +206,93 @@ final class OnAir {
                 change(station.id) { $0.counted(up: station.up, down: station.down, mine: station.myVote).heard(trouble == .listenFirst ? false : $0.isHeard) }
                 library.message = trouble.stationText
             }
+        }
+    }
+
+    // MARK: The listener's own station
+
+    /// It is on the air now, from this phone.
+    var isMineOn: Bool { sessions.now.map { !$0.isPrivate && $0.isHost } ?? false }
+    /// Going live can be offered: Community is on, and the server has sessions.
+    var isPossible: Bool { layout.hasCommunity && isOn == true }
+
+    func loadMine() async {
+        guard let kit = community.kit, layout.hasCommunity else { return }
+        await kit.turn(on: true)
+        do { (mine, knowsMine, hasMineFailed) = (try await kit.myStation(), true, false) } catch { hasMineFailed = !knowsMine }
+    }
+
+    /// On the air: at once for whoever has a station, else after a sheet that names it.
+    func goLive() {
+        if isMineOn { return sessions.wantsPlayer = true }
+        if let now = sessions.now { return library.message = now.isPrivate ? "End your private session first" : "Leave this session first" }
+        guard let kit = community.kit, !isGoing else { return }
+        isGoing = true
+        Task {
+            defer { isGoing = false }
+            do {
+                mine = try await kit.myStation()
+                knowsMine = true
+                if let mine { await go(mine) } else {
+                    form = Form(host: sessions.name)
+                    sessions.says(nil)
+                    sessions.sheet = .goLive
+                }
+            } catch { library.message = Self.trouble(error).stationText }
+        }
+    }
+    /// From the sheet, which stays until it is on the air.
+    func goLive(name: String, host: String, vibe: String) {
+        let edit = StationEdit(name: name.trimmingCharacters(in: .whitespacesAndNewlines), host: host.trimmingCharacters(in: .whitespacesAndNewlines), vibe: vibe.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let kit = community.kit, !isGoing, edit.name?.isEmpty == false else { return }
+        (isGoing, form.host) = (true, host)
+        sessions.says(nil)
+        if let host = edit.host, !host.isEmpty { sessions.name = host }
+        Task {
+            defer { isGoing = false }
+            do {
+                let station: Station
+                // It was made, and only didn't get on the air.
+                if let had = form.station {
+                    let isSame = edit.name == had.name && edit.host == had.host ?? "" && edit.vibe == had.vibe ?? ""
+                    station = isSame ? had : try await kit.change(station: had.id, edit)
+                } else { station = try await kit.makeStation(edit) }
+                (mine, knowsMine, form.station) = (station, true, station)
+                await go(station)
+            } catch { sessions.says(Self.trouble(error).stationText) }
+        }
+    }
+    private func go(_ station: Station) async {
+        guard await sessions.goLive(station.id, as: station.host) else { return }
+        sessions.wantsPlayer = true
+        loadedAt = .distantPast
+    }
+
+    func change(_ edit: StationEdit) {
+        guard let kit = community.kit, let station = mine, !isSaving else { return }
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                let changed = try await kit.change(station: station.id, edit)
+                mine = changed
+                change(station.id) { old in changed.id == old.id ? changed : old }
+            } catch { library.message = Self.trouble(error).stationText }
+        }
+    }
+    /// True once it is gone. A session of it that runs ends by the server's word.
+    func deleteMine() async -> Bool {
+        guard let kit = community.kit, let station = mine, !isSaving else { return false }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await kit.delete(station: station.id)
+            mine = nil
+            live = live?.filter { $0.id != station.id }
+            return true
+        } catch {
+            library.message = Self.trouble(error).stationText
+            return false
         }
     }
 }

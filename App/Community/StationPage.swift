@@ -14,6 +14,7 @@ struct StationPage: View {
     @State private var tries = 0
     @State private var clock = 0.0
     @State private var width = 0.0
+    @State private var isMineOpen = false
 
     var body: some View {
         Group {
@@ -38,6 +39,7 @@ struct StationPage: View {
         .background { GeometryReader { Color(palette.background).ignoresSafeArea().preference(key: Clock.self, value: $0.safeAreaInsets.top) } }
         .onPreferenceChange(Clock.self) { clock = $0 }
         .stashPage()
+        .navigationDestination(isPresented: $isMineOpen) { YourStationPage() }
         .onChange(of: layout.hasCommunity) { if !layout.hasCommunity { dismiss() } }
         .onChange(of: phase) { _, now in if now == .active { tries += 1 } }
         .task(id: tries) {
@@ -102,7 +104,11 @@ struct StationPage: View {
                 .disabled(live.isFull || onAir.tuning != nil)
                 .opacity(live.isFull ? 0.6 : 1)
             }
-            if !station.isMine { FollowButton(station: station) }
+            if station.isMine {
+                Button { isMineOpen = true } label: {
+                    Text("Your station").stashFont(.bodyStrong).foregroundStyle(Color(palette.text)).padding(.horizontal, 20).frame(minHeight: 48).overlay { Capsule().strokeBorder(Color(palette.text).opacity(0.28)) }
+                }
+            } else { FollowButton(station: station) }
             Spacer(minLength: 0)
             StationScore(score: station.score)
         }

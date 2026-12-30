@@ -9,7 +9,10 @@ struct LiveList: View {
     var body: some View {
         if onAir.isOn == false { card("icloud.slash", "Sessions isn't available right now", "Check back later.") } else if let live = onAir.live {
             let followed = live.filter(\.isFollowed), others = live.filter { !$0.isFollowed }
-            if live.isEmpty { card("dot.radiowaves.left.and.right", "Nobody's live right now", "Follow a station to see it on Home when it's live.") }
+            if live.isEmpty {
+                CommunityCard(icon: "dot.radiowaves.left.and.right", title: "Nobody's live right now", words: "Go live and be the first on the air.", action: onAir.isMineOn ? "On the air" : "Go live", act: { onAir.goLive() })
+                    .padding(.horizontal, 20).padding(.top, 10)
+            }
             rows(followed, "Stations you follow")
             // With none of those there is one list, of whoever is live.
             rows(others, followed.isEmpty ? "Live now" : "Everyone live")
@@ -34,7 +37,7 @@ struct LiveList: View {
         let resting = onAir.followed.filter { $0.live == nil && !$0.isMine }, known = Set(resting.map(\.id)), soon = onAir.soon.filter { !known.contains($0.id) }
         if onAir.mine != nil || !resting.isEmpty {
             LiveHeading(title: "Your stations")
-            if let mine = onAir.mine { StationRow(station: mine, words: "Your station") { open(.station(mine.id)) } }
+            if let mine = onAir.mine { StationRow(station: mine, words: "Your station") { open(.mine) } }
             ForEach(resting) { station in
                 StationRow(station: station, words: station.nextWords(now: onAir.now).map { "Next on the air: \($0)" } ?? "Off air") { open(.station(station.id)) }
             }

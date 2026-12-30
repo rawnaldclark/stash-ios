@@ -28,8 +28,25 @@ extension RoomNow {
 
     /// The host first, then the others as they came.
     public var everyone: [RoomMember] { members.filter { $0.id == host } + others }
-    /// Everyone but the host.
-    public var others: [RoomMember] { members.filter { $0.id != host }.sorted { $0.joinedAt < $1.joinedAt } }
+    /// Everyone but the host: the co-hosts first.
+    public var others: [RoomMember] {
+        let all = members.filter { $0.id != host }.sorted { $0.joinedAt < $1.joinedAt }
+        return all.filter { isCohost($0.id) } + all.filter { !isCohost($0.id) }
+    }
+    public func isCohost(_ member: String) -> Bool { air?.cohosts.contains(member) == true }
+    public static let mostCohosts = 3
+    /// The host of a public session makes co-hosts of listeners and sends them away; nobody else does, and nobody themselves.
+    public func isInHands(_ member: String) -> Bool { role == .host && member != me && member != host }
+    public var hasRoomForCohost: Bool { (air?.cohosts.count ?? 0) < Self.mostCohosts }
+
+    /// What waits for this phone's word: friends' suggestions, or a public session's requests, which its co-hosts answer too.
+    public var toAnswer: [RoomWish] { isPrivate ? (isHost ? suggestions : []) : role == .host || role == .cohost ? requests : [] }
+    /// "2 songs suggested", "1 request waiting".
+    public var toAnswerWords: String? {
+        let n = toAnswer.count
+        if n == 0 { return nil }
+        return isPrivate ? (n == 1 ? "1 song suggested" : "\(n) songs suggested") : n == 1 ? "1 request waiting" : "\(n) requests waiting"
+    }
 
     /// "You, Lee and 8 more": who is there besides the host. This phone comes first.
     public var crowdWords: String {

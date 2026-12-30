@@ -36,6 +36,14 @@ final class Sessions {
             session.letGuestsAdd(guestsAdd)
         }
     }
+    /// The listener's own station: requests go straight into the queue, in every session.
+    var takesAll: Bool {
+        didSet {
+            guard takesAll != oldValue else { return }
+            defaults.set(takesAll, forKey: "sessionTakesAll")
+            session.takeAll(takesAll)
+        }
+    }
     /// What the others see. The same that Share mix and Community use.
     var name: String {
         get { defaults.string(forKey: "shareName") ?? "" }
@@ -62,10 +70,12 @@ final class Sessions {
     init(library: Library, player: Player, stations: Stations, community: CommunityModel? = nil, defaults: UserDefaults = .standard, send: @escaping Send, dial: @escaping RoomLine.Dial, clock: RoomClock = .usual) {
         (self.library, self.player, self.defaults) = (library, player, defaults)
         guestsAdd = defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true
+        takesAll = defaults.bool(forKey: "sessionTakesAll")
         site = RoomSite(send: send)
         var needs = RoomSession.Needs()
         needs.name = { defaults.string(forKey: "shareName") }
         needs.guestsAdd = { defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true }
+        needs.takesAll = { defaults.bool(forKey: "sessionTakesAll") }
         needs.playsRadioAfter = { stations.followsQueue && stations.isPossible }
         let heard = Heard()
         if let community {
@@ -78,7 +88,7 @@ final class Sessions {
         seat.session = session
         heard.tell = { [weak self] in self?.onListened($0) }
         session.onStage = { [weak self] in self?.takes($0) }
-        session.onWords = { [weak self] words in if self?.sheet == .start { self?.trouble = words } else { self?.library.message = words } }
+        session.onWords = { [weak self] words in if self?.sheet == .start || self?.sheet == .goLive { self?.trouble = words } else { self?.library.message = words } }
         session.onDeed = { [weak self] deed in self?.adds(self?.now?.isPrivate == false && deed.kind == .joined ? .joined : .did(deed), of: deed.member, deed.name) }
         session.onReaction = { [weak self] from, face in
             self?.rises(face, from)
@@ -152,6 +162,19 @@ final class Sessions {
         session.join(code)
         return await isIn(code)
     }
+    /// The listener's own station on the air, with what plays now.
+    func goLive(_ station: String, as name: String?) async -> Bool {
+        trouble = nil
+        await session.goLive(station, as: name)
+        for _ in 0..<200 {
+            if let now, now.isHost, !now.isPrivate { return true }
+            if stage == .idle { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+    /// Why the listener's station isn't on the air, for the sheet that is open for it.
+    func says(_ words: String?) { trouble = words }
     /// A station's session.
     func tuneIn(_ code: String, station: String) async -> Bool {
         if now?.code == code { return true }

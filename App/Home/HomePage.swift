@@ -115,7 +115,7 @@ struct HomePage: View {
         #if DEBUG
         .onChange(of: posts.played) { invite() }
         // `-posts everything`, `yours` or a post's name: a page of Community.
-        .task { if let name = UserDefaults.standard.string(forKey: "posts") { community = CommunityList(rawValue: name).map { .all($0) } ?? (name.hasPrefix("Station") ? .station(name) : .post(name)) } }
+        .task { if let name = UserDefaults.standard.string(forKey: "posts") { community = CommunityList(rawValue: name).map { .all($0) } ?? (name == "mine" ? .mine : name.hasPrefix("Station") ? .station(name) : .post(name)) } }
         // `-offer pick`, `song` or `mix`: what would be posted.
         .task(id: mixes.all.last?.state == .ready) {
             switch UserDefaults.standard.string(forKey: "offer") {

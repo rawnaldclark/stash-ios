@@ -75,6 +75,8 @@ public struct Station: Identifiable, Equatable, Sendable {
         leavesAt = date(answer["deleteAt"])
     }
 
+    /// Its page, for whoever has no Stash too.
+    public var link: String { StashLinks.station(id) }
     public var score: Int { up - down }
     /// Whom a sentence names: the host, else the station.
     public var hostName: String { host ?? name }
@@ -99,6 +101,15 @@ public struct Station: Identifiable, Equatable, Sendable {
         calendar.timeZone = zone
         let words = time.string(from: next.start).replacingOccurrences(of: "\u{202F}", with: " ")
         return calendar.isDate(next.start, inSameDayAs: now) ? words : "\(day.string(from: next.start)) \(words)"
+    }
+
+    /// The day on which the server takes it away, if its host doesn't go live before: "Wed, Jan 6".
+    public func leavesWords(zone: TimeZone = .current, locale: Locale = .current) -> String? {
+        guard let leavesAt else { return nil }
+        let day = DateFormatter()
+        (day.timeZone, day.locale) = (zone, locale)
+        day.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        return day.string(from: leavesAt)
     }
 
     /// As if [vote] were the listener's now, or as the server counts them.
@@ -288,11 +299,14 @@ extension Community {
         guard let key = key() else { return nil }
         return try await learn { try await ask("stations/mine", key: key)["station"].flatMap(Station.init) }
     }
-    /// Its id.
-    public func makeStation(_ edit: StationEdit) async throws -> String {
+    public func makeStation(_ edit: StationEdit) async throws -> Station {
         try await learn {
-            guard let id = try await ask("stations", "POST", key: try madeKey(), edit.fields)["id"]?.text else { throw CommunityTrouble.away }
-            return id
+            let answer = try await ask("stations", "POST", key: try madeKey(), edit.fields)
+            // The server says only its id.
+            func text(_ words: String?) -> JSON { words.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }.map(JSON.string) ?? .null }
+            let made: [String: JSON] = ["id": answer["id"] ?? .null, "name": text(edit.name), "hostName": text(edit.host), "vibe": text(edit.vibe), "mine": .bool(true), "heard": .bool(true)]
+            guard let station = Station(.object(made)) else { throw CommunityTrouble.away }
+            return station
         }
     }
     public func change(station id: String, _ edit: StationEdit) async throws -> Station {

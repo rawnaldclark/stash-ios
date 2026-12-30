@@ -72,6 +72,7 @@ struct SessionBar<Songs: View>: View {
     /// Leaving and ending stand last, where a thumb that slips from Invite doesn't reach them.
     @ViewBuilder private var menu: some View {
         Button("Invite", systemImage: "person.badge.plus") { sessions.sheet = .invite }
+        if room.role == .cohost { Button("Skip this song", systemImage: "forward.end") { sessions.session.next() } }
         if room.song != nil, player.current != nil { Menu("Song options", systemImage: "music.note") { songs } }
         if let fullArt { Button(fullArt ? "Standard art" : "Full art", systemImage: fullArt ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", action: toggleArt) }
         Divider()
@@ -268,7 +269,7 @@ private struct RoomPeek: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let waiting = room.isHost && room.isPrivate ? room.suggestions.count : 0
+        let waiting = room.toAnswer.count
         VStack(spacing: 0) {
             Button(action: toggle) {
                 VStack(spacing: 0) {
@@ -284,7 +285,7 @@ private struct RoomPeek: View {
                         if waiting > 0 {
                             Text(verbatim: "\(waiting)").font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption)).foregroundStyle(RoomInk.letters)
                                 .padding(.horizontal, 8).padding(.vertical, 2).background(RoomInk.of("requests"), in: Capsule()).padding(.leading, 8)
-                                .accessibilityLabel(waiting == 1 ? "1 song suggested" : "\(waiting) songs suggested")
+                                .accessibilityLabel(room.toAnswerWords ?? "")
                         }
                         HStack(spacing: 2) {
                             if size <= .xxLarge { Text(isUp ? "Close" : "Room").font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption)) }
@@ -414,7 +415,7 @@ private struct RoomBody: View {
             }
             upNext.padding(.top, 14)
             if let words = room.guestSongs { Text(verbatim: words).stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 6).padding(.leading, 2) }
-            if room.isHost, room.isPrivate { guests.padding(.top, 4) }
+            if room.isPrivate ? room.isHost : room.role == .host || room.role == .cohost { guests.padding(.top, 4) }
             CrowdBand(room: room) { sessions.sheet = .everyone }.padding(.top, 10)
             if room.isPrivate, !isAlone { InviteCard(code: room.code) { sessions.sheet = .invite }.padding(.top, 10) }
             if !room.isPrivate, let station = onAir.here { RoomStation(station: station) { sessions.sheet = .about }.padding(.top, 10) }
@@ -459,11 +460,11 @@ private struct RoomBody: View {
     }
 
     private var guests: some View {
-        let waiting = room.suggestions.count
-        return Button { sessions.sheet = .guests } label: {
+        let words = room.toAnswerWords
+        return Button { sessions.sheet = room.isPrivate ? .guests : .requests } label: {
             HStack(spacing: 10) {
-                Text(verbatim: waiting > 0 ? (waiting == 1 ? "1 song suggested" : "\(waiting) songs suggested") : room.guestsAdd ? "Guests' songs go straight in" : "You approve guests' songs first")
-                    .font(waiting > 0 ? StashFont.bodyStrong.font : StashFont.body.font).foregroundStyle(Color(waiting > 0 ? palette.text : palette.textSecondary))
+                let quiet = room.isPrivate ? (room.guestsAdd ? "Guests' songs go straight in" : "You approve guests' songs first") : room.air?.takesAll == true ? "Requests play automatically" : "No requests waiting"
+                Text(verbatim: words ?? quiet).font(words != nil ? StashFont.bodyStrong.font : StashFont.body.font).foregroundStyle(Color(words != nil ? palette.text : palette.textSecondary))
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.textSecondary))
             }
