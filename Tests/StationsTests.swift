@@ -17,7 +17,7 @@ final class StationsTests: XCTestCase {
         defaults = UserDefaults(suiteName: "stations-tests")!
         defaults.removePersistentDomain(forName: "stations-tests")
         library = Library(folder: folder)
-        streams = Streams(source: nil, defaults: defaults, finder: StreamFinder(tidal: nil, youtube: { _ in throw SoundProblem.noMatch }, send: { _ in throw URLError(.notConnectedToInternet) },
+        streams = Streams(source: nil, defaults: defaults, finder: StreamFinder(tidal: nil, youtube: { _, _ in throw SoundProblem.noMatch }, send: { _ in throw URLError(.notConnectedToInternet) },
                                                                                  cache: SongCache(folder: folder.appending(path: "Songs"), limit: 1 << 20)), watchesNetwork: false)
         streams.isOnline = true
         player = Player(library: library, streams: streams, rule: PlaybackTests.rule)

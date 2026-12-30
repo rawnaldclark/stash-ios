@@ -71,9 +71,9 @@ final class Streams {
         cacheLimit = limit
         self.finder = finder ?? {
             let youtube = YouTubeSound(send: Downloads.youTube)
-            return StreamFinder(tidal: source, youtube: { song in
+            return StreamFinder(tidal: source, youtube: { song, again in
                 let video = try await youtube.video(of: song)
-                var file = try await youtube.file(of: video)
+                var file = try await youtube.file(of: video, again: again)
                 file.video = video
                 return file
             }, send: Downloads.plain,

@@ -84,6 +84,20 @@ final class YouTubeSoundTests: XCTestCase {
         XCTAssertEqual(asked, ["search", "search", "search all"])
     }
 
+    /// An address that stopped working: the apps that gave nothing yet come first, those that did last.
+    func testAskedAgainAnotherAppGivesTheFile() async throws {
+        for (app, url) in [("IOS_PRODUCER", "p"), ("VISIONOS", "v"), ("ANDROID_VR", "a")] { await youtube.set(app, Self.playable("https://\(url).example/aac")) }
+        await youtube.set("IOS", Self.refused("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot"))
+        await youtube.set("file", 206, "x")
+        let sound = sound()
+        var hosts: [String?] = []
+        for again in [false, true, true, true, false] { hosts.append(try await sound.file(of: "dQw4w9WgXcQ", again: again).url.host) }
+        XCTAssertEqual(hosts, ["p.example", "v.example", "a.example", "p.example", "p.example"])
+        // Another song starts with the app that served last, and knows nothing of this one's.
+        let other = try await sound.file(of: "aaaaaaaaaaa", again: true)
+        XCTAssertEqual(other.url.host, "p.example")
+    }
+
     func testAYouTubeSongIsItsOwnVideo() async throws {
         let id = try await sound().video(of: wanted("T", "A", service: "youtubeMusic", id: "dQw4w9WgXcQ"))
         XCTAssertEqual(id, "dQw4w9WgXcQ")

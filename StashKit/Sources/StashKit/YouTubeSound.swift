@@ -39,6 +39,8 @@ public actor YouTubeSound {
     /// The app that last gave a file goes first.
     private var first = 0
     private var quietUntil = Date.distantPast
+    /// The apps whose files of a video were given out since it was last asked for afresh.
+    private var gave: [String: [Int]] = [:]
     /// How many songs in a row every app was asked whether it is a bot.
     private var botChecks = 0
 
@@ -60,10 +62,13 @@ public actor YouTubeSound {
         throw SoundProblem.noMatch
     }
 
-    /// The best AAC file of a video: the kind iOS plays.
-    public func file(of video: String) async throws -> SoundFile {
+    /// The best AAC file of a video: the kind iOS plays. [again]: the one it gave before stopped working, or never had all of the song. The
+    /// apps that gave nothing yet are asked first then.
+    public func file(of video: String, again: Bool = false) async throws -> SoundFile {
         var refusal: String?, asBot = 0, failure: (any Error)?
-        for n in [first] + Self.apps.indices.filter({ $0 != first }) {
+        let before = again ? gave[video] ?? [] : []
+        if !again { gave[video] = nil }
+        for n in ([first] + Self.apps.indices.filter({ $0 != first })).filter({ !before.contains($0) }) + before {
             let answer: JSON
             do {
                 answer = try await ask(Self.apps[n], "player", ["videoId": video, "contentCheckOk": true, "racyCheckOk": true])
@@ -79,6 +84,8 @@ public actor YouTubeSound {
             guard let file = Self.best(answer), try await givesItsEnd(file) else { continue }
             first = n
             botChecks = 0
+            if gave.count > 100 { gave = [:] }
+            gave[video] = before.filter { $0 != n } + [n]
             return file
         }
         if asBot == Self.apps.count {
