@@ -9,14 +9,16 @@ final class CommunityModel {
     private(set) var posts: [CommunityPost]?
     private(set) var mine: [CommunityPost]?
     /// They have not been read, and the last try didn't work.
-    private(set) var hasFailed = false, hasMineFailed = false
+    private(set) var hasFailed = false
+    private(set) var hasMineFailed = false
     /// Those whose page was opened, with their songs.
     private(set) var opened: [String: CommunityPost] = [:]
     /// The post whose songs are being fetched to play.
     private(set) var starting: String?
     private(set) var isChartStarting = false
     /// The ones being kept, and those that were.
-    private(set) var saving: Set<String> = [], saved: Set<String> = []
+    private(set) var saving: Set<String> = []
+    private(set) var saved: Set<String> = []
     /// How far each is into the half minute after which it can be voted on.
     private(set) var progress: [String: PostListening.Progress] = [:]
     /// What the ages of the posts are counted from.
@@ -52,7 +54,8 @@ final class CommunityModel {
     /// Told when a playlist came.
     @ObservationIgnored var onChange: () async -> Void = {}
 
-    @ObservationIgnored private var loadedAt = Date.distantPast, votedAt = Date.distantPast
+    @ObservationIgnored private var loadedAt = Date.distantPast
+    @ObservationIgnored private var votedAt = Date.distantPast
     /// The vote that was last asked for, while the server is told of one.
     @ObservationIgnored private var voting: [String: Int] = [:]
     /// Those looked for in the listener's plays.
