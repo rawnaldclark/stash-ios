@@ -194,7 +194,7 @@ final class DownloadsTests: XCTestCase {
         downloads.start()
         await downloads.finish()
         XCTAssertEqual(library.tracks.count, 2)
-        let b = try XCTUnwrap(library.tracks.first { $0.title == "Song b" }), file = folder.appending(path: "Music").appending(path: b.fileName).path(percentEncoded: false)
+        let b = try XCTUnwrap(library.tracks.first { $0.title == "Song b" }), file = library.folder.appending(path: "Music").appending(path: b.fileName).path(percentEncoded: false)
         library.clearLeft(sparing: [])
         XCTAssertEqual(library.tracks.count, 2, "both are in the playlist")
         _ = try await syncer.sync(Songs(ids: ["a"]), named: "spotify")
