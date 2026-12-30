@@ -58,7 +58,7 @@ struct AlbumView: View {
             Standings(videos: page.songs.map(\.id)) { standing in
                 List {
                     head(page, standing)
-                    ForEach(Array(page.songs.enumerated()), id: \.element.id) { n, song in FoundSongRow(song: song, standing: standing[song.id], number: n + 1, among: page.songs) }
+                    ForEach(Array(page.songs.enumerated()), id: \.element.id) { n, song in FoundSongRow(song: song, standing: standing[song.id], number: n + 1, among: page.songs, list: list(page)) }
                     if let about = page.about {
                         Text(about).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).searchItem().padding(.top, 12)
                     }
@@ -68,6 +68,8 @@ struct AlbumView: View {
         }
         .navigationDestination(item: $next) { $0.page }
     }
+
+    private func list(_ page: AlbumPage) -> PlayedFrom { .album(page.album.title, page.album.artist, page: album.id) }
 
     private func head(_ page: AlbumPage, _ standing: [String: Standing]) -> some View {
         let wanted = page.songs.filter { standing[$0.id] != nil }.count
@@ -91,7 +93,7 @@ struct AlbumView: View {
             }
             Text([page.album.kind ?? "Album", page.album.year ?? "", (page.length ?? "").replacingOccurrences(of: " \u{2022} ", with: " · ")].filter { !$0.isEmpty }.joined(separator: " · "))
                 .stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
-            if streams.isOnline { PlayButtons(found: { library.file(page.songs) }) }
+            if streams.isOnline { PlayButtons(found: { library.file(page.songs) }, list: list(page)) }
             Button { downloads.pick(missing) } label: {
                 Label(missing.isEmpty ? (here == page.songs.count ? "Downloaded" : onTheWay) : (wanted == 0 ? "Download all" : "Download the rest"),
                       systemImage: missing.isEmpty && here == page.songs.count ? "checkmark" : "arrow.down")
@@ -132,7 +134,7 @@ struct ArtistView: View {
                         Text(page.artist.name).stashFont(.headline).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                         if let audience = page.artist.audience { Text(audience).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
                         if streams.isOnline, !page.songs.isEmpty {
-                            PlayButtons(found: { library.file(page.songs) }) { .artist(page.artist.name, picture: page.artist.picture ?? artist.picture) }
+                            PlayButtons(found: { library.file(page.songs) }, list: .artist(page.artist.name)) { .artist(page.artist.name, picture: page.artist.picture ?? artist.picture) }
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -141,7 +143,7 @@ struct ArtistView: View {
                     .listRowSeparator(.hidden)
                     if !page.songs.isEmpty {
                         SectionTitle("Popular")
-                        ForEach(page.songs, id: \.id) { FoundSongRow(song: $0, standing: standing[$0.id], among: page.songs) }
+                        ForEach(page.songs, id: \.id) { FoundSongRow(song: $0, standing: standing[$0.id], among: page.songs, list: .artist(page.artist.name)) }
                     }
                     if !page.albums.isEmpty {
                         SectionTitle("Albums")

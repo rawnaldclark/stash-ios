@@ -296,6 +296,8 @@ struct FoundSongRow: View {
     var number: Int?
     /// The songs it is one of, which play on after it: an album's, or an artist's.
     var among: [RemoteTrack] = []
+    /// What it is played from.
+    var list = PlayedFrom.search
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
     @Environment(SyncModel.self) private var sync
@@ -358,8 +360,8 @@ struct FoundSongRow: View {
     private func tapped() {
         if streams.isOnline {
             let songs = among.isEmpty ? [song] : among
-            player.play(library.file(songs), from: songs.firstIndex { $0.id == song.id } ?? 0)
-        } else if let track { player.play([track]) } else if standing == nil || isFailed { downloads.pick([song]) }
+            player.play(library.file(songs), from: songs.firstIndex { $0.id == song.id } ?? 0, as: list)
+        } else if let track { player.play([track], as: list) } else if standing == nil || isFailed { downloads.pick([song]) }
     }
 
     private var isFailed: Bool { if case .failed = standing { true } else { false } }

@@ -252,7 +252,7 @@ struct PlaylistPage: View {
                     if rows.isEmpty, now.isOwn { noSongs.songRow() } else if rows.isEmpty { waiting(now).songRow() }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         if let track = row.1 {
-                            SongRow(track: track, take: now.isOwn ? { take(row.0, from: now) } : nil) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0) }
+                            SongRow(track: track, take: now.isOwn ? { take(row.0, from: now) } : nil) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0, as: .playlist(now)) }
                         } else {
                             WaitingRow(title: row.0.song.title, artist: row.0.song.artists.joined(separator: ", "), art: row.0.song.artURL)
                                 .songRow()
@@ -291,7 +291,7 @@ struct PlaylistPage: View {
             PlaylistCover(playlist: now, side: 200, corner: 12)
             Text(now.name).stashFont(.headline).multilineTextAlignment(.center).padding(.top, 10).accessibilityAddTraits(.isHeader)
             Text(now.keptLine).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            if !here.isEmpty { PlayButtons(tracks: here) { await library.pick(now, sync) } }
+            if !here.isEmpty { PlayButtons(tracks: here, list: .playlist(now)) { await library.pick(now, sync) } }
         }
         .frame(maxWidth: .infinity)
     }

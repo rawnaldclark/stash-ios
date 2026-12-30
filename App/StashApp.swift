@@ -208,7 +208,7 @@ struct StashApp: App {
                 #if DEBUG
                 .task {
                     await DebugLaunch.run(library, player, sync)
-                    await DebugLaunch.heard(library, listening)
+                    await DebugLaunch.heard(library, listening, sync)
                     // `-radio YES`: a station from the song playing. `-radio sheet`: the sheet it is started on.
                     guard let how = UserDefaults.standard.string(forKey: "radio"), let track = player.current else { return }
                     if how == "YES" { _ = await stations.start([.song(track)], keepsPlaying: true) } else { stations.show(.song(track), keepsPlaying: true) }
@@ -415,7 +415,7 @@ enum DebugLaunch {
     }
 
     /// `-heard YES`: what was played in the last 130 days, made up, and the same each time.
-    static func heard(_ library: Library, _ listening: Listening) async {
+    static func heard(_ library: Library, _ listening: Listening, _ sync: SyncModel) async {
         await listening.load()
         guard UserDefaults.standard.bool(forKey: "heard"), listening.glance == nil, !library.tracks.isEmpty else { return }
         let songs = library.tracks.sorted { $0.title < $1.title }, now = Date(), midnight = Calendar.current.startOfDay(for: now), told = library.onPlay
@@ -424,7 +424,14 @@ enum DebugLaunch {
             for n in 0..<[4, 7, 3, 0, 11, 6, 9][(day + day / 9) % 7] {
                 let track = songs[(day * 3 + n * n) % (n % 2 == 0 ? min(3, songs.count) : songs.count)], length = Double(track.durationMs) / 1000
                 let at = day == 0 ? now.addingTimeInterval(-600 * Double(n + 1)) : midnight.addingTimeInterval(-86_400 * Double(day) + 3600 * Double([8, 12, 18, 17, 21, 22][(day + n) % 6]) + 240 * Double(n))
-                var listen = Listen(track, length: length, at: at)
+                // Some with an album, some with a playlist of the listener's own, and some from Liked Songs.
+                let list: PlayedFrom = switch (day + n) % 6 {
+                case 0, 1: .album(track.album, track.artist)
+                case 2: sync.own.first.map { .playlist($0) } ?? .alone
+                case 3 where day % 4 == 1: .liked
+                default: .alone
+                }
+                var listen = Listen(track, length: length, at: at, from: list)
                 _ = listen.sounded(length * (n % 4 == 3 ? 0.6 : 1))
                 _ = library.add(listen)
             }

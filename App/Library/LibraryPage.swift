@@ -104,7 +104,7 @@ struct LibraryPage: View {
     private var actions: some View {
         HStack(spacing: 0) {
             Spacer()
-            IconButton("shuffle", "Shuffle", size: 19) { player.shuffle((chip == .liked ? lists?.liked : lists?.songs) ?? []) }
+            IconButton("shuffle", "Shuffle", size: 19) { player.shuffle((chip == .liked ? lists?.liked : lists?.songs) ?? [], as: chip == .liked ? .liked : .alone) }
                 .foregroundStyle(album.accent)
                 .disabled(library.songs.isEmpty)
             Menu {
@@ -214,7 +214,7 @@ struct LibraryPage: View {
                 nothing("No liked songs yet", !isComing ? "Songs you like show up here." : streams.isOnline ? "Your liked songs show up here once they've been read."
                         : "Your liked songs show up here once they're downloaded.")
             } else {
-                List { songRows(lists.liked) }.stashList()
+                List { songRows(lists.liked, as: .liked) }.stashList()
             }
         case .playlists: playlists
         case .artists: groups(lists.artists, none: "No artists yet")
@@ -247,10 +247,10 @@ struct LibraryPage: View {
         }
     }
 
-    private func songRows(_ songs: [Track]) -> some View {
+    private func songRows(_ songs: [Track], as list: PlayedFrom = .alone) -> some View {
         ForEach(songs) { track in
             SongRow(track: track) {
-                if let i = songs.firstIndex(where: { $0.id == track.id }) { player.play(songs, from: i) }
+                if let i = songs.firstIndex(where: { $0.id == track.id }) { player.play(songs, from: i, as: list) }
             }
         }
     }

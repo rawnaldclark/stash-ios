@@ -165,15 +165,16 @@ final class Stations {
         if tracks.isEmpty { return .nothing }
         growing?.cancel()
         growing = nil
+        let name = picks.count == 1 ? first.name : "\(first.name) + \(picks.count - 1) more"
         if keepsPlaying, playing != nil, player.queue.current?.id == playing {
-            player.lead(tracks)
+            player.lead(tracks, as: .radio(name))
         } else {
             // The song that was tapped plays from the file that is here.
             if let song = first.track, first.artist != nil, tracks[0].title == song.title { tracks[0] = library.current(song) }
             player.setShuffled(false)
-            player.play(tracks)
+            player.play(tracks, as: .radio(name))
         }
-        station = Station(number: found.station, name: picks.count == 1 ? first.name : "\(first.name) + \(picks.count - 1) more", queue: player.queueNumber)
+        station = Station(number: found.station, name: name, queue: player.queueNumber)
         return nil
     }
 
@@ -196,7 +197,7 @@ final class Stations {
                 growing = nil
                 guard self.station?.number == station.number, station.queue == player.queueNumber else { return }
                 // Nothing more is like it: the station is over, and another may follow its last song.
-                if player.join(library.file(songs)) == 0 { self.station = nil }
+                if player.join(library.file(songs), as: .radio(station.name)) == 0 { self.station = nil }
             }
         } else if followsQueue, streams.canStream, player.isPlaying, player.queue.repeatMode == .off, player.queue.upNext.isEmpty, let last = player.queue.current, last.id != tried,
                   !last.track.title.isEmpty, !last.track.artist.isEmpty, last.track.artist != "Unknown artist" {
@@ -208,7 +209,7 @@ final class Stations {
                 growing = nil
                 // Only while the song is still the last one, and nothing else has taken the queue over.
                 guard let found, station == nil, queue == player.queueNumber, player.queue.repeatMode == .off, player.queue.entries.last?.id == last.id else { return }
-                if player.join(library.file(found.songs)) > 0 { station = Station(number: found.station, name: pick.name, queue: queue) }
+                if player.join(library.file(found.songs), as: .radio(pick.name)) > 0 { station = Station(number: found.station, name: pick.name, queue: queue) }
             }
         }
     }

@@ -9,8 +9,10 @@ public struct PlayQueue: Equatable, Sendable {
         public internal(set) var track: Track
         /// Put here with Play next.
         let isNext: Bool
-        public init(_ track: Track) { self.init(track, isNext: false) }
-        init(_ track: Track, isNext: Bool) { id = UUID(); self.track = track; self.isNext = isNext }
+        /// The list it came with.
+        public let from: PlayedFrom
+        public init(_ track: Track, from: PlayedFrom = .alone) { self.init(track, isNext: false, from: from) }
+        init(_ track: Track, isNext: Bool, from: PlayedFrom = .alone) { id = UUID(); self.track = track; self.isNext = isNext; self.from = from }
     }
 
     /// In the order they play.
@@ -27,8 +29,8 @@ public struct PlayQueue: Equatable, Sendable {
     public var upNext: ArraySlice<Entry> { entries.dropFirst(index + 1) }
 
     /// Plays [tracks] from [start]. While shuffle is on the song tapped is first and every other one follows it.
-    public mutating func play(_ tracks: [Track], from start: Int, using rng: inout some RandomNumberGenerator) {
-        entries = tracks.map(Entry.init)
+    public mutating func play(_ tracks: [Track], from start: Int, as list: PlayedFrom = .alone, using rng: inout some RandomNumberGenerator) {
+        entries = tracks.map { Entry($0, from: list) }
         unshuffled = entries.map(\.id)
         index = entries.isEmpty ? 0 : min(max(0, start), entries.count - 1)
         if isShuffled { shuffleFromCurrent(&rng) }
@@ -88,24 +90,24 @@ public struct PlayQueue: Equatable, Sendable {
         while place < entries.count, place > 0, entries[place].isNext { place += 1 }
         insert(Entry(track, isNext: !entries.isEmpty), at: place)
     }
-    public mutating func append(_ track: Track) { insert(Entry(track), at: entries.count) }
+    public mutating func append(_ track: Track, from list: PlayedFrom = .alone) { insert(Entry(track, from: list), at: entries.count) }
 
     /// Adds a station's songs after the last one, without those that are in the queue already. Returns how many came in.
     @discardableResult
-    public mutating func join(_ tracks: [Track]) -> Int {
+    public mutating func join(_ tracks: [Track], as list: PlayedFrom = .alone) -> Int {
         var ids = Set(entries.map(\.track.id)), words = Set(entries.map { SongWords.key($0.track.artist, $0.track.title) })
         let new = tracks.filter { ids.insert($0.id).inserted && words.insert(SongWords.key($0.artist, $0.title)).inserted }
-        for track in new { append(track) }
+        for track in new { append(track, from: list) }
         return new.count
     }
 
     /// The song that plays stays where it is, and [tracks] take the place of all others.
-    public mutating func lead(_ tracks: [Track]) {
+    public mutating func lead(_ tracks: [Track], as list: PlayedFrom = .alone) {
         guard let playing = current else { return }
         entries = [playing]
         unshuffled = [playing.id]
         index = 0
-        join(tracks)
+        join(tracks, as: list)
     }
 
     private mutating func insert(_ entry: Entry, at place: Int) {

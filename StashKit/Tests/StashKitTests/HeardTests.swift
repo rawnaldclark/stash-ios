@@ -233,7 +233,7 @@ final class HeardTests: XCTestCase {
         for n in 0..<8 { try play(a, today - n) }
         for n in 0..<4 { try play(b, today, Double(n)) }
         let home = try await reader.glance(today: today, calendar), glance = try XCTUnwrap(home)
-        XCTAssertEqual(glance.recent, [a.id, b.id, c.id])
+        XCTAssertEqual(Recent.cards(glance.last, most: 9).map(\.track), [a.id, b.id, c.id])
         XCTAssertEqual([glance.today, glance.plays, glance.songs, glance.streak], [5, 11, 2, 8])
         XCTAssertEqual(glance.ms, 11 * 120_000)
         XCTAssertFalse(glance.isAbout)

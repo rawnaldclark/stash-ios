@@ -146,7 +146,7 @@ private struct DiscoverCard: View {
 
     private func play() {
         let here = mixes.tracks(of: mix).filter { streams.isOnline || $0.stream == nil }
-        if here.isEmpty { library.message = mix.songs.isEmpty ? "This mix has no songs yet." : Streams.Refusal.offline.words } else { player.play(here) }
+        if here.isEmpty { library.message = mix.songs.isEmpty ? "This mix has no songs yet." : Streams.Refusal.offline.words } else { player.play(here, as: .mix(mix)) }
     }
 }
 
