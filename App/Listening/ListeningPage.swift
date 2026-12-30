@@ -374,6 +374,7 @@ private struct ListenClock: View {
     let peak: Int?
     /// At the top, the right, the bottom and the left.
     let labels: [String]
+    private static let sides: [Alignment] = [.top, .trailing, .bottom, .leading]
     let value: String
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
@@ -382,28 +383,35 @@ private struct ListenClock: View {
     var body: some View {
         let ring = Color(palette.glassBorderBright), accent = album.accent
         ZStack {
-            Canvas { context, size in
-                let middle = CGPoint(x: size.width / 2, y: size.height / 2), longest = min(size.width, size.height) / 2 - room, inner = longest * 0.46, most = CGFloat(max(hours.max() ?? 0, 1))
-                let width = 2 * .pi * inner / 24 * 0.52
-                context.stroke(Path(ellipseIn: CGRect(x: middle.x - inner + width, y: middle.y - inner + width, width: 2 * (inner - width), height: 2 * (inner - width))), with: .color(ring), lineWidth: 1)
-                for (hour, plays) in hours.enumerated() {
-                    let angle = Double(hour) / 24 * 2 * .pi - .pi / 2, end = inner + max(0.5, (longest - inner) * CGFloat(plays) / most)
-                    var line = Path()
-                    line.move(to: CGPoint(x: middle.x + cos(angle) * inner, y: middle.y + sin(angle) * inner))
-                    line.addLine(to: CGPoint(x: middle.x + cos(angle) * end, y: middle.y + sin(angle) * end))
-                    context.stroke(line, with: .color(plays == 0 ? ring : accent.opacity(hour == peak ? 1 : 0.5)), style: StrokeStyle(lineWidth: width, lineCap: .round))
-                }
-            }
+            Canvas { context, size in draw(in: context, size, ring: ring, accent: accent) }
             VStack(spacing: 0) {
                 Text("Peak").font(.custom("Inter-Medium", size: 11, relativeTo: .caption2)).foregroundStyle(Color(palette.textTertiary))
                 Text(value).stashFont(.title)
             }
-            ForEach(Array(zip([Alignment.top, .trailing, .bottom, .leading], labels).enumerated()), id: \.offset) { _, one in
-                Text(one.1).font(.custom("Inter-Medium", size: 11, relativeTo: .caption2)).foregroundStyle(Color(palette.textTertiary)).lineLimit(1).fixedSize()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: one.0)
+            ForEach(Self.sides.indices, id: \.self) { side in
+                Text(labels[side]).font(.custom("Inter-Medium", size: 11, relativeTo: .caption2)).foregroundStyle(Color(palette.textTertiary)).lineLimit(1).fixedSize()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Self.sides[side])
             }
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    /// Every type spelled out: older Xcodes give up on it otherwise.
+    private func draw(in context: GraphicsContext, _ size: CGSize, ring: Color, accent: Color) {
+        let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+        let longest: CGFloat = min(size.width, size.height) / 2 - room, inner: CGFloat = longest * 0.46, most = CGFloat(max(hours.max() ?? 0, 1))
+        let width: CGFloat = 2 * .pi * inner / 24 * 0.52, radius: CGFloat = inner - width
+        let circle = CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius)
+        context.stroke(Path(ellipseIn: circle), with: .color(ring), lineWidth: 1)
+        for (hour, plays) in hours.enumerated() {
+            let angle: CGFloat = CGFloat(hour) / 24 * 2 * .pi - .pi / 2, long: CGFloat = (longest - inner) * CGFloat(plays) / most
+            let end: CGFloat = inner + max(0.5, long), across: CGFloat = cos(angle), down: CGFloat = sin(angle)
+            var line = Path()
+            line.move(to: CGPoint(x: middle.x + across * inner, y: middle.y + down * inner))
+            line.addLine(to: CGPoint(x: middle.x + across * end, y: middle.y + down * end))
+            let colour = plays == 0 ? ring : accent.opacity(hour == peak ? 1 : 0.5)
+            context.stroke(line, with: .color(colour), style: StrokeStyle(lineWidth: width, lineCap: .round))
+        }
     }
 }
 
