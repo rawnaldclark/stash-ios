@@ -423,11 +423,7 @@ private struct RoomQueueSheet: View {
                         .songRow()
                         .swipeActions { if room.isHost || isMine { Button("Remove", role: .destructive) { remove(song, at: place) } } }
                 }
-                .onMove(perform: room.isHost ? { from, to in
-                    var queue = room.queue
-                    queue.move(fromOffsets: from, toOffset: to)
-                    sessions.session.setQueue(queue, number: room.queueNumber)
-                } : nil)
+                .onMove(perform: room.isHost ? move : nil)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -435,6 +431,11 @@ private struct RoomQueueSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    private func move(from: IndexSet, to: Int) {
+        var queue = room.queue
+        queue.move(fromOffsets: from, toOffset: to)
+        sessions.session.setQueue(queue, number: room.queueNumber)
+    }
     private func remove(_ song: RoomSong, at place: Int) {
         guard room.isHost else { return sessions.session.remove(song, at: place) }
         var queue = room.queue

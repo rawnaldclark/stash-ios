@@ -55,7 +55,7 @@ final class PretendRoom: RoomSocket {
             var members = Self.how == "alone" ? [] : friends.enumerated().map { ["id": $1.0, "name": $1.1, "status": $1.2, "joinedAt": $0 + 2, "v": 4] as [String: Any] }
             if !isHost { members[0]["name"] = "Rae" }
             var state: [String: Any] = ["host": isHost ? "m1" : "m2", "v": 4, "qv": 1, "guestsAdd": isHost, "trackKey": 0, "members": [me] + members]
-            if isHost, Self.how != "alone" { state["suggestions"] = [["id": "s1", "from": "m2", "track": song(3)], ["id": "s2", "from": "m4", "track": song(0)]] }
+            if isHost, Self.how != "alone" { state["suggestions"] = [["id": "s1", "from": "m2", "track": song(3)], ["id": "s2", "from": "m4", "track": song(0)]] as [[String: Any]] }
             tell(["t": "welcome", "memberId": "m1", "token": "x", "state": state])
             if Self.how == "guest" {
                 position = Int(Double(songs.dropFirst().first?["d"] as? Int ?? 0) * 0.4)

@@ -93,19 +93,7 @@ struct Shell: View {
             @Bindable var community = community
             Color.clear.sheet(item: $community.offering) { PostSheet(offer: $0).followsAlbum(of: player).stashTheme() }
         }
-        .background {
-            @Bindable var sessions = sessions
-            Color.clear.sheet(item: $sessions.sheet) { SessionSheets(sheet: $0).followsAlbum(of: player).stashTheme() }
-        }
-        .background {
-            @Bindable var sessions = sessions
-            Color.clear.fullScreenCover(item: $sessions.joining) { JoinPage(invite: $0).followsAlbum(of: player).stashTheme() }
-        }
-        .onChange(of: sessions.wantsPlayer) { _, now in if now { (playerOpen, sessions.wantsPlayer) = (true, false) } }
-        .onChange(of: sessions.now?.code) { _, now in if now != nil { queueOpen = false } }
-        // Whoever comes back to the player finds the room closed.
-        .onChange(of: playerOpen) { _, now in if !now { sessions.isUp = false } }
-        .onChange(of: scene, initial: true) { _, now in sessions.session.isThere = now != .background }
+        .modifier(ShowsSessions(playerOpen: $playerOpen, queueOpen: $queueOpen))
         .onChange(of: community.wanted) { if community.wanted != nil { (tab, playerOpen) = (.home, false) } }
         .background {
             @Bindable var sharing = sharing
@@ -124,6 +112,27 @@ struct Shell: View {
         UserDefaults.standard.string(forKey: "tab").flatMap(StashTab.init) ?? HomeLayout().firstTab
     }
     private static var firstSheet: String? { UserDefaults.standard.string(forKey: "sheet") }
+}
+
+/// What a session opens over the app, and when the player comes up for it.
+private struct ShowsSessions: ViewModifier {
+    @Binding var playerOpen: Bool
+    @Binding var queueOpen: Bool
+    @Environment(Sessions.self) private var sessions
+    @Environment(Player.self) private var player
+    @Environment(\.scenePhase) private var scene
+
+    func body(content: Content) -> some View {
+        @Bindable var sessions = sessions
+        content
+            .background { Color.clear.sheet(item: $sessions.sheet) { SessionSheets(sheet: $0).followsAlbum(of: player).stashTheme() } }
+            .background { Color.clear.fullScreenCover(item: $sessions.joining) { JoinPage(invite: $0).followsAlbum(of: player).stashTheme() } }
+            .onChange(of: sessions.wantsPlayer) { _, now in if now { (playerOpen, sessions.wantsPlayer) = (true, false) } }
+            .onChange(of: sessions.now?.code) { _, now in if now != nil { queueOpen = false } }
+            // Whoever comes back to the player finds the room closed.
+            .onChange(of: playerOpen) { _, now in if !now { sessions.isUp = false } }
+            .onChange(of: scene, initial: true) { _, now in sessions.session.isThere = now != .background }
+    }
 }
 
 private struct BottomChromeKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }

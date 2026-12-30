@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The colours of a session: each person's own, and those that are the same for all.
 enum RoomInk {
-    private static let people = [0xFFA78BFA, 0xFFF472B6, 0xFF22D3EE, 0xFFFBBF24, 0xFF34D399, 0xFFFB923C, 0xFF60A5FA, 0xFFA3E635].map { Color(ARGB($0)) }
+    private static let people: [Color] = ([0xFFA78BFA, 0xFFF472B6, 0xFF22D3EE, 0xFFFBBF24, 0xFF34D399, 0xFFFB923C, 0xFF60A5FA, 0xFFA3E635] as [UInt32]).map { Color(ARGB($0)) }
     static func of(_ id: String) -> Color { people[RoomPerson.colour(id)] }
     static let letters = Color(ARGB(0xFF10101A)), crown = Color(ARGB(0xFFFBBF24)), live = Color(ARGB(0xFFEF4444))
     static func liveWords(_ ground: ThemeGround) -> Color { Color(ground == .light ? ARGB(0xFFB91C1C) : ARGB(0xFFF4A3A3)) }
