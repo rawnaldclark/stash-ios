@@ -6,8 +6,6 @@ struct RadioSheet: View {
     let opening: Stations.Opening
     @Environment(Stations.self) private var stations
     @Environment(Library.self) private var library
-    @Environment(SyncModel.self) private var sync
-    @Environment(Search.self) private var search
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var picks: [Stations.Pick] = []
@@ -15,6 +13,8 @@ struct RadioSheet: View {
     @State private var isAdding = UserDefaults.standard.string(forKey: "ask") == "adding"
     @State private var isStarting = false
     @State private var problem: Stations.Problem?
+    /// For the tiles' pictures.
+    @State private var recent: [Track] = []
 
     private enum Ahead: Equatable { case finding, unknown, ready(Radio.Preview) }
     /// What the shown station was built for.
@@ -56,7 +56,7 @@ struct RadioSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(palette.surface))
-        .onAppear { if picks.isEmpty { picks = [opening.pick] } }
+        .onAppear { if picks.isEmpty { (picks, recent) = ([opening.pick], library.lastPlayed(9)) } }
         .task(id: Asked(picks: picks.map(\.id), reach: stations.reach)) {
             guard !picks.isEmpty else { return }
             ahead = .finding
@@ -64,7 +64,7 @@ struct RadioSheet: View {
             if picks != [opening.pick] || stations.reach != .mixed { try? await Task.sleep(for: .milliseconds(400)) }
             guard !Task.isCancelled else { return }
             let found = await stations.preview(picks)
-            if !Task.isCancelled { ahead = found.map { .ready($0) } ?? .unknown }
+            if !Task.isCancelled { ahead = found.map { Ahead.ready($0) } ?? .unknown }
         }
     }
 
@@ -109,7 +109,7 @@ struct RadioSheet: View {
     private func covers(for tile: Int) -> [Art] {
         var all = picks.map(Art.init)
         if case .ready(let found) = ahead { all += found.firstUp.map { Art(track: nil, picture: $0.track.artURL) } }
-        all += library.lastPlayed(9).map { Art(track: $0, picture: nil) }
+        all += recent.map { Art(track: $0, picture: nil) }
         var seen = Set<String>()
         all = all.filter { $0.name.map { seen.insert($0).inserted } ?? false }
         return all.isEmpty ? [] : (0..<3).map { all[(tile * 3 + $0) % all.count] }
@@ -298,6 +298,7 @@ private struct RadioPicker: View {
     @State private var shelf = Shelf.recent
     @State private var query = ""
     @State private var found = Results.none
+    @State private var recent: [Stations.Pick] = []
 
     private enum Shelf: String, CaseIterable { case recent = "Recent", playlists = "Playlists", artists = "Artists" }
     private enum Results { case none, looking, failed, ready(songs: [Stations.Pick], artists: [Stations.Pick]) }
@@ -325,7 +326,10 @@ private struct RadioPicker: View {
             }
             found = .ready(songs: songs.prefix(6).map { .song($0) }, artists: artists.prefix(6).map { .artist($0.name, picture: $0.picture) })
         }
-        .task { await sync.load() }
+        .task {
+            recent = library.lastPlayed(30).map { .song($0) }
+            await sync.load()
+        }
     }
 
     private var field: some View {
@@ -372,8 +376,7 @@ private struct RadioPicker: View {
         }
         switch shelf {
         case .recent:
-            let songs = library.lastPlayed(30).map { Stations.Pick.song($0) }
-            if songs.isEmpty { note("Songs you play show up here.") } else { grid(songs) }
+            if recent.isEmpty { note("Songs you play show up here.") } else { grid(recent) }
         case .playlists:
             let playlists = sync.shown.filter { $0.count > 0 }
             if playlists.isEmpty { note("No playlists yet.") } else {
