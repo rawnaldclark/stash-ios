@@ -5,6 +5,16 @@ import SwiftUI
 struct NowPlaying: View {
     let close: () -> Void
     let openQueue: () -> Void
+    @State private var art = FullArtState()
+    nonisolated static let space = "player"
+
+    var body: some View { PlayerFace(close: close, openQueue: openQueue, art: art).modifier(FullArtTheme(isOn: art.isDark)) }
+}
+
+private struct PlayerFace: View {
+    let close: () -> Void
+    let openQueue: () -> Void
+    let art: FullArtState
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(LyricsModel.self) private var lyrics
@@ -14,9 +24,13 @@ struct NowPlaying: View {
     @Environment(Pages.self) private var pages
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var scale
+    @Environment(FullArtChoice.self) private var fullArt
+    /// Where the square cover is: Full art grows from there, and back into it.
+    @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
     /// The words stand where the cover was.
-    @State private var isReading = NowPlaying.opensReading
+    @State private var isReading = PlayerFace.opensReading
     /// `-ask speed`: for the screenshots.
     @State private var isSettingSpeed = UserDefaults.standard.string(forKey: "ask") == "speed"
     @State private var isShapingSound = UserDefaults.standard.string(forKey: "ask") == "sound"
@@ -29,6 +43,10 @@ struct NowPlaying: View {
                     IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }
                     Spacer()
                     RadioButton(track: track)
+                    if track.art != nil {
+                        let isOn = fullArt.isOn
+                        IconButton(isOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", isOn ? "Standard art" : "Full art", size: 16) { fullArt.isOn = !isOn }
+                    }
                     Menu { actions(track) } label: {
                         Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
                     }
@@ -39,7 +57,25 @@ struct NowPlaying: View {
                 if isReading { words(track).transition(.opacity) } else { cover(track).transition(.opacity) }
             }
             .foregroundStyle(Color(palette.text))
-            .background { Ambient().ignoresSafeArea() }
+            .background {
+                ZStack {
+                    if !art.isFull { Ambient().ignoresSafeArea() }
+                    FullArtLayer(state: art, square: square, isReading: isReading)
+                }
+            }
+            .coordinateSpace(.named(NowPlaying.space))
+            .task(id: track.art) {
+                guard track.art != nil else { return art.show(nil, still: true) }
+                let page = await FullArtState.Page.load(track, side: Int(440 * scale * fullArt.zoom))
+                if !Task.isCancelled { art.show(page, still: reduceMotion) }
+            }
+            .task {
+                // As the player comes up, the square comes first.
+                if !reduceMotion { try? await Task.sleep(for: .milliseconds(350)) }
+                if !Task.isCancelled { art.want(fullArt.isOn, still: reduceMotion) }
+            }
+            .onChange(of: fullArt.isOn) { _, now in art.want(now, still: reduceMotion) }
+            .onChange(of: player.isPlaying, initial: true) { _, now in art.plays(now) }
             .contentShape(Rectangle())
             .offset(y: pull)
             .gesture(pullDown)
@@ -71,8 +107,11 @@ struct NowPlaying: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 8).frame(maxHeight: 20)
                 SongCover(track: track, side: side, corner: 12)
-                    .overlay(alignment: .bottom) { if let live { CoverLine(rows: live, side: side) { read(true) }.transition(.opacity) } }
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(NowPlaying.space)) } action: { square = $0 }
+                    // Full art draws it while it is out.
+                    .opacity(art.isOut ? 0 : 1)
+                    .overlay(alignment: .bottom) { if let live { CoverLine(rows: live, side: side, isOnFullArt: art.isOut) { read(true) }.transition(.opacity) } }
                 Spacer(minLength: 16).frame(maxHeight: 36)
                 VStack(alignment: .leading, spacing: 0) {
                     info(track)

@@ -169,6 +169,8 @@ struct ViewLyricsBar: View {
 struct CoverLine: View {
     let rows: [LyricsRow]
     let side: CGFloat
+    /// It stands on Full art, which brings a shade of its own.
+    var isOnFullArt = false
     let open: () -> Void
     @Environment(Player.self) private var player
     @Environment(LyricsModel.self) private var lyrics
@@ -181,7 +183,7 @@ struct CoverLine: View {
         // Behind the words the cover fades into the page, so that no picture swallows them.
         let page = Color(ARGB(scheme == .light ? 0xFFF4F1FA : 0xFF06060C))
         ZStack(alignment: .bottomLeading) {
-            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.72), location: 0.55), .init(color: page.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.72), location: 0.55), .init(color: page.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom).opacity(isOnFullArt ? 0 : 1)
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isPlaying)) { Line(date: $0.date, rows: rows, reduceMotion: reduceMotion) }.padding(16)
         }
         .frame(width: side, height: 2 * Self.size * 1.25 + 72)

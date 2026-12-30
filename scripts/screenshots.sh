@@ -48,6 +48,8 @@ DATA=$(xcrun simctl get_app_container "$PHONE" $ID data)
 mkdir -p "$DATA/Documents/Demo" && cp "$HERE"/demo/* "$DATA/Documents/Demo/"
 shot dark-library 12 -tab library -demo YES
 shot dark-player 5 -tab library -demo YES -sheet player
+shot dark-player-square 5 -tab library -demo YES -sheet player -fullArt NO
+shot dark-player-blurred 5 -tab library -demo YES -sheet player -fullArtBlend blurred -fullArtZoom 1.6 -fullArtPan fast
 shot dark-queue 5 -tab library -demo YES -sheet queue
 shot dark-artists 5 -tab library -demo YES -chip artists
 shot dark-artist 5 -tab library -demo YES -chip artists -group 'Marlow Vane'
@@ -82,6 +84,7 @@ xcrun simctl ui "$PHONE" appearance light
 shot light-home 6 -tab home -demo YES -home full
 shot light-library 5 -tab library -demo YES
 shot light-player 5 -tab library -demo YES -sheet player
+shot light-player-square 5 -tab library -demo YES -sheet player -fullArt NO
 shot light-settings 5 -tab settings -demo YES
 shot light-accounts 5 -tab settings -page accounts -demo YES -accounts YES
 shot light-audio 5 -tab settings -page audio -lossless YES
@@ -138,6 +141,7 @@ shot dark-radio 9 -tab library -demo YES -online YES -radio sheet
 shot dark-radio-adding 9 -tab library -demo YES -online YES -radio sheet -ask adding
 shot dark-radio-player 9 -tab library -demo YES -online YES -radio YES -sheet player
 shot dark-settings-radio 5 -tab settings -page playback -online YES -radio none
+shot dark-settings-appearance 5 -tab settings -page appearance
 shot dark-settings-crossfade 5 -tab settings -page playback -online YES -radio none -crossfade YES -crossfadeSeconds 8
 # Your listening.
 shot dark-home-listening 14 -tab home -demo YES -own YES -heard YES

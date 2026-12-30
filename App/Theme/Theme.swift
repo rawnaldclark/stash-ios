@@ -14,11 +14,23 @@ extension EnvironmentValues {
     }
 }
 
+private struct PageSchemeKey: EnvironmentKey { static let defaultValue: ColorScheme? = nil }
+
+extension EnvironmentValues {
+    /// The phone's own light or dark, where a page wears the other one: a sheet that opens from there goes by it.
+    var pageScheme: ColorScheme? {
+        get { self[PageSchemeKey.self] }
+        set { self[PageSchemeKey.self] = newValue }
+    }
+}
+
 private struct StashTheme: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorScheme) private var here
+    @Environment(\.pageScheme) private var phone
     func body(content: Content) -> some View {
-        let palette = scheme == .dark ? Palette.dark : .light
+        let scheme = phone ?? here, palette = scheme == .dark ? Palette.dark : .light
         content
+            .environment(\.colorScheme, scheme)
             .environment(\.palette, palette)
             .tint(Color(palette.accent))
             .foregroundStyle(Color(palette.text))
