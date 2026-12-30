@@ -121,6 +121,39 @@ public struct RoomFeed: Equatable, Sendable {
     public func newest(at now: Double) -> Line? { lines.last.flatMap { now - $0.at < Self.fresh ? $0 : nil } }
 }
 
+/// Everything that people did in a session, the newest first (Android's ActivityLog).
+public struct RoomLog: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case face(String), phrase(String), joined, asked(String) }
+    public struct Line: Identifiable, Equatable, Sendable {
+        public let id: Int, kind: Kind, member: String, name: String?, at: Double
+        /// "reacted ʕ•ᴥ•ʔ".
+        public func words(isPrivate: Bool) -> (verb: String, what: String?) {
+            switch kind {
+            case .face(let id): ("reacted", RoomFace.text(id))
+            case .phrase(let id): ("said", RoomFace.phrase(id).map { "“\($0)”" })
+            case .joined: (isPrivate ? "joined" : "tuned in", nil)
+            case .asked(let song): ("asked for", song)
+            }
+        }
+    }
+    public private(set) var lines: [Line] = []
+    static let most = 500, energy = 60.0
+    public init() {}
+    public mutating func add(_ kind: Kind, of member: String, name: String?, at now: Double) {
+        if case .face(let id) = kind, RoomFace.text(id) == nil { return }
+        if case .phrase(let id) = kind, RoomFace.phrase(id) == nil { return }
+        lines = Array(([Line(id: (lines.first?.id ?? 0) + 1, kind: kind, member: member, name: name, at: at(now))] + lines).prefix(Self.most))
+    }
+    private func at(_ now: Double) -> Double { max(now, lines.first?.at ?? now) }
+    /// How many faces and phrases the others sent within a minute.
+    public func energy(at now: Double, without me: String?) -> Int {
+        lines.prefix { now - $0.at < Self.energy }.filter { line in
+            if line.member == me { return false }
+            return switch line.kind { case .face, .phrase: true; default: false }
+        }.count
+    }
+}
+
 /// What a listener should know of the room now (Android's SessionNotice).
 public enum RoomNotice: Equatable, Sendable {
     case reconnecting, hostPaused, nothingPlays, unavailable, waitsForHost, lastSong, hostAway, hostGone, otherVersion

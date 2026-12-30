@@ -22,6 +22,54 @@ public struct RoomMine: Equatable, Sendable, Identifiable {
     public let id: String
 }
 
+/// The open decks as the screens show them (Android's DecksUi): the host and up to four listeners take turns, one song each.
+public struct DecksLook: Equatable, Sendable {
+    public struct Seat: Identifiable, Equatable, Sendable {
+        public let id: String, name: String?
+        public let isHost, isNow, isNext, isMe: Bool
+        /// It has a song ready; the host always does.
+        public let isReady: Bool
+    }
+    /// Where this phone is. [turnsAway] counts the song that plays: 0 is its own, 1 is next.
+    public enum Place: Equatable, Sendable { case host, off, inLine(Int), onDecks(turnsAway: Int, isReady: Bool) }
+    /// In the order of their turns, the host's first.
+    public let seats: [Seat]
+    public let open, waiting: Int
+    public let place: Place
+
+    init?(_ room: RoomNow) {
+        guard let decks = room.decks else { return nil }
+        let order = [room.host].compactMap(\.self) + decks.djs.map(\.id)
+        seats = order.map { id in
+            let isHost = id == room.host, isReady = isHost || decks.djs.contains { $0.id == id && $0.isReady }
+            return Seat(id: id, name: room.members.first { $0.id == id }?.name ?? room.name(of: id), isHost: isHost, isNow: id == decks.now, isNext: id == decks.next, isMe: id == room.me, isReady: isReady)
+        }
+        (open, waiting) = (max(0, RoomDecks.seats - decks.djs.count), decks.line.count)
+        if room.isHost { place = .host } else if let mine = decks.djs.first(where: { $0.id == room.me }) {
+            let now = decks.now.flatMap(order.firstIndex) ?? 0, me = order.firstIndex(of: room.me) ?? 0
+            place = .onDecks(turnsAway: (me - now + order.count) % order.count, isReady: mine.isReady)
+        } else if let n = decks.line.firstIndex(of: room.me) { place = .inLine(n + 1) } else { place = .off }
+    }
+
+    public var isSeated: Bool { switch place { case .inLine, .onDecks: true; default: false } }
+    /// What this phone has to know: "Your turn in 2 songs."
+    public var standing: String? {
+        switch place {
+        case .host, .off: nil
+        case .inLine(let n): "You're number \(n) in line for a spot."
+        case .onDecks(turnsAway: 0, _): "Your song is playing. Pick your next one."
+        case .onDecks(_, isReady: false): "Pick a song for your turn, or you'll be skipped."
+        case .onDecks(turnsAway: 1, _): "You're up next."
+        case .onDecks(let n, _): "Your turn in \(n) songs."
+        }
+    }
+    /// "2 open spots · 1 waiting".
+    public var spots: String { (open == 0 ? "No open spots" : "\(open) open spot\(open == 1 ? "" : "s")") + (waiting > 0 ? " · \(waiting) waiting" : "") }
+}
+
+/// What a guest's wide button does.
+public enum RoomWay: Equatable, Sendable { case ask, requests, joinDecks, pick }
+
 /// What the screens say of a session (Android's CrowdBand, SessionUi and SessionDjUi).
 extension RoomNow {
     public static let mostAdded = 20, mostWaiting = 3
@@ -110,6 +158,23 @@ extension RoomNow {
         return Ask(title: "Request a song", verb: "Request", own: "YOUR REQUESTS", line: line,
                    foot: "Up to \(Self.mostWaiting) waiting at a time. When \(host) plays yours, the room sees your name on it. You can also request from any song in Stash.",
                    full: "You have \(Self.mostWaiting) waiting. You can request more when one is answered.", none: nothing, isDirect: false)
+    }
+
+    public var decksLook: DecksLook? { DecksLook(self) }
+    /// On the decks, or in their line.
+    public func isOnDecks(_ member: String) -> Bool { decks.map { $0.djs.contains { $0.id == member } || $0.line.contains(member) } ?? false }
+    /// A co-host answers requests; with the decks open one takes a turn there and asks for nothing.
+    public var way: RoomWay {
+        if role == .cohost { return .requests }
+        return decksLook.map { $0.isSeated ? .pick : .joinDecks } ?? .ask
+    }
+    public var wayWords: String {
+        switch way {
+        case .ask: ask.title
+        case .requests: "Requests"
+        case .joinDecks: "Join the decks"
+        case .pick: "Your pick"
+        }
     }
 
     /// Between the song's two times: true is LIVE, for whoever is with the room; false BACK TO LIVE, for a guest who paused here. A private session's host has none.
