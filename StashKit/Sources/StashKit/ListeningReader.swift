@@ -33,6 +33,9 @@ public actor ListeningReader {
         public var onRepeat: Heard?, onRepeatDay: Day = 0
         /// Songs heard for the first time in these days, and the most played of them. None when these are all the days there are.
         public var new = 0, bestNew: Heard?
+        public var genres = Genres.Top()
+        /// Some artists have genres already.
+        public var hasGenres = false
         /// The days go back to the first play.
         public var isAll = true
         /// Too little for lists and charts.
@@ -63,6 +66,8 @@ public actor ListeningReader {
         (n.bars, n.step) = (Days.bars(counts, days, calendar), Days.step(for: days))
         (n.streak, n.longest, n.daysHeard, n.busiest) = (Days.streak(counts, today: today)?.length ?? 0, Days.longest(here)?.length ?? 0, here.count, Days.busiest(here))
         if days.count >= 84 { n.calendar = Days.calendar(counts, days, calendar) }
+        let known = try store.genres()
+        (n.genres, n.hasGenres) = (Genres.top(n.all.artists.map { ($0.title, $0.ms) }, known), !known.isEmpty)
         if let most = try store.onRepeat(days) { (n.onRepeat, n.onRepeatDay) = (most.song, most.day) }
         if let first, first < days.lowerBound {
             n.isAll = false
@@ -72,7 +77,13 @@ public actor ListeningReader {
         return n
     }
 
-    public func listened(_ span: Span, today: Day, _ calendar: Calendar = .current) throws -> Listened { try store.listened(span.days(to: today, first: try store.firstDay(), calendar)) }
+    /// What the top lists of a span are made from.
+    public struct Top: Equatable, Sendable { public var all = Listened(), genres = Genres.Top(), hasGenres = false }
+
+    public func top(_ span: Span, today: Day, _ calendar: Calendar = .current) throws -> Top {
+        let all = try store.listened(span.days(to: today, first: try store.firstDay(), calendar)), known = try store.genres()
+        return Top(all: all, genres: Genres.top(all.artists.map { ($0.title, $0.ms) }, known), hasGenres: !known.isEmpty)
+    }
 
     // MARK: History
 

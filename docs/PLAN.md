@@ -38,8 +38,8 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 5. **Radio (built).** "Start radio" from a song, an artist or a playlist, or from up to eight things together, on Android's sheet: Close, Mixed or Far out, with the first songs shown
    before it starts. Autoplay radio goes on where a queue ends. Stash's own radio only: not Stash Classic, nor YouTube Music's.
 6. **Your listening (built).** On Home from the first play on: the albums, playlists and songs heard last, the last 7 days, the top songs and History. Its page has the time listened, the top artists,
-   songs and albums, when you listen, and streaks. History can be searched and jumps to a day, and what is in it can be taken out. Settings › Library & Storage pauses or clears it.
-   Not there yet: genres and recaps.
+   songs, albums and genres, when you listen, and streaks. History can be searched and jumps to a day, and what is in it can be taken out. Settings › Library & Storage pauses or clears it.
+   Not there yet: recaps.
 
 Later: sound (crossfade, loudness, tuning), Full art and the song menu, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

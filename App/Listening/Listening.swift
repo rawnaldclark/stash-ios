@@ -36,16 +36,43 @@ final class Listening {
     @ObservationIgnored let library: Library
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var reader: ListeningReader?
+    /// What asks Last.fm for the artists' genres: the library's file. Nil in a build without something to ask with.
+    typealias Make = @MainActor (_ library: String) throws -> GenreFinder
+    @ObservationIgnored private let make: Make?
+    @ObservationIgnored private var finder: GenreFinder?
 
-    init(library: Library, defaults: UserDefaults = .standard) {
+    init(library: Library, defaults: UserDefaults = .standard, make: Make? = nil) {
         self.library = library
         self.defaults = defaults
+        self.make = make
         isPaused = defaults.bool(forKey: "historyPaused")
         open()
     }
 
     /// Opens the library when that didn't work before: see `StashApp.openAgain`.
-    func open() { if reader == nil { reader = try? ListeningReader(path: library.folder.appending(path: "library.db").path(percentEncoded: false)) } }
+    func open() {
+        let path = library.folder.appending(path: "library.db").path(percentEncoded: false)
+        if reader == nil { reader = try? ListeningReader(path: path) }
+        if finder == nil { finder = try? make?(path) }
+    }
+
+    /// The one this build can have.
+    static func built(_ library: Library) -> Listening {
+        Listening(library: library, make: LastFmKeys.built().map { keys in { try GenreFinder(path: $0, keys: keys, send: Journal.shared.noting("genres", unnamed: true, Downloads.plain)) } })
+    }
+
+    // MARK: Genres
+
+    /// Asks for the genres of artists that were heard since. A page that shows them has it at once; [unasked], nobody waits for it: once a day, and on Wi-Fi.
+    func findGenres(unasked: Bool = false, isOnWifi: @escaping @Sendable () async -> Bool = { await AutoSync.isOnWifi() }) async {
+        guard let finder else { return }
+        if unasked {
+            guard defaults.integer(forKey: "genresDay") != today, await isOnWifi() else { return }
+            defaults.set(today, forKey: "genresDay")
+        }
+        await finder.look { [weak self] in await self?.foundGenres() }
+    }
+    private func foundGenres() { changes += 1 }
     /// Reads the choices again: see `StashApp.openAgain`.
     func read() { isPaused = defaults.bool(forKey: "historyPaused") }
 
@@ -70,7 +97,7 @@ final class Listening {
     var latest: Track? { glance?.last.lazy.compactMap { $0.track.flatMap { self.songs[$0] } }.first }
 
     func numbers(_ span: Span) async -> ListeningReader.Numbers? { await ask { try await $0.numbers(span, today: $1) } }
-    func listened(_ span: Span) async -> Listened? { await ask { try await $0.listened(span, today: $1) } }
+    func listened(_ span: Span) async -> ListeningReader.Top? { await ask { try await $0.top(span, today: $1) } }
     func dayCounts() async -> [DayCount]? { await ask { reader, _ in try await reader.dayCounts() } }
     func plays(on day: Day) async -> [Play] { await ask { reader, _ in try await reader.plays(on: day) } ?? [] }
     func page(before play: Play?, _ words: String) async -> [Play]? { await ask { reader, _ in try await reader.history(before: play, words) } }

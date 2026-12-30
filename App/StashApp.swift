@@ -64,7 +64,11 @@ struct StashApp: App {
         let mixes = Mixes.built(library, streams) { scrobbling.user }
         #endif
         _scrobbling = State(initialValue: scrobbling)
-        let listening = Listening(library: library)
+        #if DEBUG
+        let listening = DebugLaunch.listening(library) ?? .built(library)
+        #else
+        let listening = Listening.built(library)
+        #endif
         _listening = State(initialValue: listening)
         library.keepsPlays = { !listening.isPaused }
         library.onStart = { if !listening.isPaused { scrobbling.started($0, seconds: $1) } }
@@ -199,6 +203,7 @@ struct StashApp: App {
                         Task { await sync.comeBack() }
                         Task { await mixes.catchUp() }
                         Task { await scrobbling.comeBack() }
+                        Task { await listening.findGenres(unasked: true) }
                         Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()
@@ -412,6 +417,20 @@ enum DebugLaunch {
         // `-metered YES`: the phone is on mobile data.
         if UserDefaults.standard.bool(forKey: "metered") { downloads.changed(to: .metered) }
         return downloads
+    }
+
+    /// `-genres YES`: a made-up Last.fm that knows four genres. Without it nobody is asked: no screenshot and no test may ask the real one.
+    static func listening(_ library: Library) -> Listening? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "genres") else { return Listening(library: library) }
+        return Listening(library: library) { path in
+            try GenreFinder(path: path, keys: LastFmKeys(key: "pretend", secret: "", server: "", version: "0")!) { request in
+                let artist = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "artist" }?.value ?? ""
+                let names = ["dream pop", "indie rock", "shoegaze", "ambient"], n = artist.count % 4
+                let answer = ["toptags": ["tag": [["name": names[n], "count": 100], ["name": names[(n + 1) % 4], "count": 60], ["name": "seen live", "count": 90]]]]
+                return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
     }
 
     /// `-heard YES`: what was played in the last 130 days, made up, and the same each time.
