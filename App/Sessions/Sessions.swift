@@ -27,7 +27,10 @@ final class Sessions {
     /// What the others see. The same that Share mix and Community use.
     var name: String {
         get { defaults.string(forKey: "shareName") ?? "" }
-        set { defaults.set(String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)).nilIfEmpty, forKey: "shareName") }
+        set {
+            let name = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Room.nameLength))
+            defaults.set(name.isEmpty ? nil : name, forKey: "shareName")
+        }
     }
 
     @ObservationIgnored let session: RoomSession
