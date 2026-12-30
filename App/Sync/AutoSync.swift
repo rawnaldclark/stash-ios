@@ -10,12 +10,14 @@ enum AutoSync {
     static let id = name(in: Bundle.main.infoDictionary ?? [:])
 
     /// Must happen before the app has finished launching.
-    static func register(_ sync: SyncModel, _ downloads: Downloads) {
+    /// [last]: what else the time is good for.
+    static func register(_ sync: SyncModel, _ downloads: Downloads, last: @escaping @MainActor () async -> Void) {
         let isPermitted = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
             MainActor.assumeIsolated {
                 Journal.shared.note("sync", "iOS woke Stash for it")
                 let work = Task {
                     await Self.use(sync, downloads)
+                    if !Task.isCancelled { await last() }
                     task.setTaskCompleted(success: !Task.isCancelled)
                 }
                 task.expirationHandler = {

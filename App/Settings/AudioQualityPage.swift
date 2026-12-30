@@ -44,7 +44,12 @@ struct AudioQualityPage: View {
                         Text(today).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).padding(.horizontal, 4).padding(.top, 10)
                     }
                     SettingsLabel("Output")
-                    SettingsValueRow(title: "Equalizer", now: sound.equalizer.on ? "On" : "Off") { sheet = .sound }.glassCard()
+                    VStack(spacing: 0) {
+                        EvennessRow()
+                        SettingsLine()
+                        SettingsValueRow(title: "Equalizer", now: sound.equalizer.on ? "On" : "Off") { sheet = .sound }
+                    }
+                    .glassCard()
                 }
                 .padding(.horizontal, 16)
             }

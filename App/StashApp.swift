@@ -10,6 +10,7 @@ struct StashApp: App {
     @State private var sleep: Sleep
     @State private var sound: Sound
     @State private var crossfading: Crossfading
+    @State private var evenness: Evenness
     @State private var fullArt: FullArtChoice
     @State private var theme: ThemeChoice
     @State private var stations: Stations
@@ -98,6 +99,14 @@ struct StashApp: App {
         _sound = State(initialValue: sound)
         let crossfading = Crossfading(player: player)
         _crossfading = State(initialValue: crossfading)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let evenness = Evenness(player: player, library: library)
+        _evenness = State(initialValue: evenness)
+        let counted = library.onStart
+        library.onStart = { track, seconds in
+            counted(track, seconds)
+            evenness.measureSoon(track)
+        }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
         let theme = ThemeChoice()
@@ -118,6 +127,7 @@ struct StashApp: App {
         library.onArrival = { song, track in
             arrived(song, track)
             lyrics.fetch(track)
+            evenness.catchUp()
         }
         #if DEBUG
         let search = Search(catalog: DebugLaunch.catalog() ?? .youTube(send: Downloads.youTube))
@@ -176,6 +186,8 @@ struct StashApp: App {
             search.read()
             sound.read()
             crossfading.read()
+            evenness.open()
+            evenness.read()
             fullArt.read()
             theme.read()
             stations.read()
@@ -183,7 +195,7 @@ struct StashApp: App {
             player.restore()
         }
         sync.openAgain = openAgain
-        AutoSync.register(sync, downloads)
+        AutoSync.register(sync, downloads) { await evenness.finish() }
     }
 
     var body: some Scene {
@@ -196,6 +208,7 @@ struct StashApp: App {
                 .environment(sleep)
                 .environment(sound)
                 .environment(crossfading)
+                .environment(evenness)
                 .environment(fullArt)
                 .environment(theme)
                 .preferredColorScheme(theme.mode.scheme)
@@ -223,6 +236,7 @@ struct StashApp: App {
                         Task { await mixes.catchUp() }
                         Task { await scrobbling.comeBack() }
                         Task { await listening.findGenres(unasked: true) }
+                        evenness.catchUp()
                         Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()

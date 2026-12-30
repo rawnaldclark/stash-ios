@@ -43,13 +43,15 @@ final class Player {
     @ObservationIgnored private var way = Way()
     @ObservationIgnored private var equalizer = Equalizer()
     @ObservationIgnored private var isComparing = false
-    @ObservationIgnored private var sounding: Voice?
+    @ObservationIgnored private var sounding: Voice? { didSet { if fade == nil { node.volume = sounding?.gain ?? 1 } } }
     @ObservationIgnored private var handedOver: Voice?
     /// With crossfade: the next song, ready on the other node.
     @ObservationIgnored private var incoming: Voice?
     @ObservationIgnored private var fade: Fade?
     /// How many seconds one song fades into the next; 0 is not at all.
     @ObservationIgnored private var crossfade = 0.0
+    /// What each song's sound is multiplied by, so that all are equally loud; nil without loudness normalization.
+    @ObservationIgnored private var level: ((Track) -> Float)?
     /// The sleep timer waits for the end of the song: the next one mustn't begin under it.
     @ObservationIgnored var endsWithSong = false { didSet { if endsWithSong { dropIncoming() } } }
     /// The song that streams next, being found while this one still plays.
@@ -97,6 +99,9 @@ final class Player {
         var past: Double { ProcessInfo.processInfo.systemUptime - began }
     }
     /// How loud the song that is on and the next one are, during a fade: for the tests.
+    /// The volume of the song that is on, and whether its sound goes by a mixer of its own: for the tests.
+    var songVolume: Float { node.volume }
+    var isMixed: Bool { way.isBlended }
     var levels: (Float, Float)? { fade.map { $0.hasTakenOver ? (0, node.volume) : (node.volume, spare.volume) } }
 
     /// A song in the engine, everything counted in its own samples.
@@ -116,9 +121,11 @@ final class Player {
         /// What gives it its sound, when it streams, and who fetches it.
         let reader: StreamReader?
         var feeding: Task<Void, Never>?
+        /// The volume that is the song's own.
+        var gain: Float
 
-        init(_ id: UUID, on node: AVAudioPlayerNode, _ format: AVAudioFormat, start: AVAudioFramePosition, length: AVAudioFramePosition, nodeStart: AVAudioFramePosition, reader: StreamReader? = nil) {
-            self.id = id; self.node = node; self.format = format; self.start = start; self.length = length; self.nodeStart = nodeStart; self.reader = reader
+        init(_ id: UUID, on node: AVAudioPlayerNode, _ format: AVAudioFormat, gain: Float, start: AVAudioFramePosition, length: AVAudioFramePosition, nodeStart: AVAudioFramePosition, reader: StreamReader? = nil) {
+            self.id = id; self.node = node; self.format = format; self.gain = gain; self.start = start; self.length = length; self.nodeStart = nodeStart; self.reader = reader
         }
 
         var seconds: Double { Double(length) / format.sampleRate }
@@ -280,7 +287,19 @@ final class Player {
         takeWay(from: now())
     }
 
-    private var wantedWay: Way { Way(isStretched: speed != 1, isShaped: equalizer.on, isBlended: crossfade > 0) }
+    /// Every song at a volume of its own from here on, or none.
+    func setLevels(_ new: ((Track) -> Float)?) {
+        level = new
+        for voice in [sounding, handedOver, incoming] {
+            if let voice, let entry = queue.entries.first(where: { $0.id == voice.id }) { voice.gain = gain(of: library.current(entry.track)) }
+        }
+        if fade == nil { node.volume = sounding?.gain ?? 1 }
+        takeWay(from: now())
+    }
+    private func gain(of track: Track) -> Float { level?(track) ?? 1 }
+
+    /// A node's own volume reaches only a mixer that comes right after it: with the equalizer or another speed in between, the song goes through one first.
+    private var wantedWay: Way { Way(isStretched: speed != 1, isShaped: equalizer.on, isBlended: crossfade > 0 || level != nil && (speed != 1 || equalizer.on)) }
     /// Where the sound's way through the engine isn't the wanted one, the song goes on by the new one from [place].
     @discardableResult
     private func takeWay(from place: Double) -> Bool {
@@ -393,7 +412,8 @@ final class Player {
             incoming.end()
             incoming.node.stop()
         }
-        for node in nodes { node.volume = 1 }
+        node.volume = sounding?.gain ?? 1
+        spare.volume = 1
     }
 
     /// Puts the queue's current song in the engine. One that can't be opened is passed over. [isAsked]: the listener chose this very song: when
@@ -409,7 +429,7 @@ final class Player {
             guard track.isHere else { return stream(entry, at: seconds, playing: playing, isAsked: isAsked) }
             if let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0 {
                 let rate = file.processingFormat.sampleRate, start = min(AVAudioFramePosition(seconds * rate), file.length - 1)
-                let voice = Voice(entry.id, on: node, file.processingFormat, start: start, length: file.length, nodeStart: 0)
+                let voice = Voice(entry.id, on: node, file.processingFormat, gain: gain(of: track), start: start, length: file.length, nodeStart: 0)
                 connect(voice.format)
                 sounding = voice
                 duration = voice.seconds
@@ -530,7 +550,7 @@ final class Player {
         let left = duration - position, track = library.current(next.track), nodeStart = sounding.nodeStart + sounding.given
         if track.isHere {
             guard left < ready(5), sounding.isWhole, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0, file.processingFormat == sounding.format else { return }
-            let voice = Voice(next.id, on: node, sounding.format, start: 0, length: file.length, nodeStart: nodeStart)
+            let voice = Voice(next.id, on: node, sounding.format, gain: gain(of: track), start: 0, length: file.length, nodeStart: nodeStart)
             handedOver = voice
             schedule(file, voice)
         } else if left < ready(25), let streams {
@@ -540,7 +560,7 @@ final class Player {
             }
             guard left < ready(12), sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
             ahead = nil
-            let voice = Voice(next.id, on: node, sounding.format, start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
+            let voice = Voice(next.id, on: node, sounding.format, gain: gain(of: track), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
             handedOver = voice
             feed(voice)
         }
@@ -555,7 +575,7 @@ final class Player {
         if incoming == nil {
             if track.isHere {
                 guard left < crossfade + 5, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0 else { return }
-                let voice = Voice(next.id, on: spare, file.processingFormat, start: 0, length: file.length, nodeStart: 0)
+                let voice = Voice(next.id, on: spare, file.processingFormat, gain: gain(of: track), start: 0, length: file.length, nodeStart: 0)
                 incoming = voice
                 join(spare, voice.format)
                 schedule(file, voice)
@@ -566,7 +586,7 @@ final class Player {
                 }
                 guard left < crossfade + 12, let reader = ahead?.reader else { return }
                 ahead = nil
-                let voice = Voice(next.id, on: spare, reader.format, start: 0, length: AVAudioFramePosition(reader.length), nodeStart: 0, reader: reader)
+                let voice = Voice(next.id, on: spare, reader.format, gain: gain(of: track), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: 0, reader: reader)
                 incoming = voice
                 join(spare, voice.format)
                 feed(voice)
@@ -581,8 +601,8 @@ final class Player {
         fade.work = Task { [weak self] in
             while !Task.isCancelled, let self, self.fade === fade {
                 let t = fade.past / fade.seconds, (out, into) = Crossfade.levels(t)
-                (fade.hasTakenOver ? node : spare).volume = into
-                if !fade.hasTakenOver { node.volume = out }
+                let first = sounding?.gain ?? 1
+                if fade.hasTakenOver { node.volume = into * first } else { (node.volume, spare.volume) = (out * first, into * (self.incoming?.gain ?? 1)) }
                 if t >= 1 {
                     if !fade.hasTakenOver { takeOver() }
                     if self.fade === fade { self.fade = nil }
@@ -618,7 +638,7 @@ final class Player {
             hear(begins: true, after: min(fade.past, fade.seconds))
         } else {
             // It wasn't ready for a fade: it begins where the other one ended.
-            node.volume = 1
+            node.volume = next.gain
             position = 0
             isBuffering = isPlaying && !hasEnough
             if isPlaying, !isBuffering, wake() { node.play() }
@@ -669,7 +689,7 @@ final class Player {
 
     private func begin(_ id: UUID, _ reader: StreamReader, at seconds: Double, after before: Task<Void, Never>? = nil) {
         let rate = reader.format.sampleRate, length = AVAudioFramePosition(reader.length), start = max(0, min(AVAudioFramePosition(seconds * rate), length - 1))
-        let voice = Voice(id, on: node, reader.format, start: start, length: length, nodeStart: 0, reader: reader)
+        let voice = Voice(id, on: node, reader.format, gain: queue.entries.first { $0.id == id }.map { gain(of: library.current($0.track)) } ?? 1, start: start, length: length, nodeStart: 0, reader: reader)
         connect(voice.format)
         sounding = voice
         about = reader.about
