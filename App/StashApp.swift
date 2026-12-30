@@ -26,6 +26,7 @@ struct StashApp: App {
     @State private var scrobbling: Scrobbling
     @State private var links: Links
     @State private var backups: Backups
+    @State private var autoBackups: AutoBackups
     @State private var search: Search
     @State private var moods: Moods
     @State private var because: Because
@@ -238,6 +239,8 @@ struct StashApp: App {
             downloads.start()
         }
         _backups = State(initialValue: backups)
+        let autoBackups = AutoBackups(library: library, backups: backups)
+        _autoBackups = State(initialValue: autoBackups)
         openAgain = {
             let isBack = library.open()
             if isBack { UserDefaults.standard.fallBack(on: UserDefaults.file) }
@@ -256,10 +259,14 @@ struct StashApp: App {
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
             evenness.open()
             readSettings()
+            autoBackups.read()
             player.restore()
         }
         sync.openAgain = openAgain
-        AutoSync.register(sync, downloads) { await evenness.finish() }
+        AutoSync.register(sync, downloads) {
+            await autoBackups.saveIfDue()
+            await evenness.finish()
+        }
     }
 
     var body: some Scene {
@@ -277,6 +284,7 @@ struct StashApp: App {
                 .environment(buttons)
                 .environment(links)
                 .environment(backups)
+                .environment(autoBackups)
                 .environment(theme)
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
@@ -307,6 +315,11 @@ struct StashApp: App {
                         Task { await scrobbling.comeBack() }
                         Task { await listening.findGenres(unasked: true) }
                         evenness.catchUp()
+                        Task {
+                            // After what the first screen needs.
+                            try? await Task.sleep(for: .seconds(5))
+                            await autoBackups.saveIfDue()
+                        }
                         Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()
@@ -317,6 +330,7 @@ struct StashApp: App {
                 .task {
                     await DebugLaunch.run(library, player, sync)
                     await DebugLaunch.heard(library, listening, sync)
+                    await DebugLaunch.backUp(autoBackups)
                     // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
@@ -640,6 +654,17 @@ enum DebugLaunch {
         if sync.picked.isEmpty, !UserDefaults.standard.bool(forKey: "online") { await sync.pick(sync.playlists(of: .spotify).filter { $0.kind == .playlist }.prefix(3).map(\.id), true) }
         // `-likes YES`: Spotify's liked songs are kept too.
         if UserDefaults.standard.bool(forKey: "likes") { await sync.pick(sync.playlists(of: .spotify).filter { $0.kind == .liked }.map(\.id), true) }
+    }
+
+    /// `-autobackup YES`: they are on, into a folder of the app's own. `-autobackup gone`: a folder that isn't there any more.
+    static func backUp(_ auto: AutoBackups) async {
+        guard let how = UserDefaults.standard.string(forKey: "autobackup") else { return }
+        let folder = URL.temporaryDirectory.appending(path: "Backups of Stash")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        await auto.use(folder, every: .day)
+        guard how == "gone" else { return }
+        try? FileManager.default.removeItem(at: folder)
+        await auto.saveIfDue(at: Date(timeIntervalSinceNow: 86_400))
     }
 
     static func run(_ library: Library, _ player: Player, _ sync: SyncModel) async {

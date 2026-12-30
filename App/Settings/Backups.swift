@@ -36,7 +36,8 @@ final class Backups {
         "lastFmFirstArtist", "lastFmLoves", "listenBrainzNow",
     ]
 
-    private var kept: Data? {
+    /// Those that are here now.
+    var kept: Data? {
         var all: [String: Any] = [:]
         for key in Self.settings { all[key] = defaults.object(forKey: key) }
         return try? PropertyListSerialization.data(fromPropertyList: all, format: .xml, options: 0)
@@ -49,7 +50,7 @@ final class Backups {
         return true
     }
 
-    private var path: String { library.folder.appending(path: "library.db").path(percentEncoded: false) }
+    var path: String { library.folder.appending(path: "library.db").path(percentEncoded: false) }
 
     /// Writes a backup and returns the file, to be put where the listener wants it. Nil when that didn't work.
     func make(_ part: Backup.Part, at date: Date = Date()) async -> URL? {
@@ -181,34 +182,38 @@ struct BackupCard: View {
     @Environment(Backups.self) private var backups
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
-    // `-sheet backup` and `-sheet restore`: for the screenshots.
+    // `-sheet backup`, `restore`, `save` and `import`: for the screenshots and the tests.
     @State private var isChoosing = UserDefaults.standard.string(forKey: "sheet") == "backup"
     @State private var made: URL?
     @State private var isSaving = false
-    @State private var isPicking = false
+    @State private var isPicking = UserDefaults.standard.string(forKey: "sheet") == "import"
 
     var body: some View {
         @Bindable var backups = backups
         SettingsLabel("Backup & transfer")
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Backup").stashFont(.body)
-                Text("Settings and library in one file").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
-            }
-            HStack(spacing: 10) {
-                button("Export backup", "square.and.arrow.up", isFilled: true) { isChoosing = true }
-                button("Import backup", "square.and.arrow.down", isFilled: false) { isPicking = true }
-            }
-            .disabled(backups.step != nil)
-            if let step = backups.step {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Backup").stashFont(.body)
+                    Text("Settings and library in one file").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                }
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(step == .writing ? "Making the backup…" : step == .reading ? "Reading the backup…" : "Restoring…").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                    button("Export backup", "square.and.arrow.up", isFilled: true) { isChoosing = true }
+                    button("Import backup", "square.and.arrow.down", isFilled: false) { isPicking = true }
+                }
+                .disabled(backups.step != nil)
+                if let step = backups.step {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(step == .writing ? "Making the backup…" : step == .reading ? "Reading the backup…" : "Restoring…").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                    }
                 }
             }
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsLine()
+            AutoBackupRows()
         }
-        .padding(15)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
         .sheet(isPresented: $isChoosing) {
             BackupSheet(title: "Export backup", lead: "Choose what this backup should contain:", choices: Backup.Part.shown.map { .init(value: $0, title: $0.title, note: $0.note) }, first: .everything,
@@ -238,8 +243,9 @@ struct BackupCard: View {
         .alert(backups.outcome?.isGood == true ? "Done" : "That didn't work", isPresented: Binding { backups.outcome != nil } set: { if !$0 { backups.outcome = nil } }) { Button("OK") {} } message: { Text(backups.outcome?.text ?? "") }
         #if DEBUG
         .task {
-            guard UserDefaults.standard.string(forKey: "sheet") == "restore", let file = await backups.make(.everything) else { return }
-            await backups.open(file)
+            let sheet = UserDefaults.standard.string(forKey: "sheet")
+            guard sheet == "restore" || sheet == "save", let file = await backups.make(.everything) else { return }
+            if sheet == "save" { (made, isSaving) = (file, true) } else { await backups.open(file) }
         }
         #endif
     }
