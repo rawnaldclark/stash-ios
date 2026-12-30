@@ -144,7 +144,8 @@ final class SongPagesTests: XCTestCase {
     func testItOpensInTheApp() async throws {
         let pages = pages(isOnline: false), track = try XCTUnwrap(library.tracks.first)
         pages.left(here, in: .home)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        // Without the app's own scene a window shows nothing, and no page appears.
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: NavigationStack { Text("Home").stashPage() }.environment(pages).environment(\.tab, .home)
             .environment(library).modifier(Around(library: library, folder: folder)))
         window.makeKeyAndVisible()
