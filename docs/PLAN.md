@@ -138,6 +138,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     With the back up a swipe goes through what is inside: a booklet, a gatefold, an inner sleeve. The scans are the Cover Art Archive's, found through MusicBrainz while Stash is on the screen, and never on mobile data under Data saver. "Cycle album art" has the pages take turns by themselves, under Full art too.
     Android fills what the archive lacks from Discogs. That needs a key, so it goes through a server of Stash's own; the iPhone app doesn't ask it yet.
 36. **Long lists** (`App/Library/JumpToPlaying.swift`): while the playing song is out of sight in a list that has it, a small pill at the top points to it and goes there. An artist's page can be searched, as a playlist's can, and holding an artist or an album in the Library plays it, queues it, or takes it away.
+37. **A picture of one's own, and likes by place** (`OwnPictures.swift`): a playlist made in Stash takes a picture from Photos as its cover, which is kept as a square of 512 among the covers, and gives it back on Remove Image. The Liked list has All, Stash, Spotify and YouTube to choose from, once there are likes from more than one of them.
 
 Later: Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

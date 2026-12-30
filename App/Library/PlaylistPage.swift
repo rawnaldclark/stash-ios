@@ -105,7 +105,7 @@ struct PlaylistPage: View {
                     Menu {
                         if !shown.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
                         if !shown.isEmpty { SaveAsText(text: $text) { shown.map(\.shown) } }
-                        if now.isOwn { OwnPlaylistActions(asked: $asked) }
+                        if now.isOwn { OwnPlaylistActions(playlist: now, asked: $asked) }
                     } label: {
                         Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
                     }

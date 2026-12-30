@@ -58,17 +58,23 @@ struct LibraryPage: View {
     @State private var openedPlaylist: Playlist?
     @State private var openedMix: Mix?
     @State private var removing: SavedAlbum?
+    /// Which likes the Liked list has.
+    @State private var pickedLikes = LikedFrom.all
     /// An artist whose songs are all to go.
     @State private var leaving: [Track] = []
     @State private var asksToDelete = false
     @Environment(Pages.self) private var pages
     @FocusState private var typing: Bool
 
+    private var likedPlaces: [LikedFrom] { LikedFrom.offered(hasOwn: lists?.hasOwnLikes ?? false, services: Set(sync.likes.filter { !$0.value.isEmpty }.keys)) }
+    private var likedFrom: LikedFrom { likedPlaces.contains(pickedLikes) ? pickedLikes : .all }
     private var filter: SongFilter { SongFilter.offered(isOnline: streams.isOnline).contains(pickedFilter) ? pickedFilter : .all }
 
     /// Worked out when the songs, the search or an order change, not each time the page is drawn.
     private struct Lists: Sendable {
         var songs: [Track] = [], liked: [Track] = [], recent: [Track] = []
+        /// Some are liked in Stash.
+        var hasOwnLikes = false
         /// The same songs by genre, when that is their order.
         var genres: [GenreSection] = []
         var artists: [SongGroup] = [], albums: [SongGroup] = []
@@ -85,7 +91,8 @@ struct LibraryPage: View {
                 genres = GenreSection.of(songs, facts)
                 songs = genres.flatMap(\.tracks)
             } else if want.sorts.songs != .recentlyAdded { songs = songs.sorted(by: want.sorts.songs, facts) }
-            liked = found.liked(and: want.serviceLikes)
+            liked = found.liked(and: want.likes, from: want.likedFrom)
+            hasOwnLikes = want.tracks.contains(where: \.isLiked)
             if want.sorts.liked != .recentlyAdded { liked = liked.sorted(by: want.sorts.liked, facts) }
             recent = want.query.isEmpty && want.filter == .all ? Array(want.tracks.sorted(by: .recentlyAdded).prefix(12)) : []
             let everyone = found.byArtist().sorted(by: want.sorts.artists, facts)
@@ -103,13 +110,13 @@ struct LibraryPage: View {
         func has(_ sort: SongSort) -> Bool { [songs, liked, artists, albums].contains(sort) }
     }
     private struct Wanted: Equatable, Sendable {
-        let tracks: [Track], serviceLikes: [Int64], query: String, sorts: Sorts, filter: SongFilter, rate: Int?, albums: [SavedAlbum], isOnline: Bool
+        let tracks: [Track], likes: [String: [Int64]], likedFrom: LikedFrom, query: String, sorts: Sorts, filter: SongFilter, rate: Int?, albums: [SavedAlbum], isOnline: Bool
         /// Counts the plays and the genres that came in, while an order goes by them.
         let changes: Int
     }
     private var wanted: Wanted {
         let sorts = Sorts(songs: songSort, liked: likedSort, artists: artistSort, albums: albumSort)
-        return Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sorts: sorts, filter: filter, rate: rate, albums: sync.albums, isOnline: streams.isOnline,
+        return Wanted(tracks: library.songs, likes: sync.likes, likedFrom: likedFrom, query: query, sorts: sorts, filter: filter, rate: rate, albums: sync.albums, isOnline: streams.isOnline,
                       changes: sorts.has(.recentlyPlayed) || songSort == .genre ? listening.changes : 0)
     }
 
@@ -131,6 +138,7 @@ struct LibraryPage: View {
             if searching { searchBar }
             if chip == .songs, let said = filter.said(rate: rate) { narrowed(said) }
             chips
+            if chip == .liked, !likedPlaces.isEmpty { ChipRow(choices: likedPlaces.map { ($0, $0.name) }, picked: Binding { likedFrom } set: { pickedLikes = $0 }).padding(.vertical, 4) }
             if let lists { list(lists) } else { Spacer() }
         }
         .task(id: wanted) {

@@ -60,6 +60,7 @@ public final class LibraryStore {
         copiesSchema,
         communitySchema,
         stationsSchema,
+        picturesSchema,
     ]
 
     let db: Database

@@ -155,6 +155,7 @@ shot dark-genre 7 -tab search -moods YES -online YES -mood 'Rock'
 shot dark-settings-playback 5 -tab settings -page playback -online YES
 shot dark-settings-storage 6 -tab settings -page storage -online YES
 shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless YES
+shot dark-liked-places 12 -tab library -chip liked -accounts YES -connected YES -pretend YES -likes YES -demo YES
 shot dark-home-liked 12 -tab home -accounts YES -connected YES -pretend YES -likes YES
 # Liked on Spotify only: they came first in the queue at this start.
 shot dark-liked-service 12 -tab library -chip liked -accounts YES -connected YES -pretend YES
