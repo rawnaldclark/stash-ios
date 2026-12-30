@@ -101,6 +101,25 @@ final class StreamFinderTests: XCTestCase {
         await better.close()
     }
 
+    func testARecapTastesASongWithoutTidal() async throws {
+        let (finder, _) = try finder()
+        let taste = try await finder.taste(of: song())
+        var about = await taste.about
+        XCTAssertEqual(about?.source, "youtube")
+        try await playedThrough(taste)
+        // Played for good it is still looked for on Tidal, and that is what a recap plays from then on.
+        let whole = try await finder.stream(song(), DownloadChoice())
+        about = await whole.about
+        XCTAssertEqual(about?.source, "tidal")
+        try await playedThrough(whole)
+        let again = try await finder.taste(of: song())
+        about = await again.about
+        XCTAssertEqual(about?.codec, "FLAC")
+        await again.close()
+        let asked = await sources.asked
+        XCTAssertEqual(asked, ["find": 1, "sound": 1, "youtube": 1])
+    }
+
     func testWhatIsAskedForIsWhatTheListenerPicked() async throws {
         let (finder, _) = try finder()
         // YouTube alone, as with Data saver on mobile data.

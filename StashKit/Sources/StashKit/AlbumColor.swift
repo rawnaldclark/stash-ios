@@ -18,6 +18,8 @@ public struct AlbumRoles: Equatable, Sendable {
 
 public struct CoverPalette: Equatable, Sendable {
     enum Kind { case idle, cover, neutral }
+    /// Black and white, or nearly.
+    public var isGrey: Bool { kind == .neutral }
     let hue, vibSaturation, vibLightness: Double
     let dom, vib, mut: ARGB
     let textDark: ARGB

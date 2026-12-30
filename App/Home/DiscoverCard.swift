@@ -45,7 +45,6 @@ private struct DiscoverFrame<Content: View>: View {
     static var height: CGFloat { 104 }
     let cover: Track?
     @ViewBuilder let content: Content
-    @Environment(\.album) private var album
 
     var body: some View {
         HStack(spacing: 0) { content }
@@ -53,18 +52,26 @@ private struct DiscoverFrame<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.height)
             .foregroundStyle(.white)
-            .background {
-                ZStack {
-                    if let cover { Color.clear.overlay { SongCover(track: cover, side: 400, corner: 0).blur(radius: 24) } } else {
-                        LinearGradient(colors: [album.accent, Color(Palette.dark.background)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    }
-                    LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.25)], startPoint: .leading, endPoint: .trailing)
-                }
-            }
+            .background { CoverGround(cover: cover) }
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
             // The card has the height of its cover: words much larger than this would be cut off.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+/// A cover blurred and darkened from the left, or the album's colour without one (Android's BlurredCoverBackdrop).
+struct CoverGround: View {
+    let cover: Track?
+    @Environment(\.album) private var album
+
+    var body: some View {
+        ZStack {
+            if let cover { Color.clear.overlay { SongCover(track: cover, side: 400, corner: 0).blur(radius: 24) } } else {
+                LinearGradient(colors: [album.accent, Color(Palette.dark.background)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.25)], startPoint: .leading, endPoint: .trailing)
+        }
     }
 }
 

@@ -46,6 +46,8 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, processing]
+        # The share sheet's own "Save Image".
+        NSPhotoLibraryAddUsageDescription: Stash saves a picture of your recap when you ask it to.
         BGTaskSchedulerPermittedIdentifiers: [app.stashfm.ios.sync]
         UIAppFonts: [inter_regular.ttf, inter_medium.ttf, inter_semibold.ttf, space_grotesk_semibold.ttf, space_grotesk_bold.ttf]
   StashTests:

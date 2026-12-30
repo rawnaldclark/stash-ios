@@ -18,6 +18,7 @@ struct HomePage: View {
     @State private var all: MixRail?
     @State private var building: Building?
     @State private var place = Listening.Place.asked
+    @State private var recap: RecapPeriod?
     /// An album or an artist of YouTube Music.
     @State private var found: SearchPage.Place?
     /// The mix builder's screen, on a mix or on none.
@@ -54,7 +55,7 @@ struct HomePage: View {
                         ForEach(playlists.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
                     }
                 }
-                ListeningSection(place: $place)
+                ListeningSection(place: $place, recap: $recap)
                 BecauseSection()
                 ReleasesSection { found = $0 }
                 ForEach(MixRail.allCases) { rail in
@@ -74,6 +75,8 @@ struct HomePage: View {
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
         .navigationDestination(item: $found) { $0.page }
         .listeningPlaces($place)
+        // On a view of its own: one view shows one cover.
+        .background { Color.clear.recaps($recap) }
         .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
         .task {
             await sync.load()
@@ -86,8 +89,9 @@ struct HomePage: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        // `-sheet mixes`, `-sheet mix`: for the screenshots.
+        // `-sheet mixes`, `-sheet mix`, `-recap YES`: for the screenshots.
         #if DEBUG
+        .task(id: listening.glance?.recap?.period) { if UserDefaults.standard.bool(forKey: "recap") { recap = listening.glance?.recap?.period } }
         .task(id: mixes.all.last?.state == .ready) {
             switch UserDefaults.standard.string(forKey: "sheet") {
             case "mixes" where mixes.all.last?.state == .ready: building = Building(mix: nil)
