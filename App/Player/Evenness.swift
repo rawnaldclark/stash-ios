@@ -66,15 +66,10 @@ final class Evenness {
         work = Task {
             await count()
             var last: Int64 = 0
-            while !Task.isCancelled, isCharging() {
-                let next: (id: Int64, file: String)?
-                do { next = try await book.next(after: last) } catch { print("TRACE next after \(last) failed: \(error)"); break }
-                print("TRACE \(Self.clock()) after \(last) comes \(next.map { "\($0.id) \($0.file)" } ?? "nothing")")
-                guard let next else { break }
+            while !Task.isCancelled, isCharging(), let next = try? await book.next(after: last) {
                 last = next.id
                 await measure(next.id)
             }
-            print("TRACE \(Self.clock()) over, cancelled \(Task.isCancelled), charging \(isCharging())")
             if !Task.isCancelled { work = nil }
         }
     }
@@ -100,35 +95,30 @@ final class Evenness {
     }
 
     private func measure(_ id: Int64) async {
-        guard let book, let track = library.tracks.first(where: { $0.id == id }) else { return print("TRACE \(id) isn't in the library") }
+        guard let book, let track = library.tracks.first(where: { $0.id == id }) else { return }
         let url = library.fileURL(track)
         // One whose file isn't here now is asked again another time.
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return print("TRACE \(id) has no file") }
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
         let reading = Task.detached(priority: .utility) { Self.loudness(of: url) }
         let found = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
-        print("TRACE \(Self.clock()) \(id) gives \(found)")
         guard case .done(let loudness) = found else { return }
-        do { try await book.keep(loudness, for: id) } catch { print("TRACE keep \(id) failed: \(error)") }
+        try? await book.keep(loudness, for: id)
         known[id] = loudness
         await count()
     }
 
-    nonisolated static func clock() -> String { String(format: "%.3f", ProcessInfo.processInfo.systemUptime) }
     private enum Found: Sendable { case done(Loudness?), cutOff }
 
     /// Reads a song's file from its start to its end.
     nonisolated private static func loudness(of url: URL) -> Found {
-        print("TRACE \(clock()) reading \(url.lastPathComponent) begins")
         guard let file = try? AVAudioFile(forReading: url), let piece = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65_536) else { return .done(nil) }
         let count = Int(file.processingFormat.channelCount)
         var meter = LoudnessMeter(rate: file.processingFormat.sampleRate, channels: count)
         while file.framePosition < file.length {
             if Task.isCancelled { return .cutOff }
-            print("TRACE \(clock()) at \(file.framePosition) of \(file.length)")
             guard (try? file.read(into: piece)) != nil, piece.frameLength > 0, let samples = piece.floatChannelData else { break }
             meter.take((0..<count).map { UnsafeBufferPointer(start: samples[$0], count: Int(piece.frameLength)) })
         }
-        print("TRACE \(clock()) reading \(url.lastPathComponent) ends at \(file.framePosition) of \(file.length)")
         return .done(meter.result)
     }
 }
