@@ -56,9 +56,9 @@ struct PlaylistPage: View {
     /// Nil until they've been read from the library.
     @State private var songs: [SyncedSong]?
     /// What the page lists: nil until that has been worked out.
-    @State private var rows: [PlaylistRow]?
+    @State private var rows: [ListedSong]?
     /// The same in the playlist's own order, while the listener moves songs.
-    @State private var ordering: [PlaylistRow]?
+    @State private var ordering: [ListedSong]?
     @State private var sort: PlaylistSort
     @State private var query = ""
     @State private var isSearching = false
@@ -76,7 +76,7 @@ struct PlaylistPage: View {
     private struct Showing: Equatable { let playlist: Playlist, changes: Int }
     private struct Wanted: Equatable, Sendable {
         let songs: [SyncedSong]?, library: [Track], isOnline: Bool, sort: PlaylistSort, isLiked: Bool, query: String
-        var rows: [PlaylistRow]? { songs.map { PlaylistRow.of($0, in: library, isOnline: isOnline, by: sort, isLiked: isLiked, matching: query) } }
+        var rows: [ListedSong]? { songs.map { ListedSong.of($0, in: library, isOnline: isOnline, by: sort, isLiked: isLiked, matching: query) } }
     }
 
     var body: some View {
@@ -169,7 +169,7 @@ struct PlaylistPage: View {
         new.keep(for: now)
     }
 
-    private func listed(_ now: Playlist) -> [PlaylistRow] { PlaylistRow.of(songs ?? [], in: library.songs, isOnline: streams.isOnline) }
+    private func listed(_ now: Playlist) -> [ListedSong] { ListedSong.of(songs ?? [], in: library.songs, isOnline: streams.isOnline) }
 
     /// It starts on the whole list, in the playlist's own order, which is what changes here: the search closes, and a sort goes.
     private func startOrdering(_ now: Playlist) {
@@ -193,7 +193,7 @@ struct PlaylistPage: View {
     }
 
     /// [to]: the place it has in the list from then on.
-    private func move(_ row: PlaylistRow, to place: Int, in now: Playlist) {
+    private func move(_ row: ListedSong, to place: Int, in now: Playlist) {
         guard var order = ordering, let from = order.firstIndex(where: { $0.id == row.id }) else { return }
         let to = min(max(place, 0), order.count - 1)
         guard to != from else { return }

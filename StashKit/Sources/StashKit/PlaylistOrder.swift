@@ -51,8 +51,8 @@ extension Syncer {
     public func forgetOrder(of playlist: Int64) throws { try store.forgetOrder(of: playlist) }
 }
 
-/// A row of a playlist's page: a song, and the track that plays for it. That is nil for one that isn't on this phone while Stash is Offline.
-public struct PlaylistRow: Identifiable, Equatable, Sendable {
+/// A song on a playlist's page, and the track that plays for it. That is nil for one that isn't on this phone while Stash is Offline.
+public struct ListedSong: Identifiable, Equatable, Sendable {
     /// Its place in the list. A service's playlist can have a song twice.
     public let id: Int
     public let song: SyncedSong

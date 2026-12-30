@@ -108,6 +108,8 @@ shot dark-mode 6 -tab home -accounts YES -connected YES -pretend YES -online YES
 shot dark-library-online 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES
 shot dark-player-online 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES -sheet player
 shot dark-playlist-online 9 -tab library -chip playlists -playlist 'Quiet Hours' -accounts YES -connected YES -pretend YES -online YES
+shot dark-playlist-ordering 9 -tab library -chip playlists -playlist 'Quiet Hours' -accounts YES -connected YES -pretend YES -online YES -ordering YES
+shot dark-playlist-filter 9 -tab library -chip playlists -playlist 'Quiet Hours' -accounts YES -connected YES -pretend YES -online YES -filter a
 shot dark-search-online 6 -tab search -search 'marlow vane' -online YES
 shot dark-search-album-online 7 -tab search -search 'marlow vane' -album YES -online YES
 shot dark-moods 7 -tab search -moods YES -online YES

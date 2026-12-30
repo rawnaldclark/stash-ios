@@ -74,7 +74,7 @@ final class PlaylistOrderTests: XCTestCase {
         XCTAssertEqual(since["s1"], day(0))
         XCTAssertEqual(since["s4"], day(3))
         func shown(_ sort: PlaylistSort, isLiked: Bool = false, _ query: String = "") throws -> [Int] {
-            PlaylistRow.of(try store.songs(in: list.id), in: [], isOnline: true, by: sort, isLiked: isLiked, matching: query).map { Int($0.song.song.id.dropFirst())! }
+            ListedSong.of(try store.songs(in: list.id), in: [], isOnline: true, by: sort, isLiked: isLiked, matching: query).map { Int($0.song.song.id.dropFirst())! }
         }
         XCTAssertEqual(try shown(.listed), [4, 3, 2, 1, 5])
         XCTAssertEqual(try shown(.recentlyAdded), [5, 4, 1, 2, 3], "of those that came together the last one first, as on Android")
@@ -89,10 +89,10 @@ final class PlaylistOrderTests: XCTestCase {
     func testRowsOfAListWithASongTwice() {
         let songs = [song(1), song(2), song(1)].enumerated().map { SyncedSong(id: $1.id == "s1" ? 1 : 2, service: "spotify", song: $1, trackID: $0 == 1 ? 9 : nil) }
         let file = Track(id: 9, title: "Song 2", artist: "Artist 2", durationMs: 2000, fileName: "9.mp3")
-        let offline = PlaylistRow.of(songs, in: [file], isOnline: false)
+        let offline = ListedSong.of(songs, in: [file], isOnline: false)
         XCTAssertEqual(offline.map(\.id), [0, 1, 2])
         XCTAssertEqual(offline.map(\.track?.id), [nil, 9, nil])
-        XCTAssertEqual(PlaylistRow.of(songs, in: [file], isOnline: true).map(\.track?.id), [-1, 9, -1])
+        XCTAssertEqual(ListedSong.of(songs, in: [file], isOnline: true).map(\.track?.id), [-1, 9, -1])
     }
 
     func testABackupHasTheOrder() throws {
