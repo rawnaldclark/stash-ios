@@ -16,6 +16,7 @@ jobs:
   # GitHub's Intel Macs, which are easier to get at night than the others.
   tests:
     name: Every test
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -48,6 +49,7 @@ jobs:
 
   screens:
     name: Every screen
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -96,19 +98,23 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
           xcrun simctl list devices available | grep -E '^--|iPhone' | head -20
-      - run: scripts/device_zip.sh Stash stash-tests.zip
-      - run: scripts/device_zip.sh StashWalk stash-walk.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tests-for-a-real-iphone
-          path: |
-            stash-tests.zip
-            stash-walk.zip
-          if-no-files-found: error
-      - name: Walk through four screens in a simulator
+      - run: scripts/device_zip.sh StashWalk 1-screens-one-half.zip:WalkTests/testOneHalf 2-screens-the-other-half.zip:WalkTests/testTheOtherHalf
+      - run: scripts/device_zip.sh Stash 3-every-test.zip
+      # As they are, not in a zip once more: Test Lab takes them the way they are downloaded.
+      - uses: actions/upload-artifact@v7
+        with: { archive: false, path: 1-screens-one-half.zip, retention-days: 30, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { archive: false, path: 2-screens-the-other-half.zip, retention-days: 30, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { archive: false, path: 3-every-test.zip, retention-days: 30, if-no-files-found: error }
+      # The same way of leaving only one half, tried where it can be.
+      - name: Four screens of one half in a simulator
         run: |
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
-          TEST_RUNNER_SHOTS=4 xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -collect-test-diagnostics never test > walk.log || failed=1
-          grep -E "error:|Executed|TEST|\*\*" walk.log | sort -u | tail -40
+          xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|\*\*' | sort -u
+          RUN=$(ls build/Build/Products/*.xctestrun)
+          python3 scripts/only_tests.py "$RUN" "$RUN" WalkTests/testTheOtherHalf
+          TEST_RUNNER_SHOTS=4 xcodebuild -xctestrun "$RUN" -destination "id=$PHONE" -collect-test-diagnostics never test-without-building > walk.log || failed=1
+          grep -E "error:|Executed|TEST|\*\*|Test Case" walk.log | sort -u | tail -40
           exit ${failed:-0}

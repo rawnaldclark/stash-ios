@@ -19,14 +19,19 @@ final class WalkTests: XCTestCase {
         }
     }
 
-    @MainActor func testEveryScreenOpens() throws {
+    /// Every other screen: all of them take longer than a device is lent for, and both halves have something of everything.
+    @MainActor func testOneHalf() throws { try walk(0) }
+    @MainActor func testTheOtherHalf() throws { try walk(1) }
+
+    @MainActor private func walk(_ half: Int) throws {
         continueAfterFailure = true
         let began = Date(), environment = ProcessInfo.processInfo.environment
         // A device in the cloud is lent for 45 minutes at most.
-        let end = began.addingTimeInterval(60 * (environment["MINUTES"].flatMap(Double.init) ?? 34)), most = environment["SHOTS"].flatMap(Int.init) ?? .max
+        let end = began.addingTimeInterval(60 * (environment["MINUTES"].flatMap(Double.init) ?? 38)), most = environment["SHOTS"].flatMap(Int.init) ?? .max
         let app = XCUIApplication()
         var isDark: Bool?, seen = 0
-        for shot in try shots().prefix(most) {
+        let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element)
+        for shot in all.prefix(most) {
             guard Date() < end else { break }
             let dark = !shot.name.hasPrefix("light")
             if dark != isDark { XCUIDevice.shared.appearance = dark ? .dark : .light; isDark = dark }
@@ -40,6 +45,6 @@ final class WalkTests: XCTestCase {
             add(picture)
             seen += 1
         }
-        print("TEST walked", seen, "screens in", Int(Date().timeIntervalSince(began)), "seconds")
+        print("TEST walked", seen, "of", all.count, "screens in", Int(Date().timeIntervalSince(began)), "seconds")
     }
 }
