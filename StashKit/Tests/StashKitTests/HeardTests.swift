@@ -1,0 +1,180 @@
+import XCTest
+@testable import StashKit
+
+/// The numbers of Your listening, and History's pages.
+final class HeardTests: XCTestCase {
+    private var store: LibraryStore!
+    private var calendar = Calendar(identifier: .gregorian)
+    /// Wednesday, December 30, 2026.
+    private let today = 20_817
+
+    override func setUpWithError() throws {
+        store = try LibraryStore(path: NSTemporaryDirectory() + "stash-\(UUID().uuidString).db")
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        calendar.firstWeekday = 1
+    }
+
+    private func own(_ title: String, _ artist: String = "Ann", _ album: String = "One") throws -> Track { try store.add(Track(title: title, artist: artist, album: album, durationMs: 200_000, fileName: title + ".mp3", format: "MP3")) }
+
+    /// [track] is heard for [seconds] at [hour] on [day], New York's.
+    @discardableResult
+    private func play(_ track: Track, _ day: Day, _ hour: Double = 12, for seconds: Double = 120) throws -> Int64 {
+        let midnight = calendar.startOfDay(for: calendar.noon(of: day))
+        var listen = Listen(track, length: 200, at: midnight.addingTimeInterval(hour * 3600))
+        _ = listen.sounded(seconds)
+        return try store.add(listen, in: calendar.timeZone)
+    }
+
+    func testDaysAndSpans() {
+        let new = Date(timeIntervalSince1970: 1_798_604_400) // December 30, 2026, 4:20 AM UTC: still the 29th in New York.
+        XCTAssertEqual(calendar.day(of: new), today - 1)
+        XCTAssertEqual(calendar.day(of: calendar.noon(of: today)), today)
+        XCTAssertEqual(calendar.dateComponents([.year, .month, .day, .hour], from: calendar.noon(of: today)), DateComponents(year: 2026, month: 12, day: 30, hour: 12))
+        XCTAssertEqual(Span.week.days(to: today, first: nil, calendar), today - 6...today)
+        XCTAssertEqual(Span.month.days(to: today, first: 3, calendar), today - 29...today)
+        // October 1 to December 30; December 31, 2025 to December 30, 2026.
+        XCTAssertEqual(Span.quarter.days(to: today, first: nil, calendar), today - 90...today)
+        XCTAssertEqual(Span.year.days(to: today, first: nil, calendar), today - 364...today)
+        XCTAssertEqual(Span.all.days(to: today, first: today - 1000, calendar), today - 1000...today)
+        XCTAssertEqual(Span.all.days(to: today, first: nil, calendar), today...today)
+        XCTAssertEqual(Span.allCases.map(\.before), ["vs the week before", "vs the 30 days before", "vs the 3 months before", "vs the year before", "vs the all time before"])
+    }
+
+    func testWhatWasPlayedAddsUp() throws {
+        XCTAssertNil(try store.firstDay())
+        XCTAssertEqual(try store.listened(), Listened())
+        let a = try own("A"), again = try own("a ", "ANN", "One "), b = try own("B", "Ben", ""), c = try own("C", "Ann", "Two")
+        for (track, day, hour) in [(a, today, 9.0), (a, today - 1, 13), (again, today - 2, 23), (b, today, 18), (b, today - 1, 18.5), (c, today - 40, 3)] { try play(track, day, hour) }
+        try store.db.run("UPDATE plays SET heard_ms = NULL WHERE title = 'B' AND local_day = ?", [.int(Int64(today))])
+        let week = try store.listened(today - 6...today)
+        XCTAssertEqual([week.plays, week.ms], [5, 4 * 120_000 + 200_000])
+        XCTAssertTrue(week.isAbout, "one play's time is only the song's length")
+        XCTAssertEqual(week.songs.map(\.title), ["A", "B"], "two spellings are one song, and the latest stands for it")
+        XCTAssertEqual(week.songs.map(\.plays), [3, 2])
+        XCTAssertEqual(week.songs.map(\.track), [a.id, b.id])
+        XCTAssertEqual(week.artists.map(\.title), ["Ann", "Ben"])
+        XCTAssertEqual(week.albums.map(\.title), ["One"], "a song without an album has none")
+        XCTAssertEqual(week.hours.enumerated().filter { $0.element > 0 }.map { [$0.offset, $0.element] }, [[9, 1], [13, 1], [18, 2], [23, 1]])
+        XCTAssertEqual(week.peak, 18)
+        XCTAssertEqual(week.parts, [20, 20, 40, 20])
+        let all = try store.listened()
+        XCTAssertEqual(all.songs.count, 3)
+        XCTAssertEqual(all.albums.map(\.title), ["One", "Two"])
+        XCTAssertEqual(try store.firstDay(), today - 40)
+        XCTAssertEqual(try store.dayCounts(today - 6...today), [DayCount(today - 2, plays: 1, ms: 120_000), DayCount(today - 1, plays: 2, ms: 240_000), DayCount(today, plays: 2, ms: 320_000)])
+
+        // A song that is gone still counts; one of its name that is here gives it a cover.
+        try store.remove(a.id)
+        XCTAssertEqual(try store.listened(today - 6...today).songs[0].track, again.id)
+        try store.remove(b.id)
+        XCTAssertNil(try store.listened(today - 6...today).songs[1].track)
+    }
+
+    func testPartsMakeAHundred() {
+        var some = Listened()
+        XCTAssertNil(some.parts)
+        XCTAssertNil(some.peak)
+        some.plays = 3
+        (some.hours[5], some.hours[12], some.hours[17]) = (1, 1, 1)
+        XCTAssertEqual(some.parts, [34, 33, 33, 0])
+        XCTAssertEqual(some.peak, 5)
+        some.hours = [Int](repeating: 0, count: 24)
+        (some.hours[4], some.hours[22]) = (1, 1)
+        XCTAssertEqual(some.parts, [0, 0, 0, 100])
+    }
+
+    func testStreaksAndTheBusiestDay() {
+        func days(_ all: [Day]) -> [DayCount] { all.map { DayCount($0, plays: 1, ms: 10) } }
+        XCTAssertNil(Days.streak([], today: 10))
+        XCTAssertNil(Days.streak(days([7, 8]), today: 10))
+        XCTAssertEqual(Days.streak(days([7, 8, 9]), today: 10)?.length, 3, "today isn't over")
+        XCTAssertEqual(Days.streak(days([5, 9, 10]), today: 10)?.days, 9...10)
+        XCTAssertEqual(Days.longest(days([1, 2, 5, 6, 9]))?.days, 5...6, "the latest of several")
+        XCTAssertEqual(Days.longest(days([3]))?.length, 1)
+        XCTAssertNil(Days.longest([]))
+        XCTAssertEqual(Days.busiest([DayCount(1, plays: 3, ms: 5), DayCount(2, plays: 3, ms: 9), DayCount(3, plays: 2, ms: 90)])?.day, 2)
+        XCTAssertNil(Days.busiest([]))
+    }
+
+    func testBarsAndTheCalendar() {
+        let some = [DayCount(today, plays: 4, ms: 40), DayCount(today - 3, plays: 1, ms: 10), DayCount(today - 60, plays: 2, ms: 20)]
+        let week = Days.bars(some, today - 6...today, calendar)
+        XCTAssertEqual(week.map(\.ms), [0, 0, 0, 10, 0, 0, 40])
+        // By weeks: they start on Sunday, and the first and the last are cut.
+        let quarter = Days.bars(some, today - 90...today, calendar)
+        XCTAssertEqual(quarter.count, 14)
+        XCTAssertEqual(quarter.first?.days, today - 90...today - 88, "Thursday, October 1 to Saturday")
+        XCTAssertEqual(quarter.last?.days, today - 3...today, "from Sunday, December 27")
+        XCTAssertEqual(quarter.last?.ms, 50)
+        XCTAssertEqual(quarter.reduce(0) { $0 + $1.ms }, 70)
+        // By months.
+        let two = Days.bars(some, today - 500...today, calendar)
+        XCTAssertEqual(two.last?.days, today - 29...today)
+        XCTAssertEqual(two.map(\.days.count).reduce(0, +), 501)
+        calendar.firstWeekday = 2
+        XCTAssertEqual(Days.bars(some, today - 90...today, calendar).last?.days, today - 2...today, "from Monday")
+
+        calendar.firstWeekday = 1
+        let grid = Days.calendar(some, today - 90...today, calendar)
+        XCTAssertEqual(grid.count, 14)
+        XCTAssertTrue(grid.allSatisfy { $0.count == 7 })
+        XCTAssertEqual(grid[0].map { $0?.day }, [nil, nil, nil, nil, today - 90, today - 89, today - 88])
+        XCTAssertEqual(grid[13].map { $0?.level }, [1, 0, 0, 4, nil, nil, nil])
+        XCTAssertEqual(Days.calendar(some, today - 6...today, calendar).count, 13, "never fewer")
+        XCTAssertEqual(Days.calendar(some, today - 6...today, calendar)[0].compactMap { $0 }.count, 7)
+    }
+
+    func testAgainstTheTimeBefore() {
+        // 14 days: the first half 10 a day, the second 15, and today only 1.
+        let some = (1...14).map { DayCount(today - $0, plays: 1, ms: $0 <= 7 ? 15 : 10) } + [DayCount(today, plays: 1, ms: 1)]
+        let days = Span.week.days(to: today, first: nil, calendar)
+        XCTAssertEqual(Days.change(some, .week, days, today: today, first: today - 14), 50)
+        XCTAssertNil(Days.change(some, .week, days, today: today, first: today - 13), "nothing to go by yet")
+        XCTAssertNil(Days.change(some, .week, days, today: today, first: nil))
+        XCTAssertNil(Days.change(some, .all, today - 14...today, today: today, first: today - 14))
+        XCTAssertNil(Days.change([some[0]], .week, days, today: today, first: today - 100), "nothing was heard before")
+    }
+
+    func testOnRepeat() throws {
+        let a = try own("A"), b = try own("B")
+        for _ in 0..<2 { try play(a, today) }
+        XCTAssertNil(try store.onRepeat(today - 6...today))
+        for hour in 0..<4 { try play(b, today - 2, Double(hour)) }
+        for hour in 0..<3 { try play(a, today - 1, Double(hour)) }
+        let most = try XCTUnwrap(try store.onRepeat(today - 6...today))
+        XCTAssertEqual(most.song.title, "B")
+        XCTAssertEqual([most.song.plays, most.day], [4, today - 2])
+        XCTAssertEqual(try store.onRepeat(today - 1...today)?.song.track, a.id)
+    }
+
+    func testHistoryGoesPageByPage() throws {
+        let a = try own("100% Real"), b = try own("Other", "Ben")
+        var ids: [Int64] = []
+        for n in 0..<7 { ids.append(try play(n % 2 == 0 ? a : b, today - n / 2, 12)) }
+        // Newest first, and of two at the same moment the one that was kept last.
+        let all = try store.history()
+        XCTAssertEqual(all.map(\.id), [ids[1], ids[0], ids[3], ids[2], ids[5], ids[4], ids[6]])
+        XCTAssertEqual(all.map(\.day), [today, today, today - 1, today - 1, today - 2, today - 2, today - 3])
+        XCTAssertEqual(all[0].minute, 720)
+        var pages: [Play] = []
+        while true {
+            let next = try store.history(before: pages.last, limit: 3)
+            if next.isEmpty { break }
+            pages += next
+        }
+        XCTAssertEqual(pages, all, "nothing twice and nothing left out")
+        XCTAssertEqual(try store.history(after: all[4], limit: 2).map(\.id), [all[3].id, all[2].id])
+        XCTAssertEqual(try store.history("ben").count, 3)
+        XCTAssertEqual(try store.history("100%").count, 4, "a % is only a %")
+        XCTAssertEqual(try store.history("_").count, 0)
+        XCTAssertEqual(try store.lastPlay(upTo: today - 1)?.id, ids[3])
+        XCTAssertEqual(try store.lastPlay(upTo: today - 1, "real")?.id, ids[2])
+        XCTAssertNil(try store.lastPlay(upTo: today - 9))
+        XCTAssertEqual(try store.plays(on: today - 1).map(\.id), [ids[2], ids[3]])
+
+        try store.removePlay(ids[0])
+        XCTAssertEqual(try store.removePlays(on: today - 1), 2)
+        XCTAssertEqual(try store.history().map(\.id), [ids[1], ids[5], ids[4], ids[6]])
+        XCTAssertEqual(try store.tracks().map(\.playCount).reduce(0, +), 7, "how often a song was played stays")
+    }
+}
