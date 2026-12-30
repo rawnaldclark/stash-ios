@@ -38,6 +38,29 @@ final class LinksTests: XCTestCase {
         XCTAssertEqual(sync.own.map(\.isOn), [true], "it goes on being kept")
     }
 
+    /// Saved from its page an album stands among the albums, and not among the playlists.
+    func testAnAlbumIsSavedFromItsPageAndTakenOutAgain() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(folder: folder)
+        let sync = SyncModel(folder: library.folder, accounts: Accounts(store: NoSignIns(), isFresh: false) { _, _ in fatalError("nobody signs in here") },
+                             defaults: try XCTUnwrap(UserDefaults(suiteName: "links-tests")), client: { _ in nil })
+        let songs = ["Reckoner", "Nude"].map { RemoteTrack(id: "video" + $0, title: $0, artists: ["Radiohead"], album: "In Rainbows", durationMs: 290_000) }
+        let page = AlbumPage(album: FoundAlbum(id: "MPREb_rainbows", title: "In Rainbows", artist: "Radiohead"), songs: songs)
+        XCTAssertNil(SavedAlbum.saved(page, in: sync.albums))
+        let added = await sync.add(page.link, keeps: false)
+        XCTAssertEqual(added?.songs, 2)
+        let saved = try XCTUnwrap(SavedAlbum.saved(page, in: sync.albums))
+        XCTAssertEqual(saved.artist, "Radiohead")
+        XCTAssertEqual(saved.playlist.isOn, false, "nothing is downloaded by that")
+        XCTAssertEqual(sync.shown, [])
+        XCTAssertEqual(SavedAlbum.cards(sync.albums, isOnline: true).map(\.playlist.name), ["In Rainbows"])
+        let gone = await sync.forget(saved)
+        XCTAssertTrue(gone)
+        XCTAssertEqual(sync.albums, [])
+        XCTAssertEqual(sync.own, [])
+    }
+
     func testAPrivatePlaylistSaysSo() async throws {
         let links = try XCTUnwrap(DebugLaunch.links())
         do {
