@@ -141,6 +141,17 @@ final class BecauseYouLikeTests: XCTestCase {
         XCTAssertEqual(world.asked.count, 3)
     }
 
+    func testPlaysThatAreTakenOutTakeTheirRowsWithThem() async throws {
+        let world = World((0..<8).map { song("Song \($0)", "Artist \($0)") }), store = try LibraryStore(path: world.path)
+        for _ in 0..<4 { try hear(store, "Glass Hours", "Marlow Vane", world.time) }
+        let maker = try world.maker(), rows = await maker.rows()
+        XCTAssertEqual(rows.count, 1)
+        _ = try store.removeAllPlays()
+        await maker.forget()
+        let saved = await maker.saved(), kept = await (try world.maker()).saved(), now = await maker.rows()
+        XCTAssertEqual([saved, kept, now], [[], [], []])
+    }
+
     func testALikedSongBeginsARowAndAHeardOneIsKnown() async throws {
         let world = World((0..<8).map { song("Song \($0)", "Artist \($0)") }), store = try LibraryStore(path: world.path)
         let id = try store.add(Track(id: 0, title: "Signal Fire", artist: "Ines Okoro", album: "", durationMs: 1000, fileName: "a.m4a", artName: nil, format: "m4a", addedAt: world.time)).id

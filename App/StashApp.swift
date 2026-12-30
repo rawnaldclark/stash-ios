@@ -26,6 +26,7 @@ struct StashApp: App {
     @State private var search: Search
     @State private var moods: Moods
     @State private var because: Because
+    @State private var releases: Releases
     @State private var pages: Pages
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -149,6 +150,14 @@ struct StashApp: App {
         let because = Because.built(library, streams)
         #endif
         _because = State(initialValue: because)
+        #if DEBUG
+        let releases = DebugLaunch.releases(library, streams) ?? .built(library, streams)
+        #else
+        let releases = Releases.built(library, streams)
+        #endif
+        _releases = State(initialValue: releases)
+        // A single play that goes says nothing about whom the listener hears.
+        listening.onTaken = { all in Task { await because.forget(); if all { await releases.forget() } } }
         _pages = State(initialValue: Pages(library: library, catalog: search.catalog, links: StashLinks(send: Journal.shared.noting("links", Downloads.plain))) { streams.isOnline })
         #if DEBUG
         _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
@@ -193,6 +202,7 @@ struct StashApp: App {
             stations.open()
             listening.open()
             because.open()
+            releases.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -241,6 +251,7 @@ struct StashApp: App {
                 .environment(search)
                 .environment(moods)
                 .environment(because)
+                .environment(releases)
                 .environment(pages)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -434,6 +445,21 @@ enum DebugLaunch {
                 return names.enumerated().map { n, name in
                     RemoteTrack(id: "\(video)\(n)", title: "\(name) \(video.count % 7 + 1)", artists: [artists[(n + video.count) % 6]], album: name, artURL: PretendService.art(n * 3 + video.count), durationMs: 200_000)
                 }
+            })
+        }
+    }
+
+    /// `-releases YES`: a made-up YouTube Music where every artist has something new. Without it there is no such row: no screenshot and no test may ask the real one.
+    static func releases(_ library: Library, _ streams: Streams) -> Releases? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "releases") else { return Releases(library: library, streams: streams) }
+        return Releases(library: library, streams: streams) { path in
+            try ReleaseMaker(path: path, file: .temporaryDirectory.appending(path: "\(UUID().uuidString).json"), find: { (FoundArtist(id: "UC" + $0, name: $0), true) }, page: { id in
+                let name = String(id.dropFirst(2)), year = Calendar.current.component(.year, from: Date())
+                let albums = ["Slow Weather", "The Long Room", "Northern Line", "Everything After"], n = name.count
+                return ArtistPage(artist: FoundArtist(id: id, name: name), singles: (0..<2).map {
+                    FoundAlbum(id: "MPREb_\(name)\($0)", title: albums[(n + $0) % 4], artist: "", cover: PretendService.art(n * 5 + $0), year: String(year - $0), kind: "Single")
+                })
             })
         }
     }
