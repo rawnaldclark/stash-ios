@@ -148,7 +148,11 @@ public actor Syncer {
             done.insert(playlist.id)
             // Unchanged since it was last read whole.
             if let revision = revisions?[playlist.ref], try store.revision(of: playlist.id) == revision { continue }
-            if playlist.kind == .album { albums += 1 }
+            if playlist.kind == .album {
+                albums += 1
+                // Not all at once: Spotify tells whoever asks too fast to slow down.
+                if albums > 1 { try await Task.sleep(nanoseconds: 250_000_000) }
+            }
             do {
                 let place = try store.place(in: playlist.id, at: now()), keep: KeepPlace = { await self.keep($0, in: playlist.id) }
                 var read = playlist.kind == .liked ? try await service.likedSongs(from: place, keep: keep)

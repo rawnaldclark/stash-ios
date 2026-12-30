@@ -41,6 +41,11 @@ struct PretendService: MusicService {
         return Remote((1...4).map { n in RemotePlaylist(id: "mix\(n)", name: "\(name) \(n)", artURL: Self.art(n + 20), count: 50, isMix: true) }, isComplete: true)
     }
 
+    func albums() async throws -> Remote<RemotePlaylist> {
+        let names = service == .spotify ? ["Paper Lanterns", "Low Tide", "Northbound"] : ["Static Bloom"]
+        return Remote(names.enumerated().map { n, name in RemotePlaylist(id: service == .spotify ? "album:spotify:" + name : "MPREb" + name, name: name, artURL: Self.art(n + 60), revision: "saved") }, isComplete: true)
+    }
+
     func likedSongs() async throws -> Remote<RemoteTrack> { try await tracks(of: "liked") }
 
     func tracks(of playlist: String) async throws -> Remote<RemoteTrack> {

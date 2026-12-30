@@ -54,6 +54,8 @@ struct AlbumView: View {
     @Environment(Downloads.self) private var downloads
     @Environment(Library.self) private var library
     @Environment(Streams.self) private var streams
+    @Environment(SyncModel.self) private var sync
+    @State private var isSaving = false
     @Environment(\.palette) private var palette
     @Environment(\.album) private var look
     @State private var next: SearchPage.Place?
@@ -78,6 +80,29 @@ struct AlbumView: View {
 
     private func list(_ page: AlbumPage) -> PlayedFrom {
         album.isPlaylist ? .playlist(page.album.title, by: page.album.artist, page: album.id) : .album(page.album.title, page.album.artist, page: album.id)
+    }
+
+    /// Saved, the album is in Library › Albums. Nothing is downloaded by that.
+    private func save(_ page: AlbumPage) -> some View {
+        let saved = SavedAlbum.saved(page, in: sync.albums)
+        return Button {
+            isSaving = true
+            Task {
+                if let saved { library.message = await sync.forget(saved) ? "Removed from your albums" : "That couldn't be saved." }
+                else { library.message = await sync.add(page.link, keeps: false) != nil ? "Saved to your albums" : "That couldn't be saved." }
+                isSaving = false
+            }
+        } label: {
+            Label(saved == nil ? "Save" : "Saved", systemImage: saved == nil ? "plus" : "checkmark")
+                .stashFont(.bodyStrong)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .foregroundStyle(saved == nil ? Color(palette.text) : look.ink)
+                .background(Color(palette.elevated), in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(Pressed())
+        .disabled(isSaving)
+        .accessibilityHint(saved == nil ? "Adds it to your albums" : "Removes it from your albums")
     }
 
     private func head(_ page: AlbumPage, _ standing: [String: Standing]) -> some View {
@@ -117,6 +142,7 @@ struct AlbumView: View {
             .buttonStyle(Pressed())
             .disabled(missing.isEmpty)
             .padding(.top, 12)
+            if !album.isPlaylist { save(page).padding(.top, 4) }
         }
         .frame(maxWidth: .infinity)
         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 14, trailing: 20))

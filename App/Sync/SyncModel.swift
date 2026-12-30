@@ -119,8 +119,10 @@ final class SyncModel {
 
     var isSyncing: Bool { phase != nil }
     var picked: [Playlist] { playlists.filter(\.isOn) }
-    /// The playlists to play from: the listener's own, then those kept on this phone, and all of them while Stash is Online.
-    var shown: [Playlist] { own + (isOnline() ? playlists : picked) }
+    /// The playlists to play from: the listener's own, then those kept on this phone, and all of them while Stash is Online. Saved albums are albums.
+    var shown: [Playlist] { (own + (isOnline() ? playlists : picked)).filter { !$0.isAlbum } }
+    /// Every album that is saved, each copy by itself (see `SavedAlbum.cards`).
+    private(set) var albums: [SavedAlbum] = []
     /// The playlist as it is now.
     func current(_ playlist: Playlist) -> Playlist { (playlist.isOwn ? own : playlists).first { $0.id == playlist.id } ?? playlist }
     func playlists(of service: Service) -> [Playlist] { playlists.filter { $0.service == service.rawValue } }
@@ -128,10 +130,11 @@ final class SyncModel {
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
-            let found = try await syncer.playlists(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
+            let found = try await syncer.playlists(), albums = try await syncer.savedAlbums(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
             let mine = found.filter(\.isOwn), theirs = found.filter { !$0.isOwn }
             if mine != own { own = mine }
             if theirs != playlists { playlists = theirs }
+            if albums != self.albums { self.albums = albums }
             if likes != serviceLikes { serviceLikes = likes }
             if undo != undoPoint { undoPoint = undo }
         } catch { trouble = "Your playlists couldn't be read. \(error)" }
@@ -204,6 +207,12 @@ final class SyncModel {
         guard let added = await changeOwn({ try await $0.add(link) }) else { return nil }
         if keeps { await pick([added.playlist], true) }
         return added
+    }
+
+    /// Takes an album out of the library, with every copy of it. False when that didn't work.
+    func forget(_ album: SavedAlbum) async -> Bool {
+        let copies = SavedAlbum.cards(albums, isOnline: true).first { $0.copies.contains { $0.id == album.id } }?.copies ?? [album.playlist]
+        return await changeOwn { try await $0.forget(copies) } != nil
     }
 
     private func changeOwn<T: Sendable>(_ work: (Syncer) async throws -> T) async -> T? {

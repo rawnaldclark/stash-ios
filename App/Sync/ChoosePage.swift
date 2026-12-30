@@ -99,6 +99,8 @@ struct ChoosePage: View {
                 pill("Playlists \(all.filter { $0.kind == .playlist }.count)", .playlist)
                 pill("Mixes \(all.filter { $0.kind == .mix }.count)", .mix)
                 if all.contains(where: { $0.kind == .liked }) { pill("Liked", .liked) }
+                let albums = all.filter { $0.kind == .album }.count
+                if albums > 0 { pill("Albums \(albums)", .album) }
             }
             .padding(.horizontal, 20)
         }

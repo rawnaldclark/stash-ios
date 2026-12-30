@@ -227,6 +227,7 @@ shot dark-speed 6 -tab library -demo YES -sheet player -ask speed
 shot dark-speed-tuned 7 -tab library -demo YES -sheet player -ask speed -tuning 432
 shot dark-settings-tuning 6 -tab settings -page audio -sheet tuning
 shot dark-settings-tuning-custom 6 -tab settings -page audio -sheet tuning -tuning 431.5
+shot dark-albums 10 -tab library -chip albums -accounts YES -connected YES -pretend YES -online YES
 shot dark-better-match 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES -sheet player -ask match
 shot dark-sound 6 -tab library -demo YES -sheet player -ask sound -look bright
 shot dark-sound-off 6 -tab library -demo YES -sheet player -ask sound

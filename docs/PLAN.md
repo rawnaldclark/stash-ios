@@ -108,6 +108,10 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    the player. Resync looks for all of them again, a tap opens a search under one. The video that is picked stays with the song (`songs.picked`), for its download
    and its stream. A flagged song's file is replaced in its place once the new one is here (`Downloads.swap`).
    Not here: Android's "Find in FLAC" in the same dialog, and the search in the song's own album.
+30. **Saved albums** (`StashKit/SavedAlbums.swift`): a sync lists the albums that are saved on Spotify and YouTube Music, and Save on an album's page in Search
+   keeps one in Stash, as a link does. Library › Albums has these alone, one card for all copies of an album; songs that only name the same album are none, as on
+   Android. Online their songs are read, 200 albums a sync; Offline only those that are kept, and the card shows once every song is here. An album from a service
+   that is removed here stays away. Not here: Android's re-reading of an album after 90 days.
 
 Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

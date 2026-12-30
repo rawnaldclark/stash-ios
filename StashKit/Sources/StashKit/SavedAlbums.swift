@@ -15,6 +15,12 @@ public struct SavedAlbum: Identifiable, Equatable, Sendable {
     /// Every song is on this phone.
     public var isOnPhone: Bool { playlist.count > 0 && playlist.onPhone >= playlist.count }
 
+    /// Whether every word typed is in its name or its artist's.
+    public func matches(_ query: String) -> Bool {
+        let text = SongMatch.fold(playlist.name + " " + artist)
+        return SongMatch.fold(query).split(separator: " ").allSatisfy { text.contains($0) }
+    }
+
     private var name: String { SongMatch.fold(artist.firstArtist) + "|" + SongMatch.fold(playlist.name) }
 
     /// The same album: by its service's own id, or by its name and artist, with half of the shorter one's songs in the other. Albums can share a name.
