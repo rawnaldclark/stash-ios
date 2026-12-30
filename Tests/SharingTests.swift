@@ -54,7 +54,7 @@ final class SharingTests: XCTestCase {
             (self.library, self.defaults, self.sync, self.sharing) = (library, defaults, sync, sharing)
         }
         @MainActor func songs(_ names: String...) -> [Track] { library.file(names.enumerated().map { RemoteTrack(id: "video00000\($0)", title: $1, artists: ["Ines Okoro"], album: "Low", durationMs: 200_000) }) }
-        func clear() { try? FileManager.default.removeItem(at: library.folder) }
+        @MainActor func clear() { try? FileManager.default.removeItem(at: library.folder) }
     }
 
     private func until(_ what: String, _ isSo: () -> Bool) async throws {
