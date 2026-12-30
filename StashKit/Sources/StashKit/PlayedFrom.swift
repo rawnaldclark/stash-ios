@@ -76,8 +76,8 @@ extension LibraryStore {
     /// The songs whose covers a playlist wears: its first ones with a cover each of their own.
     func coverSongs(of playlist: Int64, most: Int = 4) throws -> [Int64] {
         try db.query("""
-            SELECT COALESCE(s.track_id, -s.id), COALESCE(t.art_name, s.art_url) AS art, MIN(l.position) AS place
-            FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id
+            SELECT COALESCE(s.track_id, -s.id), COALESCE(t.art_name, s.art_url) AS art, MIN(COALESCE(o.rank, 1000000000 + l.position)) AS place
+            FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id \(Self.ranked)
             WHERE l.playlist_id = ? AND art IS NOT NULL AND art != '' GROUP BY art ORDER BY place LIMIT ?
             """, [.int(playlist), .int(Int64(most))]) { $0.int(0) }
     }
