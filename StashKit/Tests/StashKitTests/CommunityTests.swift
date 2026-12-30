@@ -344,6 +344,17 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(try phone.store.heardPosts(), [])
     }
 
+    func testWhatTheListenerIsToldBeforePosting() {
+        func draft(_ kind: CommunityPost.Kind, _ count: Int) -> CommunityDraft {
+            CommunityDraft(kind: kind, title: "A", covers: [], songs: (0..<count).map { SharedSong(title: "Song \($0)", artist: "Slowdive")! })
+        }
+        let stays = " It stays up for 90 days, and you can take it down any time."
+        XCTAssertEqual(draft(.song, 1).promise, "Everyone with Community turned on will see this song." + stays)
+        XCTAssertEqual(draft(.playlist, 1).promise, "Everyone with Community turned on will see this song exactly as it is now. Later changes to your playlist won't show." + stays)
+        XCTAssertEqual(draft(.mix, 14).promise, "Everyone with Community turned on will see these 14 songs exactly as they are now. Later changes to your mix won't show." + stays)
+        XCTAssertEqual([draft(.song, 1), draft(.playlist, 1), draft(.mix, 14)].map(\.facts), ["Song · Slowdive", "Playlist · 1 song", "Mix · 14 songs"])
+    }
+
     // MARK: Lists
 
     private func post(_ id: Int, _ score: Int, days: Double, _ kind: CommunityPost.Kind = .playlist, mine: Bool = false) -> CommunityPost {

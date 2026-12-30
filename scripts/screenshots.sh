@@ -99,10 +99,15 @@ shot dark-community-new 8 -tab home -demo YES -community YES -posts new
 shot dark-community-yours 7 -tab home -demo YES -community YES -posts yours
 shot dark-community-post 8 -tab home -demo YES -community YES -posts Pretend1
 shot dark-community-song 8 -tab home -demo YES -community YES -posts Pretend2
+shot dark-community-own 8 -tab home -demo YES -community YES -posts Pretend9
+shot dark-community-pick 8 -tab home -demo YES -community YES -offer pick
+shot dark-community-offer 8 -tab home -demo YES -community YES -offer mix
+shot dark-community-offer-song 8 -tab home -demo YES -community YES -offer song -shareName Rae
 shot dark-community-gone 6 -tab home -demo YES -community YES -posts Pretend0
 xcrun simctl ui "$PHONE" appearance light
 shot light-home-community 10 -tab home -demo YES -community YES
 shot light-community 8 -tab home -demo YES -community YES -posts everything
+shot light-community-offer 8 -tab home -demo YES -community YES -offer mix
 shot light-community-post 8 -tab home -demo YES -community YES -posts Pretend1
 shot light-home 6 -tab home -demo YES -home full
 shot light-library 5 -tab library -demo YES

@@ -116,6 +116,15 @@ struct HomePage: View {
         .onChange(of: posts.played) { invite() }
         // `-posts everything`, `yours` or a post's name: a page of Community.
         .task { if let name = UserDefaults.standard.string(forKey: "posts") { community = CommunityList(rawValue: name).map { .all($0) } ?? .post(name) } }
+        // `-offer pick`, `song` or `mix`: what would be posted.
+        .task(id: mixes.all.last?.state == .ready) {
+            switch UserDefaults.standard.string(forKey: "offer") {
+            case "pick": posts.offering = .pick
+            case "song": posts.offering = library.songs.first.map { .song($0) }
+            case "mix": posts.offering = mixes.all.first { !$0.songs.isEmpty }.map { .list(.mix($0.id), $0.name, isMix: true) }
+            default: break
+            }
+        }
         .task(id: listening.glance?.recap?.period) { if UserDefaults.standard.bool(forKey: "recap") { recap = listening.glance?.recap?.period } }
         .task(id: mixes.all.last?.state == .ready) {
             switch UserDefaults.standard.string(forKey: "sheet") {
