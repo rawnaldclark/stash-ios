@@ -38,6 +38,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(songs.byAlbum().map(\.name), ["A", "B", "B"])
     }
 
+    func testAnArtistsPageHasWhatTheyAreCreditedOn() {
+        let songs = [song(1, artist: "Drake", album: "A"), song(2, artist: "drake, Future", album: "B"), song(3, artist: "Metro Boomin, Drake", album: "C"),
+                     song(4, artist: "Earth, Wind & Fire, Chicago", album: "D"), song(5, artist: "", album: "E")]
+        let artists = songs.byArtist()
+        XCTAssertEqual(artists.map(\.name), ["Drake", "Earth, Wind & Fire", "Metro Boomin"], "Future and Chicago are only guests here")
+        XCTAssertEqual(artists.map { $0.tracks.map(\.id) }, [[1, 2, 3], [4], [3]])
+        XCTAssertEqual(songs.songs(of: "Drake, 21 Savage"), artists[0])
+        XCTAssertEqual(songs.songs(of: "Future")?.tracks.map(\.id), [2])
+        XCTAssertNil(songs.songs(of: "Nobody"))
+        XCTAssertNil(songs.songs(of: ""))
+        XCTAssertEqual("Earth, Wind & Fire, Chicago , Someone".artistCredits, ["Earth, Wind & Fire", "Chicago", "Someone"])
+        XCTAssertEqual(", odd".artistCredits, [", odd"])
+    }
+
     func testLikedSongsAreThoseLikedHereThenTheServices() throws {
         let store = try LibraryStore(path: path())
         var ids: [String: Int64] = [:]
