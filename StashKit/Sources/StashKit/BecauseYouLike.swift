@@ -189,6 +189,8 @@ public actor BecauseMaker {
     private var chance: SameChance
     private var kept: Kept?
     private var making: Task<[BecauseRow], Never>?
+    /// Raised when the listener takes plays out: what is being made from them then is thrown away.
+    private var forgotten = 0
 
     /// [path]: the library's file. [file]: where the rows are kept. [find] gives the video of a song that has none.
     public init(path: String, file: URL, now: @escaping @Sendable () -> Date = { Date() }, chance: UInt64 = .random(in: 0 ... .max),
@@ -213,6 +215,14 @@ public actor BecauseMaker {
         if let data = try? JSONEncoder().encode(new) { try? data.write(to: file, options: .atomic) }
     }
 
+    /// The listener took plays out of their history: rows made from them go too.
+    public func forget() {
+        forgotten += 1
+        kept = Kept()
+        making = nil
+        try? FileManager.default.removeItem(at: file)
+    }
+
     /// The rows as they were made last.
     public func saved() -> [BecauseRow] { old().rows }
 
@@ -222,13 +232,16 @@ public actor BecauseMaker {
         if let failed = old.failed, (0..<Self.retry).contains(now().timeIntervalSince(failed)) { return old.rows }
         if old.day == today, let since = try? store.heardSince(old.play, old.skip), since.plays < Self.plays, since.skips < Self.skips { return old.rows }
         if let making { return await making.value }
-        let work = Task { await make(old) }
+        let work = Task { await make(old) }, turn = forgotten
         making = work
-        defer { making = nil }
-        return await work.value
+        let made = await work.value
+        guard turn == forgotten else { return [] }
+        making = nil
+        return made
     }
 
     private func make(_ old: Kept) async -> [BecauseRow] {
+        let turn = forgotten
         guard let last = try? store.lastHeard(), let history = try? store.becauseHistory(at: now()) else { return old.rows }
         let candidates = BecauseYouLike.scores(history.plays, liked: history.liked, tired: history.tired, now: now())
         let drawn = BecauseYouLike.draw(candidates, using: &chance)
@@ -255,6 +268,7 @@ public actor BecauseMaker {
         let heard = (try? store.everHeard()) ?? []
         // Every start is left out of the rows, also one that has none.
         let made = BecauseYouLike.rows(seeds, Dictionary(pages.values.map { ($0.seed.video, $0.songs) }, uniquingKeysWith: { a, _ in a })) { heard.contains(BecauseYouLike.key($0.title, $0.artists.first ?? "")) }
+        guard turn == forgotten else { return [] }
         let isEnough = pages.count * 2 >= drawn.count
         let staysOld = !old.rows.isEmpty && (!isEnough || (made.isEmpty && pages.count < drawn.count))
         let rows = staysOld ? old.rows : made

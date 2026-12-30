@@ -153,6 +153,7 @@ shot dark-settings-crossfade 5 -tab settings -page playback -online YES -radio n
 # Your listening.
 shot dark-home-listening 14 -tab home -demo YES -own YES -heard YES
 shot dark-home-because 14 -tab home -demo YES -heard YES -because YES -online YES
+shot dark-home-releases 14 -tab home -demo YES -heard YES -releases YES -online YES
 shot dark-listening 9 -tab home -demo YES -page numbers -genres YES
 shot dark-top-songs 7 -tab home -demo YES -page top
 shot dark-top-artists 7 -tab home -demo YES -page top -list Artists
