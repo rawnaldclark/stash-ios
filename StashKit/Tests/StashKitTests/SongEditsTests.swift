@@ -86,6 +86,32 @@ final class SongEditsTests: XCTestCase {
         XCTAssertNil(next)
     }
 
+    /// The listener's own name for a song would find another one there, or none.
+    func testOthersAreAskedByItsFirstNames() throws {
+        let song = try here("Late Drives", art: nil), named = try store.edit(song, SongEdit(title: "Our song", artist: "Me", album: "")).track
+        XCTAssertEqual(named.lookedUp, song)
+        XCTAssertEqual(WordsWanted(named), WordsWanted(song))
+        let youTube = AddToYouTube.Song(named, video: nil)
+        XCTAssertEqual(youTube.words, "Me - Our song", "it is called what the listener calls it")
+        XCTAssertEqual(youTube.song.title, "Late Drives")
+        // Hearted before it was named, and taken back after: the same like.
+        try store.wantLiked(true, song, on: ["spotify"], at: Date())
+        try store.wantLiked(false, named, on: ["spotify"], at: Date())
+        XCTAssertEqual(try store.wantedLikes(on: "spotify").map(\.song.title), ["Late Drives"])
+        XCTAssertEqual(try store.wantedLikes(on: "spotify").map(\.isWanted), [false])
+    }
+
+    func testAFileWithoutNamesIsAskedForByTheListeners() throws {
+        let file = try store.add(Track(title: "AUD-20260101-WA0001", artist: "Unknown artist", durationMs: 200_000, fileName: "a.m4a"))
+        let named = try store.edit(file, SongEdit(title: "Late Drives", artist: "Marlow Vane", album: "")).track
+        XCTAssertEqual(named.lookedUp.title, "Late Drives")
+        XCTAssertEqual(WordsWanted(named).artist, "Marlow Vane")
+        XCTAssertEqual(named.came.title, "AUD-20260101-WA0001")
+        for title in ["", "Recording 12", "20240101_101500", "intro.mp3", "PTT-20240101-WA0003"] { XCTAssertTrue(SongWords.sayNothing(title, by: "Marlow Vane"), title) }
+        for title in ["1979", "2112", "Recording Angel", "Audition", "Voices", "Imagine"] { XCTAssertFalse(SongWords.sayNothing(title, by: "Marlow Vane"), title) }
+        XCTAssertTrue(SongWords.sayNothing("Late Drives", by: "<unknown>"))
+    }
+
     func testABlockGoesByItsFirstNames() throws {
         let song = try here()
         let now = try store.edit(song, SongEdit(title: "Mine", artist: "Me", album: "")).track

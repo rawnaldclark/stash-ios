@@ -32,6 +32,8 @@ extension Track {
         (track.title, track.artist, track.album, track.artName, track.first) = (first.title, first.artist, first.album, first.artName, nil)
         return track
     }
+    /// The song as anything elsewhere is asked for it: by the names it came with, or by the listener's where those never said which song it is (a file without tags).
+    public var lookedUp: Track { first.map { SongWords.sayNothing($0.title, by: $0.artist) } == true ? self : came }
     /// The same, wearing [edit].
     public func wearing(_ edit: SongEdit?) -> Track {
         var track = came
@@ -40,6 +42,16 @@ extension Track {
         (track.title, track.artist, track.album) = (edit.title, edit.artist, edit.album)
         if let name = edit.artName { track.artName = name }
         return track
+    }
+}
+
+extension SongWords {
+    /// No artist, or a title that is only a file's name: a voice note, a recording (Android's LastFmLookupRules.isUnlookable).
+    static func sayNothing(_ title: String, by artist: String) -> Bool {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines), artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.isEmpty || ["", "unknown artist", "<unknown>", "unknown"].contains(artist.lowercased()) { return true }
+        return [#"(?i)^(?:aud|ptt|vid|img|rec|recording|voice)[-_ ]?\d"#, #"(?i)-WA\d{3,}"#, #"(?i)\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|amr|3gp|3ga|mp4|m4b|wma|webm|mka|aiff?)$"#, #"^(?=(?:\D*\d){8})[\d\s._-]+$"#]
+            .contains { title.range(of: $0, options: .regularExpression) != nil }
     }
 }
 
