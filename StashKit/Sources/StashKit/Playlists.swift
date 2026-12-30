@@ -172,8 +172,8 @@ extension LibraryStore {
             }
             let revision = read.isComplete ? read.revision : nil
             try forgetPlace(in: playlist.id)
-            try db.run("UPDATE playlists SET synced_at = ?, revision = ? WHERE id = ?",
-                       [.real(date.timeIntervalSince1970), revision.map { .text($0) } ?? .null, .int(playlist.id)])
+            try db.run("UPDATE playlists SET synced_at = ?1, revision = ?2, whole_at = CASE WHEN ?4 THEN ?1 ELSE whole_at END WHERE id = ?3",
+                       [.real(date.timeIntervalSince1970), revision.map { .text($0) } ?? .null, .int(playlist.id), .int(read.isComplete ? 1 : 0)])
             return new
         }
     }

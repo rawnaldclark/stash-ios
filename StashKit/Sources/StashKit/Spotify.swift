@@ -48,7 +48,7 @@ public actor SpotifyClient: MusicService {
 
     /// The web player's persisted queries, as of Android 0.9.128. They change with its builds; a stale one is read again from the live player.
     public enum Operation: String, Sendable {
-        case profileAttributes, libraryV3, fetchPlaylist, fetchLibraryTracks, home, searchDesktop, getAlbum
+        case profileAttributes, libraryV3, fetchPlaylist, fetchLibraryTracks, home, searchDesktop, getAlbum, addToLibrary, removeFromLibrary
         var hash: String {
             switch self {
             case .profileAttributes: "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0"
@@ -58,6 +58,8 @@ public actor SpotifyClient: MusicService {
             case .home: "76243c78b0e20ecdbe41b794dec8cbe73f75e585b0a7201b8d2e84578412847a"
             case .searchDesktop: "75bbf6bfcfdf85b8fc828417bfad92b7cd66bf7f556d85670f4da8292373ebec"
             case .getAlbum: "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f"
+            // One document has both.
+            case .addToLibrary, .removeFromLibrary: "1ad0d40b3c09660d818b9e770eb1e84745dfbe941df159a64f8772b6fa2bfc3a"
             }
         }
     }
@@ -75,13 +77,14 @@ public actor SpotifyClient: MusicService {
         return AccountProfile(id: id, name: profile?["name"]?.text ?? id)
     }
 
-    /// Runs one of the web player's queries. A token or hash that has gone stale is replaced, and the query sent once more.
-    public func query(_ operation: Operation, variables: String = "{}") async throws -> JSON {
+    /// Runs one of the web player's queries. A token or hash that has gone stale is replaced, and the query sent once more. [isChange]: it changes something there, which goes
+    /// in a body.
+    public func query(_ operation: Operation, variables: String = "{}", isChange: Bool = false) async throws -> JSON {
         var renewed = false, rehashed = false
         while true {
             let access = try await signIn()
             let hash = hashes?[operation.rawValue] ?? operation.hash
-            let (data, response) = try await send(try await request(operation, variables, hash, access.token, client: access.clientID))
+            let (data, response) = try await send(try await request(operation, variables, hash, access.token, client: access.clientID, isChange: isChange))
             let missing = String(decoding: data, as: UTF8.self).range(of: "PersistedQueryNotFound", options: .caseInsensitive) != nil
             if missing, !rehashed {
                 rehashed = true
@@ -227,13 +230,18 @@ public actor SpotifyClient: MusicService {
 
     // MARK: Requests
 
-    private func request(_ operation: Operation, _ variables: String, _ hash: String, _ token: String, client: String) async throws -> URLRequest {
+    private func request(_ operation: Operation, _ variables: String, _ hash: String, _ token: String, client: String, isChange: Bool = false) async throws -> URLRequest {
         var url = URLComponents(string: "https://api-partner.spotify.com/pathfinder/v1/query")!
         url.queryItems = [URLQueryItem(name: "operationName", value: operation.rawValue), URLQueryItem(name: "variables", value: variables),
                           URLQueryItem(name: "extensions", value: "{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"\(hash)\"}}")]
         // A plus in a search would otherwise arrive as a space.
         url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        var r = Self.get(url.url!.absoluteString)
+        var r = Self.get(isChange ? "https://api-partner.spotify.com/pathfinder/v1/query" : url.url!.absoluteString)
+        if isChange {
+            r.httpMethod = "POST"
+            r.httpBody = Data("{\"variables\":\(variables),\"operationName\":\"\(operation.rawValue)\",\"extensions\":{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"\(hash)\"}}}".utf8)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         for (name, value) in ["Authorization": "Bearer \(token)", "Client-Token": try await tokenForClient(client), "Accept": "application/json",
                               "App-Platform": "WebPlayer", "Spotify-App-Version": try await webPlayerVersion(),
                               "Origin": "https://open.spotify.com", "Referer": "https://open.spotify.com/"] {

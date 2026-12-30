@@ -67,6 +67,8 @@ public struct FoundSetting: Identifiable, Equatable, Sendable {
         .init("Equalizer", .audio, "eq", "sound", "bass", "treble", "look", "preset", "curve", "compare"),
         .init("Spotify", .accounts, "connect", "sign in", "login"),
         .init("YouTube Music", .accounts, "google", "connect", "sign in", "login", "profile"),
+        .init("Like on Spotify too", .accounts, "heart", "liked songs", "mirror", "sync your likes"),
+        .init("Like on YouTube Music too", .accounts, "heart", "liked songs", "mirror", "sync your likes"),
         .init("Last.fm", .accounts, "scrobble", "love"),
         .init("ListenBrainz", .accounts, "scrobble", "musicbrainz", "weekly"),
         .init("Stash Mixes", .storage, "daily discover", "deep cuts", "first listen"),
