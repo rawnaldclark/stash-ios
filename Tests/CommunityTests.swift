@@ -67,6 +67,7 @@ final class CommunityTests: XCTestCase {
     private var library: Library!
     private var player: Player!
     private var layout: HomeLayout!
+    private var streams: Streams!
     private var community: CommunityModel!
     private let site = Site(), suite = "community-tests"
 
@@ -75,6 +76,7 @@ final class CommunityTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         library = Library(folder: .temporaryDirectory.appending(path: UUID().uuidString))
         let streams = Streams(source: nil, defaults: defaults, watchesNetwork: false)
+        self.streams = streams
         player = Player(library: library, streams: streams)
         layout = HomeLayout(defaults: defaults)
         let stations = Stations(player: player, library: library, streams: streams, defaults: defaults, make: nil), site = site
@@ -193,6 +195,11 @@ final class CommunityTests: XCTestCase {
     func testPlayingAndKeeping() async throws {
         layout.setShown(.community, true)
         await community.load()
+        // Stash starts Offline, and none of these is on this phone.
+        community.play(try post(2))
+        try await until("Offline it says so") { library.message == Listening.noneHere }
+        XCTAssertNil(player.current)
+        streams.isOnline = true
         community.play(try post(2))
         try await until("its songs play") { player.queue.entries.count == 12 }
         XCTAssertEqual(community.current, "Post0002")
