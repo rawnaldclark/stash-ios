@@ -223,6 +223,7 @@ struct PlaylistPage: View {
     @Environment(\.dismiss) private var dismiss
     /// Nil until they've been read from the library.
     @State private var songs: [SyncedSong]?
+    @State private var selection = Picking()
     @State private var asked: OwnPlaylistActions.Ask?
 
     private struct Showing: Equatable { let playlist: Playlist, changes: Int }
@@ -264,6 +265,7 @@ struct PlaylistPage: View {
             .stashList()
         }
         .background(Color(palette.background).ignoresSafeArea())
+        .picks(here, with: selection)
         .stashPage()
         .managesOwn(now, $asked) { dismiss() }
         .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0)) {

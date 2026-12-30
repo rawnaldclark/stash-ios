@@ -17,6 +17,8 @@ final class Pages {
         private let id = UUID()
     }
 
+    /// Songs are being picked on the page that shows.
+    var isPicking = false
     /// The song whose Share is open.
     var sharing: Track?
     /// What has been found, for the page that asked. The player steps aside for it.

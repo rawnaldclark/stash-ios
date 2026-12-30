@@ -54,7 +54,7 @@ struct NowPlaying: View {
     @ViewBuilder private func actions(_ track: Track) -> some View {
         // The button skips the sheet then: this is the way to it.
         if stations.isPossible, stations.startsAtOnce { Button("Radio options", systemImage: "dot.radiowaves.left.and.right") { stations.show(.song(track), keepsPlaying: true) } }
-        SaveButton { sync.saving = track }
+        SaveButton { sync.saving = Saving(track) }
         PageButtons(song: PageSong(track.title, by: track.artist, album: track.album), share: "Share song") { track }
         Button(player.speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(player.speed))", systemImage: "gauge.with.dots.needle.67percent") { isSettingSpeed = true }
         Button("Equalizer", systemImage: "slider.vertical.3") { isShapingSound = true }

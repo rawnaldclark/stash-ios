@@ -504,7 +504,7 @@ enum DebugLaunch {
                 _ = await sync.make("Late Drives", with: Array(library.tracks.sorted { $0.title < $1.title }.prefix(4)))
                 _ = await sync.make("Sunday Morning")
             }
-            if own == "save" { sync.saving = library.tracks.first }
+            if own == "save" { sync.saving = Saving(library.tracks.first) }
         }
         player.play(library.tracks, from: 1)
         player.seek(to: player.duration * 0.4)

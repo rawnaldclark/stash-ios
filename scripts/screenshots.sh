@@ -155,6 +155,9 @@ shot dark-history-paused 7 -tab home -demo YES -page plays -historyPaused YES
 shot dark-view-artist 8 -tab library -demo YES -online YES -view artist
 shot dark-view-album 8 -tab library -demo YES -view album
 shot dark-share 7 -tab library -demo YES -sheet player -share YES
+# Several songs picked at once.
+shot dark-library-picked 6 -tab library -demo YES -select 3
+shot dark-library-picked-online 7 -tab library -demo YES -online YES -pretend YES -select 40
 # Scrobbling.
 shot dark-accounts-scrobbling-new 5 -tab settings -page accounts -scrobbling new
 shot dark-accounts-scrobbling-approve 5 -tab settings -page accounts -scrobbling approve

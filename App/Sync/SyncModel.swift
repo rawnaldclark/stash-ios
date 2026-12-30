@@ -14,7 +14,7 @@ final class SyncModel {
     /// Counts the changes to those: one can have other songs than before and look the same.
     private(set) var ownChanges = 0
     /// The song that is being saved to a playlist, while the listener picks which.
-    var saving: Track?
+    var saving: Saving?
     /// The songs that are liked on a service, as `Track` ids: those on this phone, of a service whose liked songs are kept, and while Stash is
     /// Online all of them.
     private(set) var serviceLikes: [Int64] = []
@@ -169,7 +169,8 @@ final class SyncModel {
         return own.first { $0.id == id }
     }
     /// Puts [song] at the end of [playlist]. False when that didn't work, as for the others here.
-    func save(_ song: Track, to playlist: Playlist) async -> Bool { await changeOwn { try await $0.save([song.id], to: playlist.id) } != nil }
+    func save(_ song: Track, to playlist: Playlist) async -> Bool { await save([song], to: playlist) }
+    func save(_ songs: [Track], to playlist: Playlist) async -> Bool { await changeOwn { try await $0.save(songs.map(\.id), to: playlist.id) } != nil }
     func take(_ song: SyncedSong, from playlist: Playlist) async -> Bool { await changeOwn { try await $0.take(song.id, from: playlist.id) } != nil }
     func rename(_ playlist: Playlist, to name: String) async -> Bool { await changeOwn { try await $0.rename(playlist.id, to: name) } != nil }
     func remove(_ playlist: Playlist) async -> Bool { await changeOwn { try await $0.removePlaylist(playlist.id) } != nil }

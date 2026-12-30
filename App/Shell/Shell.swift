@@ -36,13 +36,15 @@ struct Shell: View {
             .environment(\.bottomChrome, TabBar.height + (playing ? MiniPlayer.height + MiniPlayer.margin : 0))
             VStack(spacing: 0) {
                 if !playerOpen, let message = library.message { Notice(message: message) { library.message = nil } }
-                if playing {
+                // While songs are picked, what can be done with them takes their place.
+                if playing, !pages.isPicking {
                     MiniPlayer(open: { playerOpen = true }, openQueue: { queueOpen = true })
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
-                TabBar(selection: $tab)
+                if !pages.isPicking { TabBar(selection: $tab) }
             }
             .animation(.easeOut(duration: 0.25), value: playing)
+            .animation(.easeOut(duration: 0.2), value: pages.isPicking)
             .animation(.easeOut(duration: 0.2), value: library.message)
             if playerOpen, playing {
                 NowPlaying(close: { playerOpen = false }, openQueue: { queueOpen = true })
@@ -72,7 +74,7 @@ struct Shell: View {
         }
         .background {
             @Bindable var sync = sync
-            Color.clear.sheet(item: $sync.saving) { SaveToPlaylistSheet(song: $0).followsAlbum(of: player).stashTheme() }
+            Color.clear.sheet(item: $sync.saving) { SaveToPlaylistSheet(saving: $0).followsAlbum(of: player).stashTheme() }
         }
         .background {
             @Bindable var stations = stations
