@@ -37,6 +37,9 @@ struct GroupPage: View {
     /// One choice for every artist's page.
     @AppStorage(LibraryList.artistPage.key) private var sort = LibraryList.artistPage.standard
     @State private var isSorting = false
+    @State private var query = ""
+    @State private var isSearching = false
+    @FocusState private var isTyping: Bool
 
     /// As the library has them now: one may have been liked or deleted since the page opened.
     private var tracks: [Track] {
@@ -45,28 +48,36 @@ struct GroupPage: View {
     }
 
     var body: some View {
-        let tracks = tracks
+        let all = tracks, tracks = all.matching(query)
         VStack(spacing: 0) {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
                 Spacer()
+                IconButton("magnifyingglass", "Filter tracks", size: 19) {
+                    query = ""
+                    isSearching.toggle()
+                    isTyping = isSearching
+                }
                 if group.artist == nil { IconButton("slider.horizontal.3", "Sort songs", size: 19) { isSorting = true } }
             }
             .padding(.horizontal, 8)
             List {
-                header(tracks).songRow()
+                header(all).songRow()
+                if isSearching { FilterField(query: $query, isTyping: $isTyping).songRow() }
+                if tracks.isEmpty, !query.isEmpty { Text("No matching songs").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).frame(maxWidth: .infinity).padding(.vertical, 40).songRow() }
                 ForEach(tracks) { track in
                     SongRow(track: track) { player.play(tracks, from: tracks.firstIndex(of: track) ?? 0, as: list) }
                 }
             }
             .stashList()
+            .jumpsToPlaying(tracks, isOn: !selection.isOn)
             .environment(\.pageAbout, group.artist == nil ? .artist(group.name) : .album)
         }
         .background(Color(palette.background).ignoresSafeArea())
         .picks(tracks, with: selection, canDelete: false)
         .stashPage()
         .sheet(isPresented: $isSorting) { SortSheet(list: .artistPage, sort: $sort).stashTheme() }
-        .onChange(of: tracks.isEmpty) { _, gone in if gone { dismiss() } }
+        .onChange(of: all.isEmpty) { _, gone in if gone { dismiss() } }
     }
 
     private func header(_ tracks: [Track]) -> some View {

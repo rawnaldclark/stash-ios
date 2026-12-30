@@ -141,6 +141,7 @@ struct PlaylistPage: View {
             }
             .stashList()
             .environment(\.editMode, .constant(ordering == nil ? .inactive : .active))
+            .jumpsToPlaying(here.map(\.id), isOn: ordering == nil && !selection.isOn) { song in shown.first { $0.track?.id == song }?.id }
         }
         .background(Color(palette.background).ignoresSafeArea())
         .picks(here, with: selection)
@@ -255,20 +256,7 @@ struct PlaylistPage: View {
         .foregroundStyle(album.ink)
     }
 
-    private var filter: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
-            TextField("", text: $query, prompt: Text("Filter tracks").foregroundStyle(Color(palette.textTertiary)))
-                .stashFont(.body).focused($isTyping).autocorrectionDisabled().submitLabel(.done).accessibilityLabel("Filter tracks")
-            if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark").frame(width: 32, height: 32) }.buttonStyle(.plain).foregroundStyle(Color(palette.textTertiary)).accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
-        .background(Color(palette.glass), in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color(palette.glassBorder)) }
-    }
+    private var filter: some View { FilterField(query: $query, isTyping: $isTyping) }
 
     private var noSongs: some View {
         VStack(spacing: 8) {

@@ -58,6 +58,10 @@ struct LibraryPage: View {
     @State private var openedPlaylist: Playlist?
     @State private var openedMix: Mix?
     @State private var removing: SavedAlbum?
+    /// An artist whose songs are all to go.
+    @State private var leaving: [Track] = []
+    @State private var asksToDelete = false
+    @Environment(Pages.self) private var pages
     @FocusState private var typing: Bool
 
     private var filter: SongFilter { SongFilter.offered(isOnline: streams.isOnline).contains(pickedFilter) ? pickedFilter : .all }
@@ -168,6 +172,7 @@ struct LibraryPage: View {
                 Task { library.message = await sync.forget(album) ? "\(album.playlist.name) was removed from your albums" : "That couldn't be saved." }
             }
         } message: { album in Text("\(album.playlist.name) leaves your library here. Its downloads stay, and nothing changes on Spotify or YouTube Music.") }
+        .background { Color.clear.asksToDelete(leaving, isPresented: $asksToDelete) { gone in library.message = "Deleted \(counted(gone, "song", "songs"))." } }
         .navigationDestination(item: $source) { LinkPage(source: $0) }
         .sheet(isPresented: $isSorting) { sortSheet }
         .sheet(isPresented: $isPasting) { PasteLinkSheet { source = .link($0) }.stashTheme() }
@@ -318,6 +323,7 @@ struct LibraryPage: View {
                     if lists.genres.isEmpty { songRows(lists.songs) } else { byGenre(lists) }
                 }
                 .stashList()
+                .jumpsToPlaying(lists.songs, isOn: !selection.isOn)
             }
         case .liked:
             if lists.liked.isEmpty, !query.isEmpty { empty } else if lists.liked.isEmpty {
@@ -325,7 +331,7 @@ struct LibraryPage: View {
                 nothing("No liked songs yet", !isComing ? "Songs you like show up here." : streams.isOnline ? "Your liked songs show up here once they've been read."
                         : "Your liked songs show up here once they're downloaded.")
             } else {
-                List { songRows(lists.liked, as: .liked) }.stashList()
+                List { songRows(lists.liked, as: .liked) }.stashList().jumpsToPlaying(lists.liked, isOn: !selection.isOn)
             }
         case .playlists: playlists
         case .artists: groups(lists.artists, none: "No artists yet", singles: lists.singles)
@@ -363,7 +369,14 @@ struct LibraryPage: View {
                 ForEach(groups) { group in
                     if let album = sync.albums.first(where: { String($0.id) == group.id }) {
                         Button { openedPlaylist = album.playlist } label: { GroupRow(group: group) }
-                            .contextMenu { Button("Remove Album", systemImage: "trash", role: .destructive) { removing = album } }
+                            .contextMenu {
+                                if let first = group.tracks.first {
+                                    Button("Play Album", systemImage: "play") { play(group) }
+                                    Button("Add to Queue", systemImage: "text.append") { player.addToQueue(group.tracks) }
+                                    Button("View Artist", systemImage: "person") { pages.view(.artist, of: first) }
+                                }
+                                Button("Remove Album", systemImage: "trash", role: .destructive) { removing = album }
+                            }
                             .songRow()
                     }
                 }
@@ -388,7 +401,21 @@ struct LibraryPage: View {
     }
 
     private func rows(_ groups: [SongGroup]) -> some View {
-        ForEach(groups) { group in Button { opened = group } label: { GroupRow(group: group) }.songRow() }
+        ForEach(groups) { group in
+            Button { opened = group } label: { GroupRow(group: group) }
+                .contextMenu {
+                    Button("Play All by Artist", systemImage: "play") { play(group) }
+                    Button("Add to Queue", systemImage: "text.append") { player.addToQueue(group.tracks) }
+                    Button("Delete All by Artist", systemImage: "trash", role: .destructive) { (leaving, asksToDelete) = (group.tracks, true) }
+                }
+                .songRow()
+        }
+    }
+
+    /// In the order of its page.
+    private func play(_ group: SongGroup) {
+        player.setShuffled(false)
+        player.play(group.tracks, as: group.artist.map { .album(group.name, $0) } ?? .artist(group.name))
     }
 
     /// Artists with one song stand behind a row of their own: playlists bring many of them.
@@ -449,7 +476,7 @@ struct LibraryPage: View {
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(recent) { track in
+                    ForEach(recent, id: \.recentID) { track in
                         Button { player.play(recent, from: recent.firstIndex(of: track) ?? 0) } label: { recentCard(track) }
                             .buttonStyle(.plain)
                     }
@@ -528,6 +555,11 @@ struct LibraryPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clearsChrome()
     }
+}
+
+private extension Track {
+    /// Not the song's own number: that is its row's in the list below, which is scrolled to.
+    var recentID: String { "recent \(id)" }
 }
 
 extension View {
