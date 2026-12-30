@@ -149,6 +149,7 @@ struct StashApp: App {
         let because = Because.built(library, streams)
         #endif
         _because = State(initialValue: because)
+        listening.onTaken = { _ in Task { await because.forget() } }
         _pages = State(initialValue: Pages(library: library, catalog: search.catalog, links: StashLinks(send: Journal.shared.noting("links", Downloads.plain))) { streams.isOnline })
         #if DEBUG
         _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
