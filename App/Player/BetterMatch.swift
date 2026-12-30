@@ -26,7 +26,7 @@ final class BetterMatch {
     /// The version that is being put in the song's place; an empty one is the song's own.
     private(set) var picking: String?
 
-    @ObservationIgnored private let source: Source, player: Player, library: Library, streams: Streams
+    private let source: Source, player: Player, library: Library, streams: Streams
     @ObservationIgnored private var search: Task<Void, Never>?
     /// A listen before the pick.
     let preview: VersionPreview
@@ -131,7 +131,7 @@ final class VersionPreview {
     /// The one that is being found.
     private(set) var loading: String?
 
-    @ObservationIgnored private let player: Player, library: Library, streams: Streams
+    private let player: Player, library: Library, streams: Streams
     @ObservationIgnored private var music: RecapMusic?
     @ObservationIgnored private var tried: Int64 = 0
 
