@@ -91,7 +91,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     artists with one song are folded away. Not there: "In your library" for artists, since the iPhone lists no songs beyond the library.
 25. **Edit Home (built).** The end of Home, and Settings › Appearance › Home layout: each part of Home has a switch and a handle. Your listening stands above the playlists now, as on Android. Made for you and
     Mood & decades bring other mixes to the front each midnight, every 3 days, weekly or never, and mixes that were hardly played can come first. "Reorder cards" is in the menu of the big cards, and
-    Stash can open on Library or Search. Not there: what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
+    Stash can open on Library or Search. Not there: what Android has on Home that the iPhone doesn't (new releases and top albums, the record). "Show Liked Songs on
     Home" starts on, since it was always there on the iPhone.
 26. **Refresh or Accumulate (built).** Sync tab › History, under "Your playlists": for each service, whether a song that was removed from a playlist or from Liked Songs there goes here too. It starts with
     Accumulate, as on Android; before, the iPhone always removed it. A song that stays keeps its place. Once every service that counts is on Refresh, a sync also deletes downloads that no playlist or mix
@@ -121,11 +121,16 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    playlist. Opened, a link has Play, Follow and Save a copy. A followed mix is a playlist of the service `shared`: nobody but its owner changes it, and it is looked at every six hours and after a sync. When
    its owner stops, it becomes the listener's own. The key that a change is allowed with is in the library, and so in a backup.
    Other than on Android a link is opened with Add from a link: iOS lets only an app of a paid developer account open a website's links by itself. Stash's links to one song open there too.
-   Not here: Post to Community. A followed mix's songs on this phone stay when it is left.
+   A followed mix's songs on this phone stay when it is left.
    The same sheet has **Add to YouTube Music** (`StashKit/AddToYouTube.swift`), for whoever is signed in there: a private playlist of the same name in their own library. A song that is known by its video
    keeps that one, any other is looked for signed out, and what isn't found is listed. A sync leaves the new playlist out while the one it was made from is in Stash.
+33. **Community** (`StashKit/Community.swift`, `CommunityLists.swift`, `App/Community/`): off until the listener turns it on, in Edit Home or from a card that Home shows once, and until then nothing is asked.
+   On Home it is the front row: the cover of one post fills it, a sentence says who made what, it plays there, and three more wait under it. Its page has everything in one chart, new ones, and the
+   listener's own; a post's page has its songs as they were posted, to play, shuffle, copy or like. A vote needs half a minute of listening, which the app counts and tells the server before the vote.
+   Post to Community is in every song's menu, among the player's buttons, in Share mix and in Community itself; one look at what everyone will see comes first. One's own post can be taken down.
+   The listener is a random key in the Keychain, made with the first vote or post. It isn't in a backup, and a phone that Stash is installed on anew is somebody new, as on Android.
 
-Later: the back and inside of an album, Stash Bot, Community and
+Later: the back and inside of an album, Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.
 
