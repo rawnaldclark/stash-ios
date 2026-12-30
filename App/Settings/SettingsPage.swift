@@ -131,7 +131,7 @@ struct AccountsPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task { await accounts.check() }
         .task { await scrobbling.count() }
         .fullScreenCover(item: $signingIn) { service in

@@ -6,7 +6,7 @@ import SwiftUI
 /// took them. It goes on while Now Playing is closed, and ends with the app: nothing plays then.
 @MainActor @Observable
 final class Sleep {
-    private(set) var state = SleepTimer.off
+    private(set) var state = SleepTimer.off { didSet { player.endsWithSong = state == .endOfSong } }
     @ObservationIgnored private let player: Player
     @ObservationIgnored private let fade: Double
     @ObservationIgnored private var work: Task<Void, Never>?

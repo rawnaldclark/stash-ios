@@ -11,6 +11,7 @@ struct NowPlaying: View {
     @Environment(SyncModel.self) private var sync
     @Environment(Downloads.self) private var downloads
     @Environment(Stations.self) private var stations
+    @Environment(Pages.self) private var pages
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull: CGFloat = 0
@@ -54,6 +55,7 @@ struct NowPlaying: View {
         // The button skips the sheet then: this is the way to it.
         if stations.isPossible, stations.startsAtOnce { Button("Radio options", systemImage: "dot.radiowaves.left.and.right") { stations.show(.song(track), keepsPlaying: true) } }
         SaveButton { sync.saving = track }
+        PageButtons(song: PageSong(track.title, by: track.artist, album: track.album), share: "Share song") { track }
         Button(player.speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(player.speed))", systemImage: "gauge.with.dots.needle.67percent") { isSettingSpeed = true }
         Button("Equalizer", systemImage: "slider.vertical.3") { isShapingSound = true }
         if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
@@ -105,7 +107,7 @@ struct NowPlaying: View {
 
     @ViewBuilder private func info(_ track: Track) -> some View {
         HStack(spacing: 12) {
-            Text(track.title).font(.custom("Inter-SemiBold", size: 22, relativeTo: .title2)).accessibilityAddTraits(.isHeader)
+            Text(track.title).font(.custom("Inter-SemiBold", size: 22, relativeTo: .title2)).accessibilityAddTraits(.isHeader).onTapGesture { viewArtist(track) }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 SleepButton()
@@ -115,11 +117,16 @@ struct NowPlaying: View {
         Text(track.album.isEmpty ? track.artist : "\(track.artist) • \(track.album)")
             .font(.custom("Inter-Regular", size: 15, relativeTo: .body))
             .foregroundStyle(Color(palette.text).opacity(0.7))
+            .contentShape(Rectangle())
+            .onTapGesture { viewArtist(track) }
         Text(track.isHere ? track.format : player.about?.line ?? "")
             .stashFont(.bodySmall)
             .foregroundStyle(Color(palette.text).opacity(0.5))
             .padding(.top, 6)
     }
+
+    /// A tap on the title or the names under it, as on Android. VoiceOver has the same in the menu.
+    private func viewArtist(_ track: Track) { if !PageSong(track.title, by: track.artist).act.isEmpty { pages.view(.artist, of: track) } }
 
     private var pullDown: some Gesture {
         DragGesture(minimumDistance: 16)

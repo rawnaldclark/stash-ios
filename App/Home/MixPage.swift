@@ -64,7 +64,7 @@ struct MixPage: View {
             .stashList()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .fullScreenCover(isPresented: $isEditing) { MixBuilder(mix: now).stashTheme() }
     }
 

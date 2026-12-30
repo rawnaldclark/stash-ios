@@ -264,7 +264,7 @@ struct SyncHistoryPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task(id: sync.isSyncing) { runs = await sync.history() }
         .alert("Undo last sync?", isPresented: $isAsking) {
             Button("Cancel", role: .cancel) {}

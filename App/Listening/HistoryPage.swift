@@ -11,7 +11,8 @@ final class HistoryList {
     private(set) var songs: [Int64: Track] = [:]
     /// How much was heard on every day there is.
     private(set) var counts: [Day: DayCount] = [:]
-    private(set) var hasOlder = false, hasNewer = false
+    private(set) var hasOlder = false
+    private(set) var hasNewer = false
     private(set) var isRead = false
     private(set) var words = ""
 
@@ -164,7 +165,7 @@ struct HistoryPage: View {
             }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task(id: query) {
             guard let list else {
                 let new = HistoryList(listening)

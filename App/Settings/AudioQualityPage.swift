@@ -51,7 +51,7 @@ struct AudioQualityPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task { await settings.askAllowance() }
         .task { await settings.lookForCheck() }
         .sheet(item: $sheet) { which in

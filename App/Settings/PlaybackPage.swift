@@ -25,9 +25,9 @@ struct PlaybackPage: View {
                         SettingsToggleRow("Stream on cellular", "Uses mobile data", $streams.onCellular)
                     }
                     .glassCard()
-                    if stations.isPossible {
-                        SettingsLabel("Radio")
-                        VStack(spacing: 0) {
+                    SettingsLabel("Playing")
+                    VStack(spacing: 0) {
+                        if stations.isPossible {
                             SettingsToggleRow("Autoplay radio", "A radio keeps playing when the queue ends", $stations.followsQueue)
                             SettingsLine()
                             SettingsToggleRow("Start radio right away", "Skip the radio sheet and use your saved reach. Radio options in Now Playing still opens it.", $stations.startsAtOnce)
@@ -39,15 +39,17 @@ struct PlaybackPage: View {
                             }
                             .padding(.horizontal, 15)
                             .padding(.vertical, 14)
+                            SettingsLine()
                         }
-                        .glassCard()
+                        CrossfadeRows()
                     }
+                    .glassCard()
                 }
                 .padding(.horizontal, 16)
             }
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
     }
 }

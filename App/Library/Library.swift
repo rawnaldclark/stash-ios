@@ -62,6 +62,9 @@ final class Library {
 
     var musicFiles: MusicFiles { files }
 
+    /// What the services call a song, by service, and its cover there.
+    func ids(of track: Track) -> (ids: [String: String], cover: String?) { (try? store?.ids(of: track)) ?? ([:], nil) }
+
     func fileURL(_ track: Track) -> URL { files.music(track.fileName) }
 
     /// Copies audio files into the library. Songs already here are skipped, and files iOS can't play are counted.

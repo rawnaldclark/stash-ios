@@ -95,7 +95,7 @@ struct StoragePage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task { await count() }
         .sheet(isPresented: $history) { HistorySheet().followsAlbum(of: player).stashTheme() }
         .alert("Clear cache?", isPresented: $clearing) {
