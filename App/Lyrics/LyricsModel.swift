@@ -71,6 +71,12 @@ final class LyricsModel {
         }
     }
 
+    /// Reads the choices again: see `StashApp.readSettings`.
+    func read() {
+        isOnCover = defaults.bool(forKey: "lyricsOnCover")
+        routeChanged()
+    }
+
     /// Opens the library when that didn't work before: see `StashApp.openAgain`.
     func open() { if giver == nil { giver = try? make() } }
 

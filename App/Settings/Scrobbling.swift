@@ -79,6 +79,13 @@ final class Scrobbling {
         open()
     }
 
+    /// Reads the choices again: see `StashApp.readSettings`.
+    func read() {
+        firstArtistOnly = defaults.bool(forKey: "lastFmFirstArtist")
+        lovesToo = defaults.bool(forKey: "lastFmLoves")
+        showsNow = defaults.object(forKey: "listenBrainzNow") as? Bool ?? true
+    }
+
     static func built(_ library: Library) -> Scrobbling {
         Scrobbling(Tools(keys: .built(), send: Journal.shared.noting("scrobbling", unnamed: true, Downloads.plain), path: library.folder.appending(path: "library.db").path(percentEncoded: false)),
                    isFresh: library.isNew)

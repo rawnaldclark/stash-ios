@@ -54,6 +54,9 @@ final class Mixes {
         Task { await load() }
     }
 
+    /// Reads the choice again: see `StashApp.readSettings`.
+    func read() { isOn = defaults.object(forKey: "stashMixes") as? Bool ?? true }
+
     func load() async {
         guard let maker, let mixes = try? await maker.mixes(), let songs = try? await maker.streams() else { return }
         let found = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
