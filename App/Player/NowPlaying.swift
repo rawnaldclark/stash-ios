@@ -234,7 +234,7 @@ private struct PlayerFace: View {
                 TurningCover(track: track, side: side, hand: hand, seeks: isMine, isLive: !art.isOut && !fullArt.isOn)
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                     .modifier(HeldCloser())
-                    .offset(x: hand.x).opacity(1 - min(1, abs(hand.x) / max(1, side)))
+                    .offset(x: hand.x).opacity(faded(side))
                     // Where it belongs, also while a finger has it.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(NowPlaying.space)) } action: { square = $0 }
                     // Full art draws it while it is out.
@@ -312,6 +312,8 @@ private struct PlayerFace: View {
     private var isMine: Bool { sessions.now.map(\.isHost) ?? true }
     private var hasNext: Bool { sessions.now != nil || player.queue.hasNext }
     private var hasPrevious: Bool { sessions.now != nil || player.queue.hasPrevious }
+    /// How much of the cover shows while it is on its way off.
+    private func faded(_ side: CGFloat) -> Double { Double(max(0, 1 - abs(hand.x) / max(1, side))) }
     private func swipes(from start: CGPoint) -> Bool { isMine && !isReading && !art.isOut && !albumPages.isTurned && player.current != nil && square.contains(start) }
 
     private var pullDown: some Gesture {
