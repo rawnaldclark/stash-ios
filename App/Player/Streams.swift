@@ -113,6 +113,9 @@ final class Streams {
         }
     }
     var canStream: Bool { isOnline && refusal == nil }
+    var hasNetwork: Bool { reach != .none }
+    /// Data saver has its say: the phone is on mobile data.
+    var isSaving: Bool { savesData && reach == .metered }
 
     /// A song's sound, opened. One that is all in the cache needs no network.
     func open(_ track: Track) async throws -> StreamReader {
