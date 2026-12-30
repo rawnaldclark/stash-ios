@@ -330,7 +330,7 @@ final class DownloadsTests: XCTestCase {
         let downloads = downloads(), review = review(downloads)
         downloads.start()
         try await wait(for: "the download") { !library.tracks.isEmpty }
-        let track = library.tracks[0], version = SongVersion(song: RemoteTrack(id: "right", title: "Song a"), isSong: true)
+        let track = library.tracks[0], version = SongVersion(song: RemoteTrack(id: "right", title: "Song a", artists: ["Ann"]), isSong: true)
         XCTAssertTrue(library.isDownload(track))
         library.toggleLike(track)
         library.flag(track)
