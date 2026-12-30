@@ -91,6 +91,8 @@ extension CommunityPost {
     }
     /// "Maya made this 3 days ago", over its title on its own page.
     public func made(now: Date = Date()) -> String { "\(isMine ? "You" : by) \(kind == .song ? "posted" : "made") this \(CommunityAge.words(postedAt, now: now))" }
+    /// Under its sentence in a list, where a song needs only its artist.
+    public var line: String { kind == .song ? artist ?? kind.name : facts }
     /// What it is: "Song · Slowdive", "Playlist · 24 songs".
     public var facts: String {
         guard let more = kind == .song ? artist : "\(count) song\(count == 1 ? "" : "s")" else { return kind.name }
@@ -175,13 +177,14 @@ public struct PostListening: Equatable, Sendable {
     /// One of its posts, with its songs' `Track` ids. Not for one's own, or for one that was heard.
     public mutating func add(_ post: String, _ songs: some Sequence<Int64>) { posts[post, default: []].formUnion(songs) }
 
-    /// What the player does now: which posts are heard with that. A song counts for every post that holds it.
+    /// What the player does now: which posts are heard with that. A song counts for the post it was started from, whatever becomes of its row in the library, and for every other one that
+    /// holds it.
     public mutating func turn(to song: Int64?, from list: PlayedFrom?, isSounding: Bool, at now: Double) -> [String] {
         bank(now)
         let done = played.filter { $0.value >= Self.enough }.map(\.key).sorted()
         for post in done { played[post] = nil; posts[post] = nil }
-        if isSounding, let song, list?.kind == .post {
-            counting = Set(posts.filter { $0.value.contains(song) }.map(\.key))
+        if isSounding, let song, let list, list.kind == .post {
+            counting = Set(posts.filter { $0.key == list.id || $0.value.contains(song) }.map(\.key))
             since = counting.isEmpty ? nil : now
         }
         return done

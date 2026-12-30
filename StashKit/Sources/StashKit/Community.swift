@@ -63,6 +63,12 @@ public struct CommunityPost: Identifiable, Equatable, Sendable {
         post.myVote = vote
         return post
     }
+    /// With the server's own count.
+    public func counted(up: Int, down: Int, mine: Int) -> CommunityPost {
+        var post = self
+        (post.up, post.down, post.myVote) = (up, down, mine)
+        return post
+    }
     /// What a tap on an arrow makes of the vote: the same one again takes it back.
     public func next(_ tapped: Int) -> Int { myVote == tapped ? 0 : tapped }
     /// The tap would cast a vote on something that wasn't listened to. One can always be taken back.
@@ -328,8 +334,8 @@ public actor Community {
 
     // MARK: Playing and keeping
 
-    /// The post's songs filed in the library, to play from there: `Track` ids.
-    public func songs(of post: CommunityPost) throws -> [Int64] { try store.db.transaction { try store.file(post.songs, at: now()) } }
+    /// The post's songs, or the first [most] of them, filed in the library, to play from there: `Track` ids.
+    public func songs(of post: CommunityPost, most: Int = .max) throws -> [Int64] { try store.db.transaction { try store.file(Array(post.songs.prefix(most)), at: now()) } }
     /// A playlist of the listener's own with its songs.
     public func copy(_ post: CommunityPost) throws -> Int64? { try store.copy(post.mix, at: now()) }
 
