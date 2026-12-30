@@ -115,7 +115,13 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    that is removed here stays away. Not here: Android's re-reading of an album after 90 days.
 31. **Favorite mixes, and playlists in the listener's order** (`StashKit/Pins.swift`): a press and hold on a mix on Home has Favorite, which puts it first in its rail whoever's turn it is,
    and Hide from Home; on a playlist it has Play All and Remove from Home. In the Library the same press also has Pin Playlist, which keeps a playlist at the top there, Show on Home and
-   Add to Queue. Other than on Android, whose "Your playlists" has only what was put there, the iPhone's goes on with the other playlists after those. Not here: Share mix.
+   Add to Queue. Other than on Android, whose "Your playlists" has only what was put there, the iPhone's goes on with the other playlists after those.
+32. **Share mix** (`StashKit/SharedMixes.swift`, `App/Library/ShareMix.swift`): any playlist or Stash Mix gets a link on stashfm.app, as on Android. What goes there is its name, the listener's if they give one,
+   its songs' names, lengths and ids at the services, and four covers. What changes is sent half a minute later, after a sync and when Stash is opened, until the listener stops sharing it or removes the
+   playlist. Opened, a link has Play, Follow and Save a copy. A followed mix is a playlist of the service `shared`: nobody but its owner changes it, and it is looked at every six hours and after a sync. When
+   its owner stops, it becomes the listener's own. The key that a change is allowed with is in the library, and so in a backup.
+   Other than on Android a link is opened with Add from a link: iOS lets only an app of a paid developer account open a website's links by itself. Stash's links to one song open there too.
+   Not here: Post to Community, and Add to YouTube Music. A followed mix's songs on this phone stay when it is left.
 
 Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

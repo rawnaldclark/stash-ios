@@ -76,7 +76,10 @@ extension LibraryStore {
     func isBlocked(_ song: Int64, _ blocks: Blocks) throws -> Bool { try !rows(of: blocks, "s.id = \(song)").isEmpty }
 
     /// A playlist that hasn't changed at its service would otherwise be passed over.
-    private func readAllAgain() throws { try db.run("UPDATE playlists SET revision = NULL WHERE service NOT IN \(Self.ours)") }
+    private func readAllAgain() throws {
+        try db.run("UPDATE playlists SET revision = NULL WHERE service NOT IN \(Self.ours)")
+        try db.run("UPDATE shared_mixes SET version = 0, checked_at = NULL WHERE is_mine = 0")
+    }
 }
 
 extension Syncer {
