@@ -3,7 +3,7 @@ name: Tests for a real iPhone
 
 on:
   push:
-    branches: [claude/ios-device-tests-kuf4to]
+    branches: [claude/ios-device-tests-kuf4to, claude/ios-standing-still-kuf4to]
 
 permissions:
   contents: read
@@ -41,13 +41,18 @@ jobs:
       - name: Tests in the simulator
         run: |
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          (while :; do if [ -e /tmp/standing-still.now ]; then sudo sample "$(pgrep -x Stash | tail -1)" 1 2 -file "/tmp/sample-$(date +%H%M%S).txt" > /dev/null 2>&1; rm -f /tmp/standing-still.now; fi; sleep 0.1; done) & WATCH=$!
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never -only-testing:StashTests/CrossfadeTests -test-iterations 8 test-without-building > tests.log || failed=1
           grep -E "error:|Executed|TEST|crash|Fatal|Restarting|' (failed|started)" tests.log | grep -v ProcessSuspension | awk "/' started/ {last = \$0; next} /Restarting/ {print last} {print}" | tail -80
+          echo "== where it stood still"; xcrun swift-demangle < /tmp/standing-still.txt | cut -c1-230 | head -1500
+          for f in $(ls /tmp/sample-*.txt | head -12); do echo "== $f"; sed -n '/^Call graph/,/^Total number/p' "$f" | xcrun swift-demangle | cut -c1-210 | head -260; done
+          kill $WATCH || true
           exit ${failed:-0}
 
   screens:
     name: Every screen
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -80,6 +85,7 @@ jobs:
 
   pack:
     name: Pack
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:

@@ -11,6 +11,8 @@ final class CrossfadeTests: XCTestCase {
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        watchForStandingStill()
+        say("begins \(name)")
         library = Library(folder: folder)
         player = Player(library: library, rule: PlaybackTests.rule)
         await library.add(try ["tagged.flac", "tagged.m4a", "Someone - Untagged.wav"].map { try XCTUnwrap(Bundle(for: Self.self).url(forResource: $0, withExtension: nil), $0) })
@@ -31,7 +33,11 @@ final class CrossfadeTests: XCTestCase {
     private func wait(_ seconds: Double = 12, for what: String, _ met: () -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while !met() {
-            guard Date() < end else { return XCTFail("Waited \(seconds) s for: \(what)") }
+            guard Date() < end else {
+                let words = "Waited \(seconds) s for: \(what); at \(player.position), heard \(player.heard) of \(player.duration), playing \(player.isPlaying), buffering \(player.isBuffering), levels \(String(describing: player.levels)), up next \(player.queue.upNext.map(\.track.title)), \(player.engineWords)"
+                say(words)
+                return XCTFail(words)
+            }
             try await Task.sleep(for: .milliseconds(5))
         }
     }
@@ -126,7 +132,9 @@ final class CrossfadeTests: XCTestCase {
         try await playToTheFade("Flac Song", "ALAC Song")
         player.playNext(try XCTUnwrap(library.tracks.first { $0.title == "Untagged" }))
         XCTAssertNil(player.levels)
+        say("the other song is in the queue")
         try await wait(for: "the next song") { player.current?.title != "Flac Song" }
+        say("the next song is on")
         XCTAssertEqual(player.current?.title, "Untagged")
         try await wait(for: "the one after it") { player.current?.title == "ALAC Song" }
     }
