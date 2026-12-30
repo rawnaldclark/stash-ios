@@ -11,6 +11,8 @@ public enum MusicLink: Hashable, Sendable {
     case youTubeSong(String, from: String?)
     /// Weekly Jams, or anybody's playlist.
     case listenBrainz(String)
+    /// What Stash's own Share makes: a mix, and a song by the short link's id or whole in the long one.
+    case stashMix(String), stashSong(String), stashNamed(SharedSong)
 
     /// The first music link in what was pasted: a sentence with one in it will do.
     public static func find(in text: String) -> MusicLink? { address(in: text).flatMap(MusicLink.init) }
@@ -59,6 +61,20 @@ public enum MusicLink: Hashable, Sendable {
         case "listenbrainz.org", "beta.listenbrainz.org":
             let isPlain = scheme == "https" && url.user == nil && url.port == nil
             found = isPlain && path.count == 2 && path[0] == "playlist" && UUID(uuidString: path[1]) != nil ? .listenBrainz(path[1].lowercased()) : nil
+        case StashLinks.host, StashLinks.oldHost:
+            guard scheme == "https" else { return nil }
+            switch (path.first, path.count) {
+            case ("m", 2): found = StashLinks.isID(path[1]) ? .stashMix(path[1]) : nil
+            case ("t", 2): found = StashLinks.isID(path[1]) ? .stashSong(path[1]) : nil
+            case ("t", 1):
+                // Android writes a space as a plus.
+                let said = Dictionary((url.percentEncodedQuery ?? "").split(separator: "&").compactMap { part -> (String, String)? in
+                    guard let at = part.firstIndex(of: "=") else { return nil }
+                    return (String(part[..<at]), part[part.index(after: at)...].replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? "")
+                }, uniquingKeysWith: { a, _ in a })
+                found = SharedSong(title: said["t"], artist: said["a"], album: said["al"], durationMs: said["d"].flatMap(Double.init), spotify: said["sp"], youTube: said["yt"]).map { .stashNamed($0) }
+            default: found = nil
+            }
         case "deezer.com":
             // A language or a country may stand in front of the kind.
             if let first = path.first, first.range(of: "^[A-Za-z]{2}(-[A-Za-z]{2})?$", options: .regularExpression) != nil { path.removeFirst() }

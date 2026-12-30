@@ -53,6 +53,7 @@ struct PlaylistPage: View {
     @Environment(Player.self) private var player
     @Environment(Streams.self) private var streams
     @Environment(Listening.self) private var listening
+    @Environment(Sharing.self) private var sharing
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
@@ -102,6 +103,7 @@ struct PlaylistPage: View {
                 SaveCircle(isOn: now.isOn, name: now.name) { Task { await sync.pick([now.id], !now.isOn) } }
                 if now.isOwn || !shown.isEmpty {
                     Menu {
+                        if !shown.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
                         if !shown.isEmpty { SaveAsText(text: $text) { shown.map(\.shown) } }
                         if now.isOwn { OwnPlaylistActions(asked: $asked) }
                     } label: {
@@ -114,6 +116,7 @@ struct PlaylistPage: View {
             .padding(.horizontal, 8)
             List {
                 header(now, here).songRow()
+                if now.isFollowed, ordering == nil { FollowedLine(playlist: now) { dismiss() }.songRow() }
                 if isSearching { filter.songRow() }
                 if ordering != nil { orderBar.songRow() } else if rows != nil {
                     if !query.isEmpty {
@@ -147,10 +150,11 @@ struct PlaylistPage: View {
         .confirmationDialog("\(now.itsOrder)?", isPresented: $isResetting, titleVisibility: .visible) {
             Button("Replace", role: .destructive) { reset(now) }
         } message: { Text("Your order for this playlist is replaced. Songs keep downloading and playing as before.") }
-        .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0, blocked: library.blocked)) {
+        .task(id: Showing(playlist: now, changes: now.isOwn || now.isFollowed ? sync.ownChanges : 0, blocked: library.blocked)) {
             songs = await sync.songs(in: now.id)
             if streams.isOnline, now.syncedAt == nil { await sync.read(now) }
         }
+        .task(id: now.isFollowed) { if !now.isFollowed, let news = await sharing.news(of: now.id) { library.message = news } }
         .task(id: Asking(sort: sort, changes: listening.changes)) {
             if sort == .recentlyPlayed { facts = await listening.facts(plays: true, services: false, genres: false) }
             if sort == .fileSize { facts.sizes = await library.musicFiles.sizes() }

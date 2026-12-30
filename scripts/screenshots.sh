@@ -207,6 +207,13 @@ shot dark-link-playlist 7 -tab library -demo YES -link https://open.spotify.com/
 shot dark-link-long 7 -tab library -demo YES -link https://open.spotify.com/playlist/A000000000000000000000
 shot dark-link-album-added 7 -tab library -demo YES -link https://open.spotify.com/album/0000000000000000000000 -adds YES
 shot dark-link-song 7 -tab library -demo YES -link https://www.deezer.com/track/7
+# Mixes shared by link, on both sides.
+shot dark-link-stash-song 7 -tab library -demo YES -link https://stashfm.app/t/Pretend2
+shot dark-shared-mix 7 -tab library -demo YES -link https://stashfm.app/m/Pretend1
+shot dark-shared-mix-over 6 -tab library -demo YES -link https://stashfm.app/m/Pretend0
+shot dark-shared-mix-followed 8 -tab library -demo YES -link https://stashfm.app/m/Pretend1 -follows YES
+shot dark-share-mix 7 -tab library -chip playlists -demo YES -own YES -sharemix new
+shot dark-share-mix-link 7 -tab library -chip playlists -demo YES -own YES -sharemix YES
 shot dark-list-songs 7 -tab library -demo YES -list songs
 shot dark-list-links 6 -tab library -demo YES -list links
 shot dark-list-none 6 -tab library -demo YES -list none
@@ -249,6 +256,8 @@ shot dark-home-own 6 -tab home -demo YES -own YES
 xcrun simctl ui "$PHONE" appearance light
 shot light-save 7 -tab library -demo YES -own save
 shot light-playlist-own 6 -tab library -chip playlists -demo YES -own YES -playlist 'Late Drives'
+shot light-shared-mix 7 -tab library -demo YES -link https://stashfm.app/m/Pretend1
+shot light-share-mix 7 -tab library -chip playlists -demo YES -own YES -sharemix new
 # "Delete & Block", and the songs that stay out. These come late: what is blocked stays so.
 xcrun simctl ui "$PHONE" appearance dark
 shot dark-blocked-none 6 -tab sync -accounts YES -connected YES -page blocked

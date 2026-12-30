@@ -11,6 +11,8 @@ final class SyncModel {
     private(set) var playlists: [Playlist] = []
     /// The playlists the listener made in Stash. No sync touches them.
     private(set) var own: [Playlist] = []
+    /// Mixes of other people that the listener follows: they are as their owners have them.
+    private(set) var followed: [Playlist] = []
     /// Counts the changes to those: one can have other songs than before and look the same.
     private(set) var ownChanges = 0
     /// The song that is being saved to a playlist, while the listener picks which.
@@ -61,6 +63,10 @@ final class SyncModel {
     @ObservationIgnored var onLeave: () -> Void = {}
     /// Whether songs that aren't on this phone play: then every playlist shows, and its songs are read.
     @ObservationIgnored var isOnline: () -> Bool = { false }
+    /// Told when a playlist has the same songs in another order.
+    @ObservationIgnored var onReorder: () -> Void = {}
+    /// Told when a sync has ended.
+    @ObservationIgnored var onSynced: () -> Void = {}
     /// Told what the services' playlists have that isn't on this phone.
     @ObservationIgnored var onStreams: ([Track]) -> Void = { _ in }
     /// When Auto-sync last tried, or picked playlists couldn't be read, so a service that's down isn't asked each time the app is opened.
@@ -120,18 +126,19 @@ final class SyncModel {
     var isSyncing: Bool { phase != nil }
     var picked: [Playlist] { playlists.filter(\.isOn) }
     /// The playlists to play from: the listener's own, then those kept on this phone, and all of them while Stash is Online. Saved albums are albums.
-    var shown: [Playlist] { (own + (isOnline() ? playlists : picked)).filter { !$0.isAlbum } }
+    var shown: [Playlist] { (own + followed + (isOnline() ? playlists : picked)).filter { !$0.isAlbum } }
     /// Every album that is saved, each copy by itself (see `SavedAlbum.cards`).
     private(set) var albums: [SavedAlbum] = []
     /// The playlist as it is now.
-    func current(_ playlist: Playlist) -> Playlist { (playlist.isOwn ? own : playlists).first { $0.id == playlist.id } ?? playlist }
+    func current(_ playlist: Playlist) -> Playlist { [playlists, own, followed].lazy.compactMap { $0.first { $0.id == playlist.id } }.first ?? playlist }
     func playlists(of service: Service) -> [Playlist] { playlists.filter { $0.service == service.rawValue } }
 
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
             let found = try await syncer.playlists(), albums = try await syncer.savedAlbums(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
-            let mine = found.filter(\.isOwn), theirs = found.filter { !$0.isOwn }
+            let mine = found.filter(\.isOwn), others = found.filter(\.isFollowed), theirs = found.filter { !$0.isOwn && !$0.isFollowed }
+            if others != followed { followed = others }
             if mine != own { own = mine }
             if theirs != playlists { playlists = theirs }
             if albums != self.albums { self.albums = albums }
@@ -191,12 +198,14 @@ final class SyncModel {
     func move(_ song: SyncedSong, in playlist: Playlist, before next: SyncedSong?, after last: SyncedSong?) async -> Bool {
         guard (try? await syncer?.move(song.id, in: playlist.id, before: next?.id, after: last?.id)) == true else { return false }
         await load()
+        onReorder()
         return true
     }
     /// Back to the order that [playlist] came in.
     func forgetOrder(of playlist: Playlist) async -> Bool {
         guard let syncer, (try? await syncer.forgetOrder(of: playlist.id)) != nil else { return false }
         await load()
+        onReorder()
         return true
     }
 
@@ -224,6 +233,9 @@ final class SyncModel {
         onChange()
         return done
     }
+
+    /// A followed mix came, went or changed.
+    func followedChanged() async { _ = await changeOwn { _ in true } }
 
     // MARK: Accounts
 
@@ -451,6 +463,7 @@ final class SyncModel {
             UIApplication.shared.isIdleTimerDisabled = false
             if !onlyPicked, !stopped, isLettingGo { onRefreshed() }
             onChange()
+            if !onlyPicked, !stopped { onSynced() }
             UIApplication.shared.endBackgroundTask(background)
             if syncsAgain {
                 syncsAgain = false

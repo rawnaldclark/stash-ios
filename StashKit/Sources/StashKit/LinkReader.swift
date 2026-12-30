@@ -90,12 +90,23 @@ public struct LinkReader: Sendable {
             guard let song = try await youTube.song(id) else { throw LinkTrouble.cantOpen }
             return FoundLink(kind: .song, name: song.title, by: song.artists.joined(separator: ", "), cover: song.artURL, service: "YouTube Music", songs: [song], list: list.map { .youTubePlaylist($0) },
                              files: "youtubeMusic", ref: FoundLink.songsRef)
+        case .stashNamed(let song): return Self.found(song)
+        case .stashSong(let id):
+            guard case .came(let data) = await StashSite(send: send).ask("/v1/tracks/\(id)"), let song = JSON(data)?["track"].flatMap(SharedSong.init) else { throw LinkTrouble.cantOpen }
+            return Self.found(song)
+        // It has a page of its own, where it can be followed.
+        case .stashMix: throw LinkTrouble.notMusic
         case .listenBrainz(let id):
             do {
                 let list = try await ListenBrainz(send: send).playlist(id, with: await token())
                 return FoundLink(kind: .playlist, name: list.name, by: list.by, service: "ListenBrainz", songs: list.songs, files: "listenbrainz", ref: "link:listenbrainz:\(id)")
             } catch Answer.missing { throw LinkTrouble.isPrivate }
         }
+    }
+
+    private static func found(_ song: SharedSong) -> FoundLink {
+        let (service, track) = song.filed
+        return FoundLink(kind: .song, name: song.title, by: song.artist, cover: track.artURL, service: "Stash", songs: [track], files: service, ref: FoundLink.songsRef)
     }
 
     /// Where a short link leads: the address it lands on, or the first link in the page there.

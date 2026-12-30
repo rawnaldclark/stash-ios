@@ -170,6 +170,7 @@ struct MixActions: View {
     var reorder: (() -> Void)?
     var deleted: () -> Void = {}
     @Environment(Mixes.self) private var mixes
+    @Environment(Sharing.self) private var sharing
 
     var body: some View {
         Button(mix.isDaily ? "Refresh" : "Refresh this mix", systemImage: "arrow.clockwise") { Task { await mixes.refresh(mix) } }
@@ -184,6 +185,7 @@ struct MixActions: View {
             Button(mix.isHidden ? "Show on Home" : "Hide from Home", systemImage: mix.isHidden ? "plus.circle" : "minus.circle") { Task { await mixes.setHidden(mix, !mix.isHidden) } }
             if let open { Button("Open", systemImage: "play", action: open) }
         }
+        if open != nil, !mix.songs.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(mix) } }
         if let reorder { Button("Reorder cards", systemImage: "arrow.up.arrow.down", action: reorder) }
     }
 }

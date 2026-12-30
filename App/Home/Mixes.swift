@@ -24,6 +24,8 @@ final class Mixes {
     /// Whether there can be any: a build without something to ask Last.fm with has none.
     var isPossible: Bool { make != nil }
 
+    /// Told when one of them has other songs.
+    @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let make: Make?
@@ -61,7 +63,10 @@ final class Mixes {
         guard let maker, let mixes = try? await maker.mixes(), let songs = try? await maker.streams() else { return }
         let found = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         if found != streams { streams = found }
-        if mixes != all { all = mixes }
+        if mixes != all {
+            all = mixes
+            onChange()
+        }
     }
 
     /// Each day opens with other songs.
