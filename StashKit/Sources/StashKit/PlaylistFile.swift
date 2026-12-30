@@ -43,7 +43,7 @@ public struct PlaylistFile: Equatable, Sendable {
             return .link(link)
         }
         let name = file.name(in: name)
-        return .songs(FoundLink(kind: .playlist, name: name, by: "From a file", service: "", songs: file.songs, isPartial: file.isCut, files: "file", ref: ref(name)))
+        return .songs(FoundLink(kind: .playlist, name: name, by: "From a file", service: "", songs: file.songs, isPartial: file.isCut, files: FoundLink.fileSongs, ref: ref(name)))
     }
 
     init(_ bytes: [UInt8], name: String?, isCut: Bool = false) {
