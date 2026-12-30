@@ -39,7 +39,6 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    before it starts. Autoplay radio goes on where a queue ends. Stash's own radio only: not Stash Classic, nor YouTube Music's.
 6. **Your listening (built).** On Home from the first play on: the albums, playlists and songs heard last, the last 7 days, the top songs and History. Its page has the time listened, the top artists,
    songs, albums and genres, when you listen, and streaks. History can be searched and jumps to a day, and what is in it can be taken out. Settings › Library & Storage pauses or clears it.
-   Not there yet: recaps.
 7. **View Artist, View Album and Share (built).** In every song's menu, and a tap on the names in the player. The page is looked up on YouTube Music, as on Android, and is the library's own when
    nothing is found or Stash is Offline. Share gives Stash's short link, the services' links, or just the song's name.
 8. **Crossfade (built).** Settings › Playback: the last 1 to 12 seconds of a song blend into the next. Skips still cut, very short songs stay whole, and with the sleep timer set to the end of
@@ -58,6 +57,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     heard yet. Made anew each day, or after four songs. Android's rule and numbers, which follow Mochy Music's.
 15. **New from your artists (built).** Online, below those rows: this year's and last year's albums and singles of the ten artists heard most. Made once a day; each opens its page, and a
     long press plays or queues it. Android's rule and numbers.
+16. **Recaps (built).** A month or a year told card by card, from 20 plays on, opened from Home and from Your listening, where all there have been are kept: the time, the genres, the artists, a
+    question, the songs, when, the streak, what was new, and a last card that plays the top songs or saves them as a playlist. A song plays under each card, YouTube's when it isn't on this
+    phone, and none of it counts as listening. Every card can be shared as a picture. Android's cards, words and numbers. Not there yet: recaps from Last.fm.
 
 Later: sound (tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

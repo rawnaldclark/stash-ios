@@ -48,6 +48,18 @@ public actor StreamFinder {
         return try await opened(SoundStream(find: { _ in throw URLError(.notConnectedToInternet) }, send: send, cache: cache, kept: key))
     }
 
+    /// A few seconds of a song, under a recap's card: as it is kept here, else YouTube's, which costs none of the day's Tidal. What is known of the song
+    /// for when it is played stays as it is.
+    public func taste(of song: SyncedSong) async throws -> SoundStream {
+        if let kept = try? await kept(song) { return kept }
+        try Task.checkCancellation()
+        let name = Self.name(song), youtube = youtube
+        return try await opened(SoundStream(find: { _ in
+            let file = try await youtube(song)
+            return FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC"), key: name + ".youtube", settles: 0)
+        }, send: send, cache: cache, kept: nil), of: song)
+    }
+
     /// The song's sound, opened. Where Tidal's can't be read, or is only a sample of the song, YouTube's.
     public func stream(_ song: SyncedSong, _ choice: DownloadChoice) async throws -> SoundStream {
         let name = Self.name(song), choice = tidal == nil || unreadable.contains(name) ? DownloadChoice(quality: .youtube) : choice

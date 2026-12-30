@@ -154,6 +154,9 @@ shot dark-home-listening 14 -tab home -demo YES -own YES -heard YES
 shot dark-home-because 14 -tab home -demo YES -heard YES -because YES -online YES
 shot dark-home-releases 14 -tab home -demo YES -heard YES -releases YES -online YES
 shot dark-listening 9 -tab home -demo YES -page numbers -genres YES
+# Recaps, one card after the other.
+for card in 0 1 2 3 4 5 6 7 8 9 10 11 12; do shot dark-recap-$card 7 -tab home -demo YES -recap YES -card $card; done
+shot dark-recap-answered 7 -tab home -demo YES -recap YES -card 5 -answered YES
 shot dark-top-songs 7 -tab home -demo YES -page top
 shot dark-top-artists 7 -tab home -demo YES -page top -list Artists
 shot dark-top-genres 7 -tab home -demo YES -page top -list Genres

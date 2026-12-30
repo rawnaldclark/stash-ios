@@ -10,6 +10,8 @@ final class Listening {
     private var songs: [Int64: Track] = [:]
     /// The most played song of the last 30 days, for its cover.
     private(set) var top: Track?
+    /// The most played song of the recap that Home offers.
+    private(set) var recapCover: Track?
     /// Goes up each time a play comes or goes, so that a page that is open reads again.
     private(set) var changes = 0
     /// Settings › Library & Storage: nothing that plays is kept, and nothing is sent to Last.fm or ListenBrainz.
@@ -89,9 +91,10 @@ final class Listening {
         guard found != glance || songs.isEmpty else { return }
         var ids: [Int64] = (found?.last ?? []).compactMap(\.track)
         for covers in (found?.covers ?? [:]).values { ids += covers }
-        if let top = found?.top?.track { ids.append(top) }
+        ids += [found?.top?.track, found?.recap?.song?.track].compactMap { $0 }
         songs = library.songs(ids)
         top = found?.top?.track.flatMap { songs[$0] }
+        recapCover = found?.recap?.song?.track.flatMap { songs[$0] }
         glance = found
     }
 
@@ -100,6 +103,8 @@ final class Listening {
 
     func numbers(_ span: Span) async -> ListeningReader.Numbers? { await ask { try await $0.numbers(span, today: $1) } }
     func listened(_ span: Span) async -> ListeningReader.Top? { await ask { try await $0.top(span, today: $1) } }
+    /// Nil when there are too few plays for it.
+    func recap(_ period: RecapPeriod) async -> RecapStory? { await ask { try await $0.recap(period, today: $1) } ?? nil }
     func dayCounts() async -> [DayCount]? { await ask { reader, _ in try await reader.dayCounts() } }
     func plays(on day: Day) async -> [Play] { await ask { reader, _ in try await reader.plays(on: day) } ?? [] }
     func page(before play: Play?, _ words: String) async -> [Play]? { await ask { reader, _ in try await reader.history(before: play, words) } }
@@ -193,9 +198,9 @@ final class Listening {
         }.prefix(Self.railLimit))
     }
 
-    static func covers(_ tracks: [Track]) -> [Track] {
+    static func covers(_ tracks: [Track], most: Int = 4) -> [Track] {
         var seen = Set<String>(), covers: [Track] = []
-        for track in tracks where covers.count < 4 { if let art = track.art, seen.insert(art).inserted { covers.append(track) } }
+        for track in tracks where covers.count < most { if let art = track.art, seen.insert(art).inserted { covers.append(track) } }
         return covers
     }
 

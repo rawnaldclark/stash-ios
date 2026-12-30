@@ -38,7 +38,7 @@ struct ShareSheet: View {
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
         .sheet(item: $sent) { words in
-            SystemShare(text: words.text) { dismiss() }.ignoresSafeArea().presentationDetents([.medium, .large])
+            SystemShare(items: [words.text]) { dismiss() }.ignoresSafeArea().presentationDetents([.medium, .large])
         }
         // Closed while the link is made: nothing is shared.
         .onDisappear { linking?.cancel() }
@@ -73,13 +73,13 @@ struct ShareSheet: View {
 }
 
 /// iOS's own share sheet.
-private struct SystemShare: UIViewControllerRepresentable {
-    let text: String
+struct SystemShare: UIViewControllerRepresentable {
+    let items: [Any]
     let done: () -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        // Only once it was sent: after a change of mind the choice of links is still there.
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        // Only once it was sent: after a change of mind the choice before it is still there.
         sheet.completionWithItemsHandler = { _, isSent, _, _ in if isSent { done() } }
         return sheet
     }
