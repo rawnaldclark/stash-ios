@@ -133,14 +133,14 @@ final class BetterMatchTests: XCTestCase {
     func testAListenPausesTheSongAndGivesItBack() async throws {
         try await start()
         let song = try XCTUnwrap(match.found.first { $0.id == "song" })
-        match.listen(to: song)
-        XCTAssertEqual(match.loading, "song")
+        match.preview.play(song)
+        XCTAssertEqual(match.preview.loading, "song")
         XCTAssertFalse(player.isPlaying)
-        try await wait(for: "the preview") { match.listening == "song" }
-        match.stopListening()
-        XCTAssertNil(match.listening)
+        try await wait(for: "the preview") { match.preview.sounding == "song" }
+        match.preview.stop()
+        XCTAssertNil(match.preview.sounding)
         try await wait(for: "the song again") { player.isPlaying }
-        match.listen(to: try XCTUnwrap(match.found.first { $0.id == "gone" }))
+        match.preview.play(try XCTUnwrap(match.found.first { $0.id == "gone" }))
         try await wait(for: "the refusal") { library.message == "Couldn't load that preview. Try again." }
         try await wait(for: "the song again") { player.isPlaying }
         XCTAssertEqual(player.current?.id, list[0].id)

@@ -23,19 +23,17 @@ final class BetterMatch {
     private(set) var found: [SongVersion] = []
     private(set) var looking = Looking.no
     private(set) var hasFailed = false
-    /// The version that sounds before it is picked, and the one that is being found for that.
-    private(set) var listening: String?
-    private(set) var loading: String?
     /// The version that is being put in the song's place; an empty one is the song's own.
     private(set) var picking: String?
 
     @ObservationIgnored private let source: Source, player: Player, library: Library, streams: Streams
     @ObservationIgnored private var search: Task<Void, Never>?
-    @ObservationIgnored private var music: RecapMusic?
-    @ObservationIgnored private var tried: Int64 = 0
+    /// A listen before the pick.
+    let preview: VersionPreview
 
     init(source: Source, player: Player, library: Library, streams: Streams) {
         (self.source, self.player, self.library, self.streams) = (source, player, library, streams)
+        preview = VersionPreview(player: player, library: library, streams: streams)
     }
 
     /// Only a song that streams has other versions to choose from: one that is on this phone is what it is.
@@ -80,38 +78,8 @@ final class BetterMatch {
     /// The sheet is gone, or another song is on: what was playing goes on.
     func close() {
         search?.cancel()
-        music?.end()
-        music = nil
-        (track, found, looking, hasFailed, listening, loading) = (nil, [], .no, false, nil, nil)
-    }
-
-    // MARK: A listen first
-
-    func listen(to version: SongVersion) {
-        guard loading != version.id else { return }
-        // After a call, or with the headphones pulled out, it stays silent: a new press is a new start.
-        if music?.isSilenced == true { music?.end(); music = nil }
-        let music = music ?? RecapMusic(library: library, streams: streams, player: player, from: { _ in 0 })
-        self.music = music
-        music.onBegin = { [weak self] worked in
-            guard let self, loading == version.id else { return }
-            (loading, listening) = (nil, worked ? version.id : nil)
-            if !worked {
-                stopListening()
-                library.message = "Couldn't load that preview. Try again."
-            }
-        }
-        (loading, listening) = (version.id, nil)
-        music.begin()
-        tried -= 1
-        music.play(Track(streaming: SyncedSong(id: -tried, service: Service.youtubeMusic.rawValue, song: version.song, trackID: nil)))
-    }
-
-    /// What was playing goes on, unless something else is about to.
-    func stopListening(goingOn: Bool = true) {
-        (loading, listening) = (nil, nil)
-        music?.end(goingOn: goingOn)
-        music = nil
+        preview.stop()
+        (track, found, looking, hasFailed) = (nil, [], .no, false)
     }
 
     // MARK: The pick
@@ -123,7 +91,7 @@ final class BetterMatch {
         defer { picking = nil }
         let before = player.version
         // The song goes on underneath while the version is fetched, as it does without a listen before.
-        stopListening()
+        preview.stop()
         do {
             guard let place = try await player.play(version: version.song, of: track.id) else { return false }
             let song = version.song.artists.isEmpty || !version.isSong ? "this video" : "the song"
@@ -145,7 +113,7 @@ final class BetterMatch {
         guard picking == nil, let track else { return false }
         picking = ""
         defer { picking = nil }
-        stopListening()
+        preview.stop()
         let went = try? await player.play(version: nil, of: track.id)
         guard (went ?? nil) != nil else {
             library.message = "Couldn't go back to the original: the song has changed."
@@ -153,6 +121,47 @@ final class BetterMatch {
         }
         library.message = "Back to the original version"
         return true
+    }
+}
+
+/// A version that sounds before it is picked, on a player of its own: what Stash was playing pauses for it and goes on after it.
+@MainActor @Observable
+final class VersionPreview {
+    private(set) var sounding: String?
+    /// The one that is being found.
+    private(set) var loading: String?
+
+    @ObservationIgnored private let player: Player, library: Library, streams: Streams
+    @ObservationIgnored private var music: RecapMusic?
+    @ObservationIgnored private var tried: Int64 = 0
+
+    init(player: Player, library: Library, streams: Streams) { (self.player, self.library, self.streams) = (player, library, streams) }
+
+    func play(_ version: SongVersion) {
+        guard loading != version.id else { return }
+        // After a call, or with the headphones pulled out, it stays silent: a new press is a new start.
+        if music?.isSilenced == true { music?.end(); music = nil }
+        let music = music ?? RecapMusic(library: library, streams: streams, player: player, from: { _ in 0 })
+        self.music = music
+        music.onBegin = { [weak self] worked in
+            guard let self, loading == version.id else { return }
+            (loading, sounding) = (nil, worked ? version.id : nil)
+            if !worked {
+                stop()
+                library.message = "Couldn't load that preview. Try again."
+            }
+        }
+        (loading, sounding) = (version.id, nil)
+        music.begin()
+        tried += 1
+        music.play(Track(streaming: SyncedSong(id: tried, service: Service.youtubeMusic.rawValue, song: version.song, trackID: nil)))
+    }
+
+    /// What was playing goes on.
+    func stop() {
+        (loading, sounding) = (nil, nil)
+        music?.end()
+        music = nil
     }
 }
 
@@ -273,11 +282,11 @@ struct BetterMatchSheet: View {
     }
 
     @ViewBuilder private func listen(_ version: SongVersion) -> some View {
-        if match.picking == version.id || match.loading == version.id {
+        if match.picking == version.id || match.preview.loading == version.id {
             ProgressView().tint(album.ink).frame(width: 44, height: 44)
         } else {
-            let isOn = match.listening == version.id
-            Button { if isOn { match.stopListening() } else { match.listen(to: version) } } label: {
+            let isOn = match.preview.sounding == version.id
+            Button { if isOn { match.preview.stop() } else { match.preview.play(version) } } label: {
                 Image(systemName: isOn ? "stop.fill" : "play.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(isOn ? album.ink : Color(palette.text))
