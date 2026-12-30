@@ -214,31 +214,47 @@ struct FullArtLayer: View {
 struct FullArtTheme: ViewModifier {
     let isOn: Bool
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.palette) private var palette
+    @Environment(\.ground) private var phone
     @Environment(\.album) private var album
 
     func body(content: Content) -> some View {
+        let ground: ThemeGround = isOn ? .dark : phone
         content
             .environment(\.pageScheme, scheme)
             .environment(\.colorScheme, isOn ? .dark : scheme)
-            .environment(\.palette, isOn ? .dark : palette)
-            .environment(\.album, isOn && scheme == .light ? album.onDark : album)
+            .environment(\.ground, ground)
+            .environment(\.album, album.ofSong(on: ground))
     }
 }
 
 /// Settings › Appearance, the part an iPhone has so far (Android's SettingsAppearanceScreen).
 struct AppearancePage: View {
     @Environment(FullArtChoice.self) private var choice
+    @Environment(ThemeChoice.self) private var theme
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
 
     var body: some View {
         @Bindable var choice = choice
+        @Bindable var theme = theme
         let zoom = choice.zoom
         VStack(spacing: 0) {
             PageHeader(title: "Appearance")
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    SettingsLabel("Theme")
+                    VStack(spacing: 0) {
+                        SettingsSegments(choices: ThemeChoice.Mode.allCases.map { ($0, $0.name) }, picked: $theme.mode).padding(10)
+                        if theme.mode != .light {
+                            SettingsLine()
+                            SettingsToggleRow("Pure black (AMOLED)", "Black backgrounds in dark theme", $theme.isBlack)
+                        }
+                        SettingsLine()
+                        row("Album colours", "Buttons, switches and highlights take the colour of the song that’s on") {
+                            SettingsSegments(choices: [(true, "Follow the song"), (false, "Neutral")], picked: $theme.followsSong)
+                        }
+                    }
+                    .glassCard()
                     SettingsLabel("Full art")
                     VStack(spacing: 0) {
                         row("Full art zoom", "How close full art shows the album. 1.0x fits the whole cover across the screen.") {

@@ -25,6 +25,18 @@ public struct ARGB: Equatable, Sendable {
     }
 }
 
+/// What the app is drawn on (Android's Ground).
+public enum ThemeGround: Sendable {
+    case dark, black, light
+    public var palette: Palette {
+        switch self {
+        case .dark: .dark
+        case .black: .black
+        case .light: .light
+        }
+    }
+}
+
 /// The Android app's theme grounds (core/ui theme/Color.kt), with the neutral accent it wears while nothing plays.
 public struct Palette: Equatable, Sendable {
     public let background, surface, elevated: ARGB
@@ -41,6 +53,14 @@ public struct Palette: Equatable, Sendable {
         text: ARGB(0xFFE8E8F0), textSecondary: ARGB(0xFFA0A0B8), textTertiary: ARGB(0xFF606078),
         glass: ARGB(0x0AFFFFFF), glassBorder: ARGB(0x0FFFFFFF), glassBorderBright: ARGB(0x24FFFFFF),
         accent: ARGB(0xFFCCCCCC), onAccent: ARGB(0xFF121212)
+    )
+
+    /// "Pure black (AMOLED)": the dark theme on true black.
+    public static let black = Palette(
+        background: ARGB(0xFF000000), surface: ARGB(0xFF000000), elevated: dark.elevated,
+        text: dark.text, textSecondary: dark.textSecondary, textTertiary: dark.textTertiary,
+        glass: dark.glass, glassBorder: dark.glassBorder, glassBorderBright: dark.glassBorderBright,
+        accent: dark.accent, onAccent: dark.onAccent
     )
 
     public static let light = Palette(

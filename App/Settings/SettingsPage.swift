@@ -8,6 +8,7 @@ struct SettingsPage: View {
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
     @Environment(Scrobbling.self) private var scrobbling
+    @Environment(ThemeChoice.self) private var theme
     @Environment(\.palette) private var palette
     @State private var accountsOpen = UserDefaults.standard.string(forKey: "page") == "accounts"
     @State private var audioOpen = UserDefaults.standard.string(forKey: "page") == "audio"
@@ -24,7 +25,7 @@ struct SettingsPage: View {
                 if downloads.source != nil { row("waveform", "Audio & Quality", downloads.summary) { audioOpen = true } }
                 row("person.fill", "Accounts & Sync", summary) { accountsOpen = true }
                 row("folder.fill", "Library & Storage", mixes.isPossible ? "Stash Mixes, song cache" : "Song cache") { storageOpen = true }
-                row("paintpalette.fill", "Appearance", "Full art") { appearanceOpen = true }
+                row("paintpalette.fill", "Appearance", theme.summary) { appearanceOpen = true }
                 row("info.circle.fill", "About & Help", "v\(Diagnostics.version)") { aboutOpen = true }
             }
             .padding(16)

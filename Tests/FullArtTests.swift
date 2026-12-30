@@ -133,8 +133,8 @@ final class FullArtTests: XCTestCase {
 
     func testTheLookOnADarkGroundComesFromTheSameCover() throws {
         let cover = try XCTUnwrap(Covers.palette(of: picture(64)))
-        let light = AlbumLook(roles: cover.roles(light: true), isPlaying: true, cover: cover)
-        XCTAssertEqual(light.onDark.roles, cover.roles(light: false))
-        XCTAssertTrue(light.onDark.isPlaying)
+        let light = AlbumLook(roles: cover.roles(on: .light), isPlaying: true, cover: cover), dark = light.ofSong(on: .dark)
+        XCTAssertEqual(dark.roles, cover.roles(on: .dark))
+        XCTAssertTrue(dark.isPlaying)
     }
 }
