@@ -292,7 +292,7 @@ final class SyncModelTests: XCTestCase {
     private func downloads(for m: SyncModel) async throws -> Downloads {
         let service = service!, library = Library(folder: folder)
         try await DownloadQueue(path: folder.appending(path: "library.db").path(percentEncoded: false)).pick([RemoteTrack(id: "a", title: "A", artists: ["A"], durationMs: 200_000)])
-        let downloads = Downloads(library: library, defaults: defaults, sound: { _ in
+        let downloads = Downloads(library: library, defaults: defaults, sound: { _, _ in
             _ = try await service.tracks(of: "download")
             throw CancellationError()
         }, watchesNetwork: false)

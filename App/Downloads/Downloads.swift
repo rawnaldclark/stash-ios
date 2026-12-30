@@ -26,7 +26,8 @@ final class Downloads {
     }
     enum Reach { case none, metered, free }
 
-    typealias Sound = @Sendable (SyncedSong) async throws -> SoundFile
+    /// [again]: the last file broke off, so another address is wanted.
+    typealias Sound = @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile
     typealias Fetch = @Sendable (URLRequest, @escaping @Sendable (Double) async -> Void) async throws -> URL
 
     private(set) var active: [Active] = []
@@ -88,9 +89,9 @@ final class Downloads {
         self.defaults = defaults
         self.settings = settings ?? DownloadSettings(source: nil, defaults: defaults)
         let youtube = YouTubeSound(send: Self.youTube)
-        self.sound = sound ?? { song in
+        self.sound = sound ?? { song, again in
             let video = try await youtube.video(of: song)
-            var file = try await youtube.file(of: video)
+            var file = try await youtube.file(of: video, again: again)
             file.video = video
             return file
         }
@@ -405,7 +406,7 @@ final class Downloads {
                 set(id, .matching)
             }
         }
-        let found = try await sound(picked.map(item.song.played(as:)) ?? item.song)
+        let found = try await sound(picked.map(item.song.played(as:)) ?? item.song, breaks[id, default: 0] > 0)
         set(id, .downloading, 0)
         var request = found.request
         request.allowsCellularAccess = anyNetwork
@@ -434,7 +435,7 @@ final class Downloads {
         do {
             guard let song = try await queue.download(of: track.id) else { return library.readReviews() }
             let cover = Task { await Self.cover(song.song.artURL) }, files = library.musicFiles
-            let found = try await sound(song.played(as: version.id))
+            let found = try await sound(song.played(as: version.id), false)
             var request = found.request
             request.allowsCellularAccess = anyNetwork
             let file = try await fetch(request) { _ in }
