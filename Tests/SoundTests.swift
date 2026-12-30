@@ -8,7 +8,7 @@ import XCTest
 final class SoundTests: XCTestCase {
     /// How many decibels [shaper] raises each of [places] (in Hz): what comes out for one click.
     private func measured(_ shaper: SoundShaper, at places: [Double], rate: Double = 48_000) throws -> [Double] {
-        let click = try out(of: shaper, rate: rate, frames: 48_000) { $0 == 0 ? 0.5 : 0 }
+        let click = try out(of: shaper, rate: rate, frames: 48_000) { $0 == 0 ? 0.1 : 0 }
         return places.map { hz in
             var (re, im) = (0.0, 0.0)
             for (n, x) in click.enumerated() where x != 0 {
@@ -16,7 +16,7 @@ final class SoundTests: XCTestCase {
                 re += Double(x) * cos(w)
                 im -= Double(x) * sin(w)
             }
-            return 20 * log10((re * re + im * im).squareRoot() / 0.5)
+            return 20 * log10((re * re + im * im).squareRoot() / 0.1)
         }
     }
 
@@ -56,8 +56,8 @@ final class SoundTests: XCTestCase {
             let shaper = SoundShaper()
             shaper.set(eq, comparing: false, rate: 48_000)
             let heard = try measured(shaper, at: Array(places)), wanted = places.map { Equalizer.response(eq.filters, at: $0) }
-            print("measured", look.id, zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
-            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.5, "\(look.name) at \(hz) Hz") }
+            print("TEST measured", look.id, zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
+            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.05, "\(look.name) at \(hz) Hz") }
         }
     }
 
@@ -70,8 +70,8 @@ final class SoundTests: XCTestCase {
             let shaper = SoundShaper()
             shaper.set(eq, comparing: false, rate: 48_000)
             let heard = try measured(shaper, at: Array(places)), wanted = places.map { Equalizer.response(eq.filters, at: $0) }
-            print("measured bass \(bass) treble \(treble)", zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
-            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.5, "Bass \(bass), Treble \(treble) at \(hz) Hz") }
+            print("TEST measured bass \(bass) treble \(treble)", zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
+            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.05, "Bass \(bass), Treble \(treble) at \(hz) Hz") }
         }
     }
 
@@ -93,9 +93,18 @@ final class SoundTests: XCTestCase {
         shaper.set(eq, comparing: false, rate: 48_000)
         let loud = try out(of: shaper, rate: 48_000, frames: 48_000) { 0.9 * sin(2 * .pi * 500 * Float($0) / 48_000) }
         let peak = loud.dropFirst(4800).map(abs).max() ?? 0
-        print("measured peak", peak)
-        XCTAssertLessThanOrEqual(peak, 1.01)
-        XCTAssertGreaterThan(peak, 0.7)
+        print("TEST measured peak", peak)
+        XCTAssertLessThanOrEqual(peak, Limiter.ceiling)
+        XCTAssertGreaterThan(peak, 0.85)
+    }
+
+    func testASongIsLeftAloneWhereNothingIsTooLoud() throws {
+        let shaper = SoundShaper()
+        shaper.set(Equalizer(), comparing: false, rate: 48_000)
+        let song = { (n: Int) -> Float in 0.8 * sin(2 * .pi * 500 * Float(n % 96) / 48_000) }
+        let heard = try out(of: shaper, rate: 48_000, frames: 48_000, song), late = Int((shaper.limiter.auAudioUnit.latency * 48_000).rounded())
+        XCTAssertEqual(late, 245)
+        for n in stride(from: 4800, to: 47_000, by: 7) { XCTAssertEqual(heard[n + late], song(n), accuracy: 0.0005) }
     }
 
     func testASongOfALowRateHasNoHighestBands() throws {
