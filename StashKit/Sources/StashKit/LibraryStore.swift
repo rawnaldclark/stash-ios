@@ -50,6 +50,7 @@ public final class LibraryStore {
         scrobblesSchema,
         playedFromSchema,
         genresSchema,
+        loudnessSchema,
     ]
 
     let db: Database
