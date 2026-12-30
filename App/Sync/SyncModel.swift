@@ -20,6 +20,8 @@ final class SyncModel {
     /// The songs that are liked on a service, as `Track` ids: those on this phone, of a service whose liked songs are kept, and while Stash is
     /// Online all of them.
     private(set) var serviceLikes: [Int64] = []
+    /// The same, by service.
+    private(set) var likes: [String: [Int64]] = [:]
     /// Nil when no sync is running.
     private(set) var phase: Phase?
     /// How far along the sync is, 0 to 1.
@@ -136,13 +138,13 @@ final class SyncModel {
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
-            let found = try await syncer.playlists(), albums = try await syncer.savedAlbums(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
+            let found = try await syncer.playlists(), albums = try await syncer.savedAlbums(), likes = try await syncer.likesByService(isOnline: isOnline()), undo = try await syncer.undoPoint()
             let mine = found.filter(\.isOwn), others = found.filter(\.isFollowed), theirs = found.filter { !$0.isOwn && !$0.isFollowed }
             if others != followed { followed = others }
             if mine != own { own = mine }
             if theirs != playlists { playlists = theirs }
             if albums != self.albums { self.albums = albums }
-            if likes != serviceLikes { serviceLikes = likes }
+            if likes != self.likes { (self.likes, serviceLikes) = (likes, likes.sorted { $0.key < $1.key }.flatMap(\.value)) }
             if undo != undoPoint { undoPoint = undo }
         } catch { trouble = "Your playlists couldn't be read. \(error)" }
     }
@@ -193,6 +195,25 @@ final class SyncModel {
     func take(_ song: SyncedSong, from playlist: Playlist) async -> Bool { await changeOwn { try await $0.take(song.id, from: playlist.id) } != nil }
     func rename(_ playlist: Playlist, to name: String) async -> Bool { await changeOwn { try await $0.rename(playlist.id, to: name) } != nil }
     func remove(_ playlist: Playlist) async -> Bool { await changeOwn { try await $0.removePlaylist(playlist.id) } != nil }
+
+    /// A picture of the listener's own on a playlist of theirs; nil takes it off. True once it is there.
+    func setPicture(_ picture: Data?, of playlist: Playlist, in library: Library) async -> Bool {
+        guard let syncer else { return false }
+        let files = library.musicFiles
+        var name: String?
+        if let picture {
+            name = await Task.detached(priority: .userInitiated) { files.keepPicture(picture, for: playlist.id) }.value
+            if name == nil { return false }
+        }
+        do {
+            if let before = try await syncer.setPicture(playlist.id, name) { files.deleteCover(before) }
+        } catch {
+            if let name { files.deleteCover(name) }
+            return false
+        }
+        await load()
+        return true
+    }
 
     /// Moves a song in a playlist, whose order is the listener's own from then on. False when that didn't work.
     func move(_ song: SyncedSong, in playlist: Playlist, before next: SyncedSong?, after last: SyncedSong?) async -> Bool {

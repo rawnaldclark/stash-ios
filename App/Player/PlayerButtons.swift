@@ -40,6 +40,7 @@ extension PlayerAction {
         case .radio: "dot.radiowaves.left.and.right"
         case .lyrics: "quote.bubble"
         case .queue: "music.note.list"
+        case .session: "person.2.wave.2"
         case .save: "text.badge.plus"
         case .share: "square.and.arrow.up"
         case .post: "globe"

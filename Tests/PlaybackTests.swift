@@ -98,6 +98,11 @@ final class PlaybackTests: XCTestCase {
         XCTAssertTrue(player.isPlaying)
         player.previous()
         XCTAssertEqual(player.current?.title, "Flac Song")
+        player.next()
+        player.songBefore()
+        XCTAssertEqual(player.current?.title, "Flac Song")
+        player.songBefore()
+        XCTAssertEqual(player.current?.title, "Flac Song", "there is none before it")
         XCTAssertEqual(try song("Flac Song").playCount, 0, "a skipped song isn't a play")
         XCTAssertEqual(try plays(), [])
     }

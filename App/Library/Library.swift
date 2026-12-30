@@ -12,6 +12,10 @@ final class Library {
     private(set) var songs: [Track] = []
     /// What went wrong or what was done, for the notice at the bottom of the screen.
     var message: String?
+    /// The song whose details are open to be changed.
+    var editing: Track?
+    /// Told when a song has been given other names, or another cover.
+    @ObservationIgnored var onEdit: (Track) -> Void = { _ in }
     /// Songs that need the listener's eye: those that weren't found, and those that came in as another song (see `StashKit/Review.swift`).
     private(set) var unmatched: [SyncedSong] = []
     private(set) var flagged: [Track] = []
@@ -121,6 +125,15 @@ final class Library {
 
     /// Told when the listener has hearted a song, or taken that back.
     @ObservationIgnored var onHeart: (Track, Bool) -> Void = { _, _ in }
+
+    /// Gives a song other names, or another cover; nil puts the original back. False when that couldn't be saved.
+    func edit(_ track: Track, _ edit: SongEdit?) -> Bool {
+        guard let store, let (now, freed) = try? store.edit(current(track), edit) else { return false }
+        if let i = tracks.firstIndex(where: { $0.id == now.id }) { tracks[i] = now } else if let i = streams.firstIndex(where: { $0.id == now.id }) { streams[i] = now }
+        if let freed { files.deleteCover(freed) }
+        onEdit(now)
+        return true
+    }
 
     func toggleLike(_ track: Track) {
         let now = current(track), date = now.isLiked ? nil : Date()
@@ -266,14 +279,14 @@ final class Library {
 
     private func clear(_ track: Track, in store: LibraryStore) {
         files.deleteMusic(track.fileName)
-        if let art = track.artName, (try? store.hasCover(art)) == false { files.deleteCover(art) }
+        for art in [track.artName, track.first?.artName] { if let art, (try? store.hasCover(art)) == false { files.deleteCover(art) } }
         arrivals = arrivals.filter { $0.value != track.id }
     }
 
     /// "Delete & Block" (Android's BlocklistGuard): the songs go, wherever they are, and stay out of every sync until they are unblocked.
     func block(_ songs: [Track]) {
         change {
-            try $0.block(songs, at: Date())
+            try $0.block(songs.map(\.came), at: Date())
             for song in songs where song.isHere { clear(song, in: $0) }
             readAgain()
             onDelete()

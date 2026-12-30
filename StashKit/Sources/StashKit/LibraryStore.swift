@@ -59,6 +59,10 @@ public final class LibraryStore {
         sharesSchema,
         copiesSchema,
         communitySchema,
+        stationsSchema,
+        picturesSchema,
+        likesElsewhereSchema,
+        editsSchema,
     ]
 
     let db: Database
@@ -78,8 +82,9 @@ public final class LibraryStore {
     }
 
     /// The songs on this phone, the newest first. A version of a blocked song isn't among them, though its file stays.
-    public func tracks() throws -> [Track] { try blocks().without(try everyTrack()) }
+    public func tracks() throws -> [Track] { try worn(blocks().without(try everyTrack())) }
 
+    /// With the names they came with.
     func everyTrack() throws -> [Track] {
         try db.query("""
             SELECT id, title, artist, album, duration_ms, file_name, art_name, format, added_at, liked_at, play_count
@@ -93,7 +98,7 @@ public final class LibraryStore {
     }
 
     /// Whether a song on this phone has this cover.
-    public func hasCover(_ name: String) throws -> Bool { try !db.query("SELECT 1 FROM tracks WHERE art_name = ? LIMIT 1", [.text(name)]) { $0.int(0) }.isEmpty }
+    public func hasCover(_ name: String) throws -> Bool { try !db.query("SELECT 1 FROM tracks WHERE art_name = ?1 UNION ALL SELECT 1 FROM song_edits WHERE art_name = ?1 LIMIT 1", [.text(name)]) { $0.int(0) }.isEmpty }
 
     /// Adds [track] and returns it with its id.
     public func add(_ track: Track) throws -> Track {

@@ -1,4 +1,5 @@
 import StashKit
+import PhotosUI
 import SwiftUI
 
 /// Where a song goes: one of the listener's own playlists, or a new one (Android's SaveToPlaylistSheet).
@@ -141,11 +142,16 @@ extension View {
 
 /// What can be done with a playlist the listener made: the rows of its menu.
 struct OwnPlaylistActions: View {
-    enum Ask { case rename, remove }
+    enum Ask { case rename, remove, picture }
+    let playlist: Playlist
     @Binding var asked: Ask?
+    @Environment(SyncModel.self) private var sync
+    @Environment(Library.self) private var library
 
     var body: some View {
         Button("Rename Playlist", systemImage: "pencil") { asked = .rename }
+        Button(playlist.hasPicture ? "Change Image" : "Add Image", systemImage: "photo") { asked = .picture }
+        if playlist.hasPicture { Button("Remove Image", systemImage: "photo.badge.minus") { Task { if !(await sync.setPicture(nil, of: playlist, in: library)) { library.message = "That couldn't be saved." } } } }
         Button("Remove Playlist", systemImage: "trash", role: .destructive) { asked = .remove }
     }
 }
@@ -154,6 +160,7 @@ private struct ManagesOwn: ViewModifier {
     let playlist: Playlist
     @Binding var asked: OwnPlaylistActions.Ask?
     let removed: () -> Void
+    @State private var picked: PhotosPickerItem?
     @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
 
@@ -161,12 +168,28 @@ private struct ManagesOwn: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .photosPicker(isPresented: asks(.picture), selection: $picked, matching: .images)
+            .onChange(of: picked) { _, now in
+                guard let now else { return }
+                picked = nil
+                Task {
+                    // Nil: what was picked can't be read as a picture.
+                    let data = try? await now.loadTransferable(type: Data.self)
+                    var isKept = false
+                    if let data { isKept = await sync.setPicture(data, of: playlist, in: library) }
+                    if !isKept { library.message = "That picture couldn't be used." }
+                }
+            }
             .asksForName("Rename Playlist", "Rename", before: playlist.name, isPresented: asks(.rename)) { name in
                 Task { if !(await sync.rename(playlist, to: name)) { library.message = "That couldn't be saved." } }
             }
             .confirmationDialog("Remove “\(playlist.name)”?", isPresented: asks(.remove), titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
-                    Task { if await sync.remove(playlist) { removed() } else { library.message = "That couldn't be saved." } }
+                    Task {
+                        guard await sync.remove(playlist) else { return library.message = "That couldn't be saved." }
+                        if playlist.hasPicture, let picture = playlist.artName { library.musicFiles.deleteCover(picture) }
+                        removed()
+                    }
                 }
             } message: {
                 Text("The playlist is removed from your library; its songs stay. This cannot be undone.")
@@ -250,7 +273,7 @@ struct PlaylistRow: View {
             .songRow()
             .contextMenu {
                 PlaylistActions(playlist: playlist)
-                if playlist.isOwn { OwnPlaylistActions(asked: $asked) }
+                if playlist.isOwn { OwnPlaylistActions(playlist: playlist, asked: $asked) }
                 if playlist.isFollowed { Button("Unfollow", systemImage: "person.badge.minus", role: .destructive) { isLeaving = true } }
             }
             .confirmationDialog("Unfollow “\(playlist.name)”?", isPresented: $isLeaving, titleVisibility: .visible) {

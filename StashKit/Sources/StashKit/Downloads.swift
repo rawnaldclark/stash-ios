@@ -117,7 +117,8 @@ extension LibraryStore {
             }
             try handOver(song, to: added.id)
             try db.run("UPDATE songs SET track_id = ?, downloaded_at = ?, video = ? WHERE id = ?", [.int(added.id), .real(date.timeIntervalSince1970), video.map { .text($0) } ?? .null, .int(song)])
-            return added
+            // By now the file wears what the listener had made of the song.
+            return try worn([added]).first
         }
     }
 
@@ -179,7 +180,7 @@ public actor DownloadQueue {
     /// linked on the way, not downloaded.
     public func next() throws -> Download? {
         while let found = try line(aside.count + 1).first(where: { !aside.contains($0.id) }) {
-            if here == nil { here = SongsHere(try store.tracks()) }
+            if here == nil { here = SongsHere(try store.tracks().map(\.came)) }
             guard let track = here?.find(found.song.song) else {
                 busy.insert(found.id)
                 return found
@@ -215,7 +216,7 @@ public actor DownloadQueue {
     public func finish(_ song: Int64, with track: Track, from video: String? = nil) throws -> Track? {
         defer { busy.remove(song); forget(song) }
         let added = try store.finish(song, with: track, from: video, at: now())
-        if let added { here?.add(added) }
+        if let added { here?.add(added.came) }
         return added
     }
 

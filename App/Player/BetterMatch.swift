@@ -39,7 +39,7 @@ final class VersionSearch {
                 do {
                     let more = try await ask(words)
                     guard !Task.isCancelled else { return }
-                    found = track.map { SongVersion.only(found + more, of: $0.title, by: $0.artist) } ?? SongVersion.once(found + more)
+                    found = track.map { SongVersion.only(found + more, of: $0.came.title, by: $0.came.artist) } ?? SongVersion.once(found + more)
                 } catch {
                     guard !Task.isCancelled else { return }
                     failures += 1
@@ -76,7 +76,7 @@ final class BetterMatch {
     }
 
     /// Only a song that streams has other versions to choose from: one that is on this phone is what it is.
-    func isPossible(for track: Track) -> Bool { !track.isHere && streams.isOnline }
+    func isPossible(for track: Track) -> Bool { !track.isHere && streams.isOnline && player.room == nil }
 
     var rows: VersionRows { VersionRows(search.found, length: track?.durationMs ?? 0, now: player.about?.video, nowLength: Int(player.duration * 1000)) }
 
@@ -84,7 +84,7 @@ final class BetterMatch {
         guard track.id != self.track?.id else { return }
         close()
         self.track = track
-        search.look(YouTubeSound.words(for: track.title, by: track.artist), only: track)
+        search.look(YouTubeSound.words(for: track.came.title, by: track.came.artist), only: track)
     }
 
     /// What was typed: whatever it finds, since the song may go by another name there.

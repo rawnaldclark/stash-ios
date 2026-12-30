@@ -53,6 +53,7 @@ mkdir -p "$DATA/Documents/Demo" && cp "$HERE"/demo/* "$DATA/Documents/Demo/"
 shot dark-library 12 -tab library -demo YES
 shot dark-player 5 -tab library -demo YES -sheet player
 shot dark-player-square 5 -tab library -demo YES -sheet player -fullArt NO
+shot dark-player-back 7 -tab library -demo YES -sheet player -fullArt NO -backs YES -ask back
 shot dark-player-blurred 5 -tab library -demo YES -sheet player -fullArtBlend blurred -fullArtZoom 1.6 -fullArtPan fast
 shot dark-queue 5 -tab library -demo YES -sheet queue
 shot dark-artists 5 -tab library -demo YES -chip artists
@@ -105,10 +106,18 @@ shot dark-community-pick 8 -tab home -demo YES -community YES -offer pick
 shot dark-community-offer 8 -tab home -demo YES -community YES -offer mix
 shot dark-community-offer-song 8 -tab home -demo YES -community YES -offer song -shareName Rae
 shot dark-community-gone 6 -tab home -demo YES -community YES -posts Pretend0
+# Who is on the air, a station's page, and one that rests.
+shot dark-community-live 8 -tab home -demo YES -community YES -posts live
+shot dark-community-live-none 8 -tab home -demo YES -community YES -posts live -stations none
+shot dark-community-station 8 -tab home -demo YES -community YES -posts Station1
+shot dark-community-station-rest 8 -tab home -demo YES -community YES -posts Station6
+shot dark-community-mine 8 -tab home -demo YES -community YES -posts mine
+shot dark-community-mine-hours 8 -tab home -demo YES -community YES -posts mine -ask hours
 xcrun simctl ui "$PHONE" appearance light
 shot light-home-community 10 -tab home -demo YES -community YES
 shot light-community 8 -tab home -demo YES -community YES -posts everything
 shot light-community-offer 8 -tab home -demo YES -community YES -offer mix
+shot light-community-live 8 -tab home -demo YES -community YES -posts live
 shot light-community-post 8 -tab home -demo YES -community YES -posts Pretend1
 shot light-home 6 -tab home -demo YES -home full
 shot light-library 5 -tab library -demo YES
@@ -147,6 +156,11 @@ shot dark-genre 7 -tab search -moods YES -online YES -mood 'Rock'
 shot dark-settings-playback 5 -tab settings -page playback -online YES
 shot dark-settings-storage 6 -tab settings -page storage -online YES
 shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless YES
+shot dark-liked-places 12 -tab library -chip liked -accounts YES -connected YES -pretend YES -likes YES -demo YES
+shot dark-player-classic 5 -tab library -demo YES -sheet player -fullArt NO -playerGlow classic -playerCentered YES
+shot dark-settings-search 5 -tab settings -settingsQuery wifi
+shot dark-hearts-too 6 -tab settings -page accounts -accounts YES -connected YES -heartsToo YES
+shot dark-hearts-ask 6 -tab settings -page accounts -accounts YES -connected YES -heartsToo ask
 shot dark-home-liked 12 -tab home -accounts YES -connected YES -pretend YES -likes YES
 # Liked on Spotify only: they came first in the queue at this start.
 shot dark-liked-service 12 -tab library -chip liked -accounts YES -connected YES -pretend YES
@@ -210,6 +224,11 @@ shot dark-history-paused 7 -tab home -demo YES -page plays -historyPaused YES
 shot dark-view-artist 8 -tab library -demo YES -online YES -view artist
 shot dark-view-album 8 -tab library -demo YES -view album
 shot dark-share 7 -tab library -demo YES -sheet player -share YES
+# Edit details: as the song came, with other covers to choose from, and once it was changed.
+shot dark-edit-details 7 -tab library -demo YES -edit YES
+shot dark-edit-details-covers 8 -tab library -demo YES -edit YES -ask covers
+shot dark-edit-details-done 7 -tab library -demo YES -edit done
+shot dark-edited-player 6 -tab library -demo YES -sheet player
 # Several songs picked at once.
 shot dark-library-picked 6 -tab library -demo YES -select 3
 shot dark-library-picked-online 7 -tab library -demo YES -online YES -pretend YES -select 40
@@ -241,6 +260,7 @@ xcrun simctl ui "$PHONE" appearance light
 shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
 shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES
 shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
+shot light-edit-details 7 -tab library -demo YES -edit YES
 shot light-home-listening 7 -tab home -demo YES
 shot light-listening 7 -tab home -demo YES -page numbers
 shot light-history 7 -tab home -demo YES -page plays
@@ -263,6 +283,36 @@ shot dark-player-no-buttons 6 -tab library -demo YES -sheet player -playerPins "
 shot dark-player-pinning 6 -tab library -demo YES -online YES -sheet player -ask buttons
 shot dark-player-pinning-full 6 -tab library -demo YES -sheet player -ask buttons -playerPins "(radio, lyrics, queue, save, quality)"
 shot dark-player-quality 6 -tab library -demo YES -online YES -sheet player -ask quality
+# Listening together: one's own session, a friend's, and what the room opens.
+shot dark-session 9 -tab library -demo YES -sheet player -session host
+shot dark-session-up 10 -tab library -demo YES -sheet player -session host -ask up
+shot dark-session-guest 9 -tab library -demo YES -sheet player -session guest
+shot dark-session-guest-up 10 -tab library -demo YES -sheet player -session guest -ask up
+shot dark-session-empty 8 -tab library -session empty -sheet player
+shot dark-session-start 7 -tab library -demo YES -sheet player -session start
+shot dark-session-code 7 -tab library -demo YES -sheet player -session start -ask code
+shot dark-session-join 7 -tab library -demo YES -session join
+shot dark-session-invite 9 -tab library -demo YES -sheet player -session alone -ask invite
+shot dark-session-guests 9 -tab library -demo YES -sheet player -session host -ask guests
+shot dark-session-everyone 9 -tab library -demo YES -sheet player -session host -ask everyone
+shot dark-session-next 9 -tab library -demo YES -sheet player -session host -ask upNext
+shot dark-session-add 9 -tab library -demo YES -sheet player -session guest -ask add
+shot dark-session-public 9 -tab library -demo YES -community YES -sheet player -session public
+shot dark-session-public-up 10 -tab library -demo YES -community YES -sheet player -session public -ask up
+shot dark-session-public-add 9 -tab library -demo YES -community YES -sheet player -session public -ask add
+shot dark-session-public-about 9 -tab library -demo YES -community YES -sheet player -session public -ask about
+shot dark-session-public-deck 9 -tab library -demo YES -community YES -sheet player -session decks -ask deck
+shot dark-session-air 9 -tab library -demo YES -community YES -sheet player -session air
+shot dark-session-air-up 10 -tab library -demo YES -community YES -sheet player -session air -ask up
+shot dark-session-air-requests 9 -tab library -demo YES -community YES -sheet player -session air -ask requests
+shot dark-session-air-everyone 9 -tab library -demo YES -community YES -sheet player -session air -ask everyone
+shot dark-session-air-all 11 -tab library -demo YES -community YES -sheet player -session air -ask all
+shot dark-session-air-end 9 -tab library -demo YES -community YES -sheet player -session air -ask end
+shot dark-session-public-start 8 -tab library -demo YES -community YES -sheet player -session start -ask public
+shot dark-session-golive 8 -tab library -demo YES -community YES -session golive
+shot dark-session-recap 8 -tab library -demo YES -community YES -session recap
+shot dark-session-leave 9 -tab library -demo YES -sheet player -session host -ask leave
+shot dark-session-mini 9 -tab library -demo YES -session host
 shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark
@@ -274,6 +324,8 @@ shot dark-home-own 6 -tab home -demo YES -own YES
 xcrun simctl ui "$PHONE" appearance light
 shot light-save 7 -tab library -demo YES -own save
 shot light-playlist-own 6 -tab library -chip playlists -demo YES -own YES -playlist 'Late Drives'
+shot light-session-up 10 -tab library -demo YES -sheet player -session host -ask up
+shot light-session-start 7 -tab library -demo YES -sheet player -session start
 shot light-shared-mix 7 -tab library -demo YES -link https://stashfm.app/m/Pretend1
 shot light-share-mix 7 -tab library -chip playlists -demo YES -own YES -sharemix new
 # "Delete & Block", and the songs that stay out. These come late: what is blocked stays so.

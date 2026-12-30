@@ -36,7 +36,7 @@ final class Review {
         var words: String { YouTubeSound.words(for: title, by: artist) }
         /// The album to look on first. A song that wasn't found was looked for there already.
         var onAlbum: PageSong? {
-            if case .flagged(let track) = self, !track.album.isEmpty { PageSong(track.title, by: track.artist, album: track.album) } else { nil }
+            if case .flagged(let track) = self, !track.album.isEmpty { PageSong(track.came.title, by: track.came.artist, album: track.came.album) } else { nil }
         }
     }
 

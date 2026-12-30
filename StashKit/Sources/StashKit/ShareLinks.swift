@@ -98,6 +98,9 @@ public struct StashLinks: Sendable {
     /// Where links led before that, and where they still do. The same answers are there, for whoever's network doesn't know the new name.
     static let oldSite = "https://stash-share.rawnaldclark.workers.dev"
     static let host = String(site.dropFirst(8)), oldHost = String(oldSite.dropFirst(8))
+    /// A private session's invite, and a station's page.
+    static func room(_ code: String) -> String { "\(site)/l/\(code)" }
+    static func station(_ id: String) -> String { "\(site)/s/\(id)" }
     /// How long Share waits for the short link.
     static let patience = 4.0
     private let send: Send

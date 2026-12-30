@@ -30,11 +30,14 @@ struct PasteLinkSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
+    @Environment(Sessions.self) private var sessions
+    @Environment(CommunityModel.self) private var community
     @State private var text = UserDefaults.standard.string(forKey: "paste") ?? ""
     @FocusState private var isTyping: Bool
 
     var body: some View {
-        let link = MusicLink.find(in: text), isWrong = link == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // An invite to a session too: iOS doesn't open its link in the app by itself.
+        let link = MusicLink.find(in: text), isInvite = link == nil && (text.contains("/l/") && StashLinks.roomCode(text) != nil || StashLinks.stationID(text) != nil), isWrong = link == nil && !isInvite && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Add from a link").stashFont(.title).accessibilityAddTraits(.isHeader)
@@ -59,10 +62,10 @@ struct PasteLinkSheet: View {
             }
             if isWrong { Text("That isn't a supported music link").stashFont(.bodySmall).foregroundStyle(Color(Palette.error)) }
             Button { go(link) } label: {
-                Text("Open").stashFont(.bodyStrong).foregroundStyle(album.onAccent).frame(maxWidth: .infinity, minHeight: 48).background(album.accent.opacity(link == nil ? 0.4 : 1), in: Capsule())
+                Text("Open").stashFont(.bodyStrong).foregroundStyle(album.onAccent).frame(maxWidth: .infinity, minHeight: 48).background(album.accent.opacity(link == nil && !isInvite ? 0.4 : 1), in: Capsule())
             }
             .buttonStyle(Pressed())
-            .disabled(link == nil)
+            .disabled(link == nil && !isInvite)
             Spacer(minLength: 0)
         }
         .foregroundStyle(Color(palette.text))
@@ -73,7 +76,20 @@ struct PasteLinkSheet: View {
     }
 
     private func go(_ link: MusicLink?) {
-        guard let link else { return }
+        guard let link else {
+            if let station = StashLinks.stationID(text) {
+                dismiss()
+                return community.wanted = .station(station)
+            }
+            guard text.contains("/l/"), let code = StashLinks.roomCode(text) else { return }
+            dismiss()
+            Task {
+                // The page comes after the sheet is gone.
+                try? await Task.sleep(for: .milliseconds(600))
+                _ = sessions.open(code)
+            }
+            return
+        }
         dismiss()
         open(link)
     }

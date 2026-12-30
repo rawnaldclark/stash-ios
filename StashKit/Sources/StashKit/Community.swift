@@ -140,6 +140,10 @@ public enum CommunityTrouble: Error, Equatable, Sendable {
             case "too_large": "This playlist is too big to post."
             case "gone": "This post is no longer available."
             case "own_post": "You can't vote on your own post."
+            case "sessions_off": "Sessions isn't available right now."
+            case "have_station": "You already have a station."
+            case "too_many": "You follow 200 stations. Unfollow one to follow another."
+            case "own_station": "That's your own station."
             default: "Something went wrong. Try again."
             }
         }
@@ -194,11 +198,15 @@ extension LibraryStore {
 /// Community: what listeners post, their votes, and the listener's own posts (Android's CommunityRepository, CommunityApiClient and CommunityHeard). It is off until the listener turns it on,
 /// and until then nothing is asked. Reading makes no key; the first vote or post does.
 public actor Community {
-    private let store: LibraryStore
-    private let site: StashSite
+    let store: LibraryStore
+    let site: StashSite
     private let keep: CommunityKey
-    private let now: @Sendable () -> Date
-    private var isOn = false
+    let now: @Sendable () -> Date
+    private(set) var isOn = false
+    /// Whether the server has sessions; nil until it has said so.
+    public internal(set) var hasSessions: Bool?
+    /// What tells it of the stations that were heard.
+    var stationRound: Task<Void, Never>?
     /// The one that couldn't be saved, for as long as Stash runs.
     private var unsaved: String?
     /// What tells the server of a post that was heard, each once at a time.
@@ -217,26 +225,27 @@ public actor Community {
 
     // MARK: Asking
 
-    private func key() -> String? { (try? keep.read()) ?? unsaved }
+    func key() -> String? { (try? keep.read()) ?? unsaved }
     /// Made when there is none. While the phone can't say whether there is one, nothing is made: it would be somebody else to the server.
-    private func madeKey() throws -> String {
+    func madeKey() throws -> String {
         do { if let key = try keep.read() ?? unsaved { return key } } catch { throw CommunityTrouble.away }
         let key = SharedMixes.newKey()
         do { try keep.save(key) } catch { unsaved = key }
         return key
     }
 
-    private func ask(_ path: String, _ method: String = "GET", key: String?, _ fields: [String: Any]? = nil) async throws -> JSON {
+    func ask(_ path: String, _ method: String = "GET", key: String?, _ fields: [String: Any]? = nil) async throws -> JSON {
         guard let (code, data) = await site.reach("/v1/community/" + path, method, key: key.map { ("X-Stash-Community-Key", $0) }, fields) else { throw CommunityTrouble.away }
         let answer = JSON(data)
         switch code {
         case 200..<300: return answer ?? .null
+        case 503 where answer?["error"]?.text == "sessions_off": throw CommunityTrouble.refused("sessions_off")
         // A page that isn't the server's own has no word in it.
         case 400..<500: throw CommunityTrouble.refused(answer?["error"]?.text ?? (code == 429 ? "rate_limited" : "unknown"))
         default: throw CommunityTrouble.away
         }
     }
-    private func asOn() throws { if !isOn { throw CommunityTrouble.off } }
+    func asOn() throws { if !isOn { throw CommunityTrouble.off } }
     private static func posts(_ answer: JSON) throws -> [CommunityPost] {
         guard let posts = answer["posts"]?.array else { throw CommunityTrouble.away }
         return posts.compactMap(CommunityPost.init).unique(\.id)
@@ -302,7 +311,7 @@ public actor Community {
         return isHeard
     }
 
-    private enum Told { case yes, no, notNow, unknown }
+    enum Told { case yes, no, notNow, unknown }
     private func isWaiting(_ id: String) -> Bool { ((try? store.heardPosts(waiting: true)) ?? []).contains(id) }
 
     /// Tells the server of those it doesn't know of. Listening makes no key: without one they wait for the first vote.
@@ -320,20 +329,23 @@ public actor Community {
         }
     }
 
+    /// What the server makes of it.
+    func tellHeard(_ path: String, _ key: String) async -> Told {
+        guard let (code, data) = await site.reach("/v1/community/\(path)/heard", "PUT", key: ("X-Stash-Community-Key", key), [:]) else { return .notNow }
+        switch (code, JSON(data)?["error"]?.text) {
+        case (200..<300, _): return .yes
+        // Its own refusal. A page of anything in between has no word in it, and it's tried again.
+        case (403, .some), (404, "gone"): return .no
+        case (404, "not_found"): return .unknown
+        default: return .notNow
+        }
+    }
+
     private func told(_ id: String, _ key: String) async -> Told {
         if let going = telling[id] { return await going.value }
         guard isWaiting(id) else { return .yes }
         let task = Task { () -> Told in
-            let told: Told
-            if let (code, data) = await site.reach("/v1/community/posts/\(id)/heard", "PUT", key: ("X-Stash-Community-Key", key), [:]) {
-                switch (code, JSON(data)?["error"]?.text) {
-                case (200..<300, _): told = .yes
-                // Its own refusal. A page of anything in between has no word in it, and it's tried again.
-                case (403, .some), (404, "gone"): told = .no
-                case (404, "not_found"): told = .unknown
-                default: told = .notNow
-                }
-            } else { told = .notNow }
+            let told = await tellHeard("posts/\(id)", key)
             if told == .yes || told == .no { try? store.db.run("UPDATE heard_posts SET is_waiting = 0 WHERE post_id = ?", [.text(id)]) }
             telling[id] = nil
             return told
