@@ -7,11 +7,11 @@ struct SoundSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
-    @State private var naming: Naming?
+    @State private var isNaming = false
+    /// The look that gets another name; nil while a new one gets its first.
+    @State private var renamed: String?
     @State private var name = ""
     @State private var isFull = false
-
-    private enum Naming: Equatable { case new, look(String) }
 
     var body: some View {
         let eq = sound.equalizer
@@ -38,14 +38,19 @@ struct SoundSheet: View {
         .presentationBackground(Color(palette.surface))
         // A hold never outlives the sheet.
         .onDisappear { sound.compare(false) }
-        .alert(naming == .new ? "Save as look" : "Rename look", isPresented: Binding { naming != nil } set: { if !$0 { naming = nil } }) {
+        .alert(renamed == nil ? "Save as look" : "Rename look", isPresented: $isNaming) {
             TextField("Name", text: Binding { name } set: { name = String($0.prefix(Equalizer.longestName)) })
             Button("Cancel", role: .cancel) {}
-            Button(naming == .new ? "Save" : "Rename") {
-                if case .look(let id) = naming { sound.rename(id, name) } else if !name.trimmingCharacters(in: .whitespaces).isEmpty { sound.edit { $0.save(as: name) } }
+            Button(renamed == nil ? "Save" : "Rename") {
+                if let renamed { sound.rename(renamed, name) } else if !name.trimmingCharacters(in: .whitespaces).isEmpty { sound.edit { $0.save(as: name) } }
             }
         }
         .alert("You have \(Equalizer.mostLooks) saved looks. Delete one (press and hold it) to save another.", isPresented: $isFull) { Button("OK", role: .cancel) {} }
+    }
+
+    private func ask(_ now: String, for look: String?) {
+        (name, renamed) = (now, look)
+        isNaming = true
     }
 
     private func header(_ eq: Equalizer) -> some View {
@@ -74,7 +79,7 @@ struct SoundSheet: View {
                             // With nothing in it there is no menu.
                             .contextMenu {
                                 if isMine {
-                                    Button("Rename", systemImage: "pencil") { (name, naming) = (look.name, .look(look.id)) }
+                                    Button("Rename", systemImage: "pencil") { ask(look.name, for: look.id) }
                                     Button("Delete", systemImage: "trash", role: .destructive) { sound.delete(look.id) }
                                 }
                             }
@@ -139,7 +144,7 @@ struct SoundSheet: View {
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(palette.text).opacity(0.12)) }
                     .contentShape(Rectangle())
             }
-            Button { if eq.canSave { (name, naming) = ("", .new) } else { isFull = true } } label: {
+            Button { if eq.canSave { ask("", for: nil) } else { isFull = true } } label: {
                 Text(saved.map { "Saved as \($0.name)" } ?? "Save as look")
                     .stashFont(.label)
                     .lineLimit(1)
