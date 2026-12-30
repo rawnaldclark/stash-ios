@@ -468,7 +468,7 @@ private struct AddSongSheet: View {
                     ForEach(found) { track in
                         HStack(spacing: 12) {
                             SongText(track: track, isCurrent: false)
-                            SmallButton(title: ask.verb) { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(ask.verb) \(track.title)")
+                            SmallButton(title: LocalizedStringKey(ask.verb)) { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(ask.verb) \(track.title)")
                         }
                     }
                 }
