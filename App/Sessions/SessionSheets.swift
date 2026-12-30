@@ -4,13 +4,14 @@ import SwiftUI
 
 /// What a session opens over the app, one at a time.
 enum SessionSheet: String, Identifiable {
-    case start, invite, add, guests, everyone, upNext, song
+    case start, invite, add, guests, everyone, upNext, song, about
     var id: Self { self }
 }
 
 struct SessionSheets: View {
     let sheet: SessionSheet
     @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -24,6 +25,7 @@ struct SessionSheets: View {
                 case .everyone: EveryoneSheet(room: room)
                 case .upNext: RoomQueueSheet(room: room)
                 case .song: SongCard()
+                case .about: if let station = onAir.here { AboutStation(station: station) }
                 }
             } else { Color.clear }
         }
@@ -173,6 +175,7 @@ private struct StartSheet: View {
 /// The invite (Android's InviteSheet): to scan, to read out, to copy or to send.
 private struct InviteSheet: View {
     let room: RoomNow
+    @Environment(OnAir.self) private var onAir
     @Environment(\.palette) private var palette
     @State private var isCopied = false
 
@@ -180,7 +183,7 @@ private struct InviteSheet: View {
         ScrollView {
             VStack(spacing: 0) {
                 Text("Invite").stashFont(.title).accessibilityAddTraits(.isHeader)
-                Text(room.isPrivate ? "Anyone with this can join, up to 10 people." : "Anyone with this can tune in.").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).padding(.top, 4)
+                Text(room.isPrivate ? "Anyone with this can join, up to 10 people." : "Anyone with this can tune in to \(station).").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).padding(.top, 4)
                 if let picture = Self.picture(room.link) {
                     Image(decorative: picture, scale: 1).interpolation(.none).resizable().scaledToFit().padding(16).frame(width: 216, height: 216)
                         .background(.white, in: RoundedRectangle(cornerRadius: 20)).padding(.top, 20)
@@ -194,7 +197,7 @@ private struct InviteSheet: View {
                         UIPasteboard.general.string = room.link
                         isCopied = true
                     }
-                    ShareLink(item: "Listen with me on Stash: \(room.link)") { SessionButtonLabel(title: "Share", icon: "square.and.arrow.up") }.buttonStyle(Pressed())
+                    ShareLink(item: room.isPrivate ? "Listen with me on Stash: \(room.link)" : "Tune in to \(station) on Stash: \(room.link)") { SessionButtonLabel(title: "Share", icon: "square.and.arrow.up") }.buttonStyle(Pressed())
                 }
                 .padding(.top, 20)
             }
@@ -204,6 +207,8 @@ private struct InviteSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(500), .large])
     }
+
+    private var station: String { onAir.here?.name ?? room.hostName ?? "this station" }
 
     static func picture(_ link: String) -> CGImage? {
         let code = CIFilter.qrCodeGenerator()
@@ -298,7 +303,7 @@ private struct GuestSongsSheet: View {
     }
 }
 
-/// A guest's own songs, and their library to add from (Android's RequestSheet in a private session).
+/// A guest's own songs, and their library to add from (Android's RequestSheet).
 private struct AddSongSheet: View {
     let room: RoomNow
     @Environment(Sessions.self) private var sessions
@@ -308,43 +313,43 @@ private struct AddSongSheet: View {
     @State private var query = ""
 
     var body: some View {
-        let quiet = Color(palette.textSecondary), wanted = query.trimmingCharacters(in: .whitespacesAndNewlines), adds = room.guestsAdd
+        let quiet = Color(palette.textSecondary), wanted = query.trimmingCharacters(in: .whitespacesAndNewlines), ask = room.ask
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(adds ? "Add a song" : "Suggest a song").stashFont(.title).accessibilityAddTraits(.isHeader)
-                    if let words = room.guestSongs { Text(verbatim: words).stashFont(.body).foregroundStyle(quiet) }
+                    Text(verbatim: ask.title).stashFont(.title).accessibilityAddTraits(.isHeader)
+                    if let words = ask.line { Text(verbatim: words).stashFont(.body).foregroundStyle(quiet) }
                 }
                 if !room.mine.isEmpty {
                     HStack {
-                        Text("YOUR SONGS").font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).accessibilityAddTraits(.isHeader)
+                        Text(verbatim: ask.own).font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).accessibilityAddTraits(.isHeader)
                         Spacer()
-                        if !adds { Text(verbatim: "\(room.waitingCount) of \(RoomNow.mostWaiting) waiting").stashFont(.bodySmall) }
+                        if !ask.isDirect { Text(verbatim: "\(room.waitingCount) of \(RoomNow.mostWaiting) waiting").stashFont(.bodySmall) }
                     }
                     .foregroundStyle(quiet).padding(.top, 6)
                     ForEach(room.mine) { mine in
                         RoomSongRow(song: mine.song) {
                             Text(mine.place == nil ? "Waiting" : "Up next").font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption)).foregroundStyle(mine.place == nil ? quiet : album.ink)
-                            if let place = mine.place, room.queue.indices.contains(place) { SmallButton(title: "Take back", isStrong: false) { sessions.session.remove(room.queue[place], at: place) } }
+                            if let place = mine.place, room.queue.indices.contains(place) { SmallButton(title: "Take back", isStrong: false) { sessions.session.remove(room.queue[place], at: place) } } else if mine.place == nil, !room.isPrivate {
+                                SmallButton(title: "Take back", isStrong: false) { sessions.session.takeBack(request: mine.id) }
+                            }
                         }
                     }
                 }
                 if room.isFull {
-                    Text(verbatim: adds ? "You have \(RoomNow.mostAdded) songs in Up next. You can add more when one has played." : "You have \(RoomNow.mostWaiting) waiting. You can suggest more when one is answered.")
-                        .stashFont(.body).foregroundStyle(quiet).padding(.vertical, 6)
+                    Text(verbatim: ask.full).stashFont(.body).foregroundStyle(quiet).padding(.vertical, 6)
                 } else {
                     SessionField(title: "Search your library", text: $query, most: 80).autocorrectionDisabled().submitLabel(.search).padding(.top, 6)
                     let found = songs(wanted)
-                    if found.isEmpty, !wanted.isEmpty { Text("Nothing in your library matches. Search anywhere in Stash and choose Add to queue.").stashFont(.body).foregroundStyle(quiet) }
+                    if found.isEmpty, !wanted.isEmpty { Text(verbatim: ask.none).stashFont(.body).foregroundStyle(quiet) }
                     ForEach(found) { track in
                         HStack(spacing: 12) {
                             SongText(track: track, isCurrent: false)
-                            SmallButton(title: adds ? "Add" : "Suggest") { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(adds ? "Add" : "Suggest") \(track.title)")
+                            SmallButton(title: ask.verb) { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(ask.verb) \(track.title)")
                         }
                     }
                 }
-                Text(verbatim: adds ? "Play next and Add to queue, on any song in Stash, do the same." : "Up to \(RoomNow.mostWaiting) waiting at a time. Play next and Add to queue, on any song in Stash, do the same.")
-                    .stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 4)
+                Text(verbatim: ask.foot).stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 4)
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 20)
         }

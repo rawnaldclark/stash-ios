@@ -21,8 +21,7 @@ struct JoinPage: View {
                 Group {
                     switch look {
                     case nil: ProgressView().frame(maxWidth: .infinity, minHeight: 320)
-                    case .found(let room) where room.station != nil: problem("dot.radiowaves.left.and.right", "This is a public session", "The iPhone app can only join private ones so far.", "Close") { dismiss() }
-                    case .found(let room) where room.isFull && !isHere: problem("person.3.fill", "This session is full", "A private session holds 10 people. Try again when someone leaves.", "Close") { dismiss() }
+                    case .found(let room) where room.isFull && !isHere: problem("person.3.fill", "This session is full", room.station == nil ? "A private session holds 10 people. Try again when someone leaves." : "Try again when someone leaves.", "Close") { dismiss() }
                     case .found(let room): ready(room)
                     case .over: problem("magnifyingglass", "No session with that code", "Check the code with your friend. The session may also have ended.", "Close") { dismiss() }
                     case .busy: problem("hourglass", "Too many tries", "Wait a minute, then try again.", "Try again") { again() }
@@ -86,7 +85,7 @@ struct JoinPage: View {
             .disabled(isJoining)
             .padding(.top, isHere ? 24 : 16)
             if !isHere {
-                Text(sessions.now?.isHost == true ? "You're hosting another session. Joining this one hands yours to someone else." : sessions.now != nil ? "You'll leave your current session." : "Your own queue is set aside and comes back when you leave.")
+                Text(sessions.now?.isHost == true ? sessions.now?.isPrivate == true ? "You're hosting another session. Joining this one hands yours to someone else." : "You're on the air. Joining this one ends your session." : sessions.now != nil ? "You'll leave your current session." : "Your own queue is set aside and comes back when you leave.")
                     .stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 12)
             }
         }
@@ -101,7 +100,13 @@ struct JoinPage: View {
         isJoining = true
         sessions.name = name
         Task {
-            if await sessions.join(invite.code) { return entered() }
+            let isIn: Bool
+            // A station lets in whoever has a key of Community's, and this page has said who sees the name.
+            if case .found(let room) = look, let station = room.station {
+                UserDefaults.standard.set(true, forKey: OnAir.named)
+                isIn = await sessions.tuneIn(invite.code, station: station)
+            } else { isIn = await sessions.join(invite.code) }
+            if isIn { return entered() }
             isJoining = false
             again()
         }

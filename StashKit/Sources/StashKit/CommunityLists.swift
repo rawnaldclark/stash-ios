@@ -1,12 +1,13 @@
 import Foundation
 
-/// The lists of Community's page (Android's Segment). All but the listener's own are one list of the server's, ordered here.
+/// The lists of Community's page (Android's Segment). All but the listener's own are one list of the server's, ordered here; Live has stations in it.
 public enum CommunityList: String, CaseIterable, Sendable {
-    case everything, new, playlists, songs, yours
+    case everything, new, live, playlists, songs, yours
     public var name: String {
         switch self {
         case .everything: "Everything"
         case .new: "New"
+        case .live: "Live"
         case .playlists: "Playlists"
         case .songs: "Songs"
         case .yours: "Yours"

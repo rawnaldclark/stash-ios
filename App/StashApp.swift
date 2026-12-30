@@ -21,6 +21,7 @@ struct StashApp: App {
     @State private var stations: Stations
     @State private var community: CommunityModel
     @State private var sessions: Sessions
+    @State private var onAir: OnAir
     @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
@@ -174,10 +175,12 @@ struct StashApp: App {
         #endif
         _community = State(initialValue: community)
         #if DEBUG
-        _sessions = State(initialValue: PretendRoom.sessions(library, player, stations) ?? .built(library, player, stations))
+        let sessions = PretendRoom.sessions(library, player, stations, community) ?? .built(library, player, stations, community)
         #else
-        _sessions = State(initialValue: .built(library, player, stations))
+        let sessions = Sessions.built(library, player, stations, community)
         #endif
+        _sessions = State(initialValue: sessions)
+        _onAir = State(initialValue: OnAir(community: community, sessions: sessions, library: library, layout: layout))
         community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
@@ -358,6 +361,7 @@ struct StashApp: App {
                 .environment(stations)
                 .environment(community)
                 .environment(sessions)
+                .environment(onAir)
                 .environment(listening)
                 .environment(accounts)
                 .environment(sync)

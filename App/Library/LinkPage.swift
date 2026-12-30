@@ -31,12 +31,13 @@ struct PasteLinkSheet: View {
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
     @Environment(Sessions.self) private var sessions
+    @Environment(CommunityModel.self) private var community
     @State private var text = UserDefaults.standard.string(forKey: "paste") ?? ""
     @FocusState private var isTyping: Bool
 
     var body: some View {
         // An invite to a session too: iOS doesn't open its link in the app by itself.
-        let link = MusicLink.find(in: text), isInvite = link == nil && text.contains("/l/") && StashLinks.roomCode(text) != nil, isWrong = link == nil && !isInvite && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let link = MusicLink.find(in: text), isInvite = link == nil && (text.contains("/l/") && StashLinks.roomCode(text) != nil || StashLinks.stationID(text) != nil), isWrong = link == nil && !isInvite && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Add from a link").stashFont(.title).accessibilityAddTraits(.isHeader)
@@ -76,6 +77,10 @@ struct PasteLinkSheet: View {
 
     private func go(_ link: MusicLink?) {
         guard let link else {
+            if let station = StashLinks.stationID(text) {
+                dismiss()
+                return community.wanted = .station(station)
+            }
             guard text.contains("/l/"), let code = StashLinks.roomCode(text) else { return }
             dismiss()
             Task {

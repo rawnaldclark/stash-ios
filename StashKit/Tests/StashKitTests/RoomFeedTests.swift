@@ -53,5 +53,8 @@ final class RoomFeedTests: XCTestCase {
         for typed in ["R2YHWS55", " r2yh-ws55 ", "R2YH WS55", "https://stashfm.app/l/r2yhws55", "Listen with me on Stash: https://stashfm.app/l/R2YHWS55", "stashfm.app/l/R2YHWS55?x=1"] { XCTAssertEqual(StashLinks.roomCode(typed), "R2YHWS55", typed) }
         for typed in ["", "R2YHWS5", "R2YHWS550", "O2YHWS55", "https://stashfm.app/m/R2YHWS55", "https://example.com/l/R2YHWS55"] { XCTAssertNil(StashLinks.roomCode(typed), typed) }
         XCTAssertEqual(StashLinks.words(code: "R2YHWS55"), "R2YH-WS55")
+        XCTAssertEqual(StashLinks.stationID("Tune in to Night Bus on Stash: https://stashfm.app/s/Station1"), "Station1")
+        XCTAssertNil(StashLinks.stationID("https://stashfm.app/l/R2YHWS55"))
+        XCTAssertNil(StashLinks.stationID("https://example.com/s/Station1"))
     }
 }

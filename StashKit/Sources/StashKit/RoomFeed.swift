@@ -168,4 +168,10 @@ extension StashLinks {
         // Without what is easily mistaken: no 0 and O, no 1 and I.
         return code.range(of: "^[A-HJ-NP-Z2-9]{8}$", options: .regularExpression) == nil ? nil : code
     }
+
+    /// The station that a pasted link leads to.
+    public static func stationID(_ typed: String) -> String? {
+        let link = "(?i)(?:https?://)?(?:\(host)|\(oldHost))/s/([A-Za-z0-9]+)".replacingOccurrences(of: ".", with: "\\.")
+        return typed.firstMatch(link).flatMap { isID($0) ? $0 : nil }
+    }
 }

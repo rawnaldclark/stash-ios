@@ -119,12 +119,23 @@ private struct ShowsSessions: ViewModifier {
     @Binding var playerOpen: Bool
     @Binding var queueOpen: Bool
     @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
     @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var scene
+    @State private var name = ""
 
     func body(content: Content) -> some View {
         @Bindable var sessions = sessions
+        @Bindable var onAir = onAir
         content
+            .background { Color.clear.sheet(item: $onAir.parting) { PartingSheet(leaving: $0).followsAlbum(of: player).stashTheme() } }
+            // The first time ever that this phone tunes in.
+            .onChange(of: onAir.naming) { _, now in if now != nil { name = sessions.name } }
+            .alert("Tune in", isPresented: Binding { onAir.naming != nil } set: { if !$0 { onAir.naming = nil } }, presenting: onAir.naming) { station in
+                TextField("Show my name as", text: Binding { name } set: { name = String($0.prefix(40)) }).textInputAutocapitalization(.words)
+                Button("Cancel", role: .cancel) {}
+                Button("Tune in") { onAir.tuneIn(station, as: name) }
+            } message: { _ in Text("Everyone in a session sees your name.") }
             .background { Color.clear.sheet(item: $sessions.sheet) { SessionSheets(sheet: $0).followsAlbum(of: player).stashTheme() } }
             .background { Color.clear.fullScreenCover(item: $sessions.joining) { JoinPage(invite: $0).followsAlbum(of: player).stashTheme() } }
             .onChange(of: sessions.wantsPlayer) { _, now in if now { (playerOpen, sessions.wantsPlayer) = (true, false) } }

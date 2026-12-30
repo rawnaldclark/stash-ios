@@ -173,6 +173,43 @@ public struct StationEdit: Equatable, Sendable {
     }
 }
 
+/// What stands in Front row: a post, or a station that is on the air.
+public enum FrontItem: Identifiable, Equatable, Sendable {
+    case post(CommunityPost), live(Station)
+    public var id: String {
+        switch self {
+        case .post(let post): "p" + post.id
+        case .live(let station): "l" + station.id
+        }
+    }
+    public var cover: String? {
+        switch self {
+        case .post(let post): post.covers.first
+        case .live(let station): station.live?.song?.picture
+        }
+    }
+    public var sentence: [CommunityPost.Piece] {
+        switch self {
+        case .post(let post): post.sentence
+        case .live(let station): station.sentence
+        }
+    }
+    /// "Playlist · 42 songs", or "Tame Impala · 14 here".
+    public var line: String {
+        switch self {
+        case .post(let post): post.line
+        case .live(let station): [station.live?.song?.artist.nilIfEmpty, station.live?.hereWords].compactMap(\.self).joined(separator: " · ")
+        }
+    }
+
+    /// A station leads, one that the listener follows before the others; then three posts, a second station, and the other posts. A full one can't be joined and one's own is no news.
+    public static func row(_ posts: [CommunityPost], _ live: [Station], mostPosts: Int = 5, mostLive: Int = 2) -> [FrontItem] {
+        let open = live.filter { $0.live?.isFull == false && !$0.isMine }
+        let stations = (open.filter(\.isFollowed) + open.filter { !$0.isFollowed }).prefix(mostLive).map(FrontItem.live), top = posts.prefix(mostPosts).map(FrontItem.post)
+        return Array(stations.prefix(1)) + Array(top.prefix(3)) + Array(stations.dropFirst()) + Array(top.dropFirst(3))
+    }
+}
+
 extension LibraryStore {
     static let stationsSchema = [
         // How long each station was listened to, until that is enough to vote; then whether the server still has to be told.

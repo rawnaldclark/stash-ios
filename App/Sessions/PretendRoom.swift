@@ -17,9 +17,9 @@ final class PretendRoom: RoomSocket {
     }
 
     /// No screenshot may open a room in the real place.
-    static func sessions(_ library: Library, _ player: Player, _ stations: Stations) -> Sessions? {
+    static func sessions(_ library: Library, _ player: Player, _ stations: Stations, _ community: CommunityModel) -> Sessions? {
         guard how != nil || UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
-        return Sessions(library: library, player: player, stations: stations, send: { request in
+        return Sessions(library: library, player: player, stations: stations, community: community, send: { request in
             let song = await library.tracks.first
             let fields: [String: Any] = request.httpMethod == "POST" ? ["code": "R2YHWS55", "hostKey": "x"] : ["hostName": "Rae", "memberCount": 3, "full": false, "track": ["t": song?.title ?? "Low Tide", "a": song?.artist ?? "Ines Okoro"]]
             return (try JSONSerialization.data(withJSONObject: fields), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)

@@ -68,6 +68,22 @@ final class StationsTests: XCTestCase {
         XCTAssertEqual(site.asked, ["GET live"])
     }
 
+    func testFrontRowWithStations() throws {
+        func json(_ fields: [String: Any]) throws -> JSON { try XCTUnwrap(JSON(JSONSerialization.data(withJSONObject: fields))) }
+        func post(_ n: Int) throws -> CommunityPost {
+            try XCTUnwrap(CommunityPost(json(["id": "Post000\(n)", "kind": "song", "title": "Song \(n)", "name": "Maya", "artist": "The Lanterns", "count": 1, "createdAt": 1_797_000_000_000, "up": 1, "down": 0])))
+        }
+        func on(_ id: String, _ more: [String: Any] = [:], isFull: Bool = false) throws -> Station {
+            try XCTUnwrap(Station(json(station(id, more)))).with(StationLive(json(live.merging(["full": isFull]) { $1 })))
+        }
+        let posts = try (1...6).map(post)
+        let stations = try [on("StationA", isFull: true), on("StationB", ["mine": true]), on("StationC"), on("StationD", ["following": true]), on("StationE")]
+        XCTAssertEqual(FrontItem.row(posts, stations).map(\.id), ["lStationD", "pPost0001", "pPost0002", "pPost0003", "lStationC", "pPost0004", "pPost0005"])
+        XCTAssertEqual(FrontItem.row(posts, stations, mostPosts: 3, mostLive: 1).map(\.id), ["lStationD", "pPost0001", "pPost0002", "pPost0003"])
+        XCTAssertEqual(FrontItem.row([], [stations[2]]).map(\.line), ["Tame Impala · 14 here"])
+        XCTAssertEqual(FrontItem.row(posts, []).count, 5)
+    }
+
     func testTheServersSwitch() async throws {
         let off = try await community(isOn: false)
         let no = await trouble { _ = try await off.live(most: 10) }

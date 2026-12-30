@@ -137,7 +137,7 @@ struct GuestControls: View {
             .buttonStyle(Pressed())
             .accessibilityLabel(player.isPlaying ? "Pause on this phone" : "Play")
             Button { sessions.sheet = .add } label: {
-                Label(room.guestsAdd ? "Add a song" : "Suggest a song", systemImage: "plus").stashFont(.titleSmall).foregroundStyle(Color(palette.background))
+                Label(room.isPrivate ? room.ask.title : room.ask.verb, systemImage: "plus").stashFont(.titleSmall).foregroundStyle(Color(palette.background))
                     .frame(maxWidth: .infinity, minHeight: 52).background(Color(palette.text), in: Capsule())
             }
             .buttonStyle(Pressed())
@@ -378,6 +378,7 @@ private struct FaceStrip: View {
 private struct RoomBody: View {
     let room: RoomNow
     @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
     @State private var said = 0
@@ -416,6 +417,7 @@ private struct RoomBody: View {
             if room.isHost, room.isPrivate { guests.padding(.top, 4) }
             CrowdBand(room: room) { sessions.sheet = .everyone }.padding(.top, 10)
             if room.isPrivate, !isAlone { InviteCard(code: room.code) { sessions.sheet = .invite }.padding(.top, 10) }
+            if !room.isPrivate, let station = onAir.here { RoomStation(station: station) { sessions.sheet = .about }.padding(.top, 10) }
         }
         .foregroundStyle(Color(palette.text))
     }
