@@ -194,5 +194,5 @@ struct MoodView: View {
     }
 
     /// The row plays from that song.
-    private func play(_ songs: [RemoteTrack], _ id: String) { player.play(library.file(songs), from: songs.firstIndex { $0.id == id } ?? 0, as: .search) }
+    private func play(_ songs: [RemoteTrack], _ id: String) { player.play(library.file(songs), from: songs.firstIndex { $0.id == id } ?? 0) }
 }

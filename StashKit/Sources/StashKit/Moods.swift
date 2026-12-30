@@ -139,7 +139,7 @@ extension YouTubeSound {
     }
 
     /// A song of a list that names each song's own artists and album.
-    private static func listed(_ item: JSON) -> RemoteTrack? {
+    static func listed(_ item: JSON) -> RemoteTrack? {
         guard var song = YouTubeMusicClient.track(item), isVideo(song.id), let row = item["musicResponsiveListItemRenderer"] else { return nil }
         if row["musicItemRendererDisplayPolicy"]?.text == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT" { return nil }
         let runs = YouTubeMusicClient.runs(row, 1)?.array ?? [], linked = runs.filter { page($0).hasPrefix("UC") || page($0).hasPrefix("MPLAUC") }.compactMap { $0["text"]?.text }

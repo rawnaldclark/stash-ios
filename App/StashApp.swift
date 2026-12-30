@@ -25,6 +25,7 @@ struct StashApp: App {
     @State private var scrobbling: Scrobbling
     @State private var search: Search
     @State private var moods: Moods
+    @State private var because: Because
     @State private var pages: Pages
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -142,6 +143,12 @@ struct StashApp: App {
         let moods = Moods.built(streams)
         #endif
         _moods = State(initialValue: moods)
+        #if DEBUG
+        let because = DebugLaunch.because(library, streams) ?? .built(library, streams)
+        #else
+        let because = Because.built(library, streams)
+        #endif
+        _because = State(initialValue: because)
         _pages = State(initialValue: Pages(library: library, catalog: search.catalog, links: StashLinks(send: Journal.shared.noting("links", Downloads.plain))) { streams.isOnline })
         #if DEBUG
         _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
@@ -185,6 +192,7 @@ struct StashApp: App {
             scrobbling.open()
             stations.open()
             listening.open()
+            because.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -232,6 +240,7 @@ struct StashApp: App {
                 .environment(scrobbling)
                 .environment(search)
                 .environment(moods)
+                .environment(because)
                 .environment(pages)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -412,6 +421,21 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         let how = UserDefaults.standard.string(forKey: "lyrics") ?? "none"
         return LyricsModel(output: { (LyricsModel.Output(key: "pretend", name: "Studio headphones"), delay: 0) }) { PretendLyrics(how: how) }
+    }
+
+    /// `-because YES`: a made-up YouTube Music that relates ten songs to every one. Without it there are no such rows: no screenshot and no test may ask the real one.
+    static func because(_ library: Library, _ streams: Streams) -> Because? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "because") else { return Because(library: library, streams: streams) }
+        return Because(library: library, streams: streams) { path in
+            try BecauseMaker(path: path, file: .temporaryDirectory.appending(path: "\(UUID().uuidString).json"), chance: 4, find: { "video of \($0.title)" }, related: { video in
+                let names = ["Low Tide", "Paper Moon", "Second Sun", "Cold Harbor", "Long Division", "Salt Flats", "Tin Roof", "Sundial", "Ferry Lights", "Clear Out"]
+                let artists = ["Ines Okoro", "The Lanterns", "Halden Row", "Vesper Line", "Coral Static", "Tomas Reyl"]
+                return names.enumerated().map { n, name in
+                    RemoteTrack(id: "\(video)\(n)", title: "\(name) \(video.count % 7 + 1)", artists: [artists[(n + video.count) % 6]], album: name, artURL: PretendService.art(n * 3 + video.count), durationMs: 200_000)
+                }
+            })
+        }
     }
 
     /// `-moods YES`: made-up moods and genres. Without it there are none: no screenshot and no test may ask the real YouTube.
