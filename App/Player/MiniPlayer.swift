@@ -9,12 +9,14 @@ struct MiniPlayer: View {
     let open: () -> Void
     let openQueue: () -> Void
     @Environment(Player.self) private var player
+    @Environment(Sessions.self) private var sessions
     @Environment(\.palette) private var palette
     @State private var drag: CGFloat = 0
 
     var body: some View {
+        let room = sessions.now, isGuest = room.map { !$0.isHost } ?? false
         if let track = player.current {
-            HStack(spacing: 0) {
+            card {
                 HStack(spacing: 10) {
                     SongCover(track: track, side: 44, corner: 6)
                     VStack(alignment: .leading, spacing: 1) {
@@ -27,7 +29,8 @@ struct MiniPlayer: View {
                 .offset(x: drag)
                 .clipped()
                 .contentShape(Rectangle())
-                .gesture(swipe)
+                // Skipping is the host's.
+                .gesture(swipe, including: isGuest ? .subviews : .all)
                 .onTapGesture(perform: open)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
@@ -35,13 +38,38 @@ struct MiniPlayer: View {
                 .accessibilityAction(named: "Previous song") { player.previous() }
 
                 Group {
+                    if let room { MiniFaces(room: room) }
                     IconButton("music.note.list", "Up next", size: 18, action: openQueue)
                         .foregroundStyle(Color(palette.textSecondary))
                     PlayButton(side: 40, glyph: 17).frame(width: 48, height: 48)
-                    IconButton("forward.end.fill", "Next", size: 16) { player.next() }
-                        .foregroundStyle(Color(palette.textSecondary))
+                    if !isGuest {
+                        IconButton("forward.end.fill", "Next", size: 16) { player.next() }
+                            .foregroundStyle(Color(palette.textSecondary))
+                    }
                 }
             }
+        } else if let room {
+            // It has no song yet.
+            card {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: room.title).stashFont(.bodyStrong)
+                        Text(verbatim: room.words(.nothingPlays)).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the player")
+                MiniFaces(room: room).padding(.trailing, 8)
+            }
+        }
+    }
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 0, content: content)
             .foregroundStyle(Color(palette.text))
             .padding(.leading, 8)
             .padding(.trailing, 4)
@@ -54,7 +82,6 @@ struct MiniPlayer: View {
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(palette.glassBorderBright)) }
             .shadow(color: .black.opacity(0.35), radius: 12, y: 8)
             .padding([.horizontal, .bottom], Self.margin)
-        }
     }
 
     private var swipe: some Gesture {

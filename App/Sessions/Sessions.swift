@@ -1,0 +1,154 @@
+import Foundation
+import Observation
+import StashKit
+
+/// Listening together, as the screens see it (Android's ListenTogetherController): the session this phone is in, and what happened there last.
+@MainActor @Observable
+final class Sessions {
+    private(set) var stage = RoomStage.idle
+    var now: RoomNow? { stage.now }
+    var isConnecting: Bool { if case .connecting = stage { true } else { false } }
+    private(set) var feed = RoomFeed()
+    /// Faces that rise over the cover now.
+    private(set) var rising: [Rising] = []
+    struct Rising: Identifiable, Equatable { let id: Int, face: String, from: String }
+    /// A session that was opened by its code or its invite, before the listener joins it.
+    var joining: Invite?
+    struct Invite: Identifiable, Equatable { let code: String; var id: String { code } }
+
+    /// What the room opened over the app.
+    var sheet: SessionSheet?
+    /// The room is pulled up over the player.
+    var isUp = false
+    /// Asks first: a host who leaves, and one who ends it for the others too.
+    var asks: Ask?
+    enum Ask { case leave, end }
+    /// The listener just went in: the player comes up.
+    var wantsPlayer = false
+    /// Why a session didn't begin, while its sheet is still open.
+    private(set) var trouble: String?
+
+    /// "Let guests add songs", as this phone remembers it.
+    var guestsAdd: Bool {
+        didSet {
+            guard guestsAdd != oldValue else { return }
+            defaults.set(guestsAdd, forKey: "sessionGuestsAdd")
+            session.letGuestsAdd(guestsAdd)
+        }
+    }
+    /// What the others see. The same that Share mix and Community use.
+    var name: String {
+        get { defaults.string(forKey: "shareName") ?? "" }
+        set {
+            let name = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Room.nameLength))
+            defaults.set(name.isEmpty ? nil : name, forKey: "shareName")
+        }
+    }
+
+    @ObservationIgnored let session: RoomSession
+    @ObservationIgnored let site: RoomSite
+    @ObservationIgnored private let library: Library
+    @ObservationIgnored private let player: Player
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var risen = 0
+    /// This phone is starting one: its invite opens with it, since friends are the next step.
+    @ObservationIgnored private var invites = false
+
+    init(library: Library, player: Player, stations: Stations, defaults: UserDefaults = .standard, send: @escaping Send, dial: @escaping RoomLine.Dial, clock: RoomClock = .usual) {
+        (self.library, self.player, self.defaults) = (library, player, defaults)
+        guestsAdd = defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true
+        site = RoomSite(send: send)
+        var needs = RoomSession.Needs()
+        needs.name = { defaults.string(forKey: "shareName") }
+        needs.guestsAdd = { defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true }
+        needs.playsRadioAfter = { stations.followsQueue && stations.isPossible }
+        let seat = RoomSeat(player)
+        session = RoomSession(player: seat, catalog: RoomShelf(library: library, stations: stations), site: site, clock: clock, dial: dial, needs: needs)
+        seat.session = session
+        session.onStage = { [weak self] in self?.takes($0) }
+        session.onWords = { [weak self] words in if self?.sheet == .start { self?.trouble = words } else { self?.library.message = words } }
+        session.onDeed = { [weak self] deed in self?.adds(self?.now?.isPrivate == false && deed.kind == .joined ? .joined : .did(deed), of: deed.member, deed.name) }
+        session.onReaction = { [weak self] from, face in
+            self?.rises(face, from)
+            self?.adds(.reacted(face), of: from)
+        }
+        session.onPhrase = { [weak self] from, phrase in self?.adds(.said(phrase), of: from) }
+        session.onOffDecks = { [weak self] in self?.adds(.offDecks, of: $0) }
+    }
+
+    static func built(_ library: Library, _ player: Player, _ stations: Stations) -> Sessions {
+        // An invite is as good as a key: the journal has only the server's name.
+        Sessions(library: library, player: player, stations: stations, send: Journal.shared.noting("sessions", showsPath: false, Downloads.plain)) { try await WebRoomSocket.dial($0) }
+    }
+
+    private func takes(_ new: RoomStage) {
+        let isOther = new.now?.code != now?.code
+        if isOther { (feed, rising, isUp, asks) = (RoomFeed(), [], false, nil) }
+        if let crowd = new.now?.crowd, crowd.isFavorite, now?.crowd?.isFavorite != true || now?.crowd?.song != crowd.song, let title = new.now?.song?.song.title { feed.add(.favorite(title), at: Self.time) }
+        if new.now?.air?.isLastSong == true, now?.air?.isLastSong == false { feed.add(.lastSong, at: Self.time) }
+        stage = new
+        guard isOther else { return }
+        // Nothing stays open from one session to the next.
+        sheet = nil
+        guard let new = new.now, invites else { return }
+        invites = false
+        guard new.isPrivate, new.isHost else { return }
+        Task { [weak self] in
+            // One sheet after the other.
+            try? await Task.sleep(for: .milliseconds(650))
+            if self?.now?.code == new.code, self?.sheet == nil { self?.sheet = .invite }
+        }
+    }
+    private static var time: Double { ProcessInfo.processInfo.systemUptime }
+    private func adds(_ event: RoomFeed.Event, of member: String?, _ name: String? = nil) { feed.add(event, of: member, name: name ?? now?.name(of: member), at: Self.time) }
+    /// The newest thing in the room, while it is one.
+    var newest: RoomFeed.Line? { feed.newest(at: Self.time) }
+    func minutes(since line: RoomFeed.Line) -> Int { max(0, Int((Self.time - line.at) / 60)) }
+
+    /// It is gone from the screen after its way up.
+    private func rises(_ face: String, _ from: String) {
+        guard RoomFace.text(face) != nil else { return }
+        risen += 1
+        let one = Rising(id: risen, face: face, from: from)
+        rising = (rising + [one]).suffix(10)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            self?.rising.removeAll { $0.id == one.id }
+        }
+    }
+
+    // MARK: What the screens ask for
+
+    func start() {
+        (invites, trouble) = (true, nil)
+        Task {
+            await session.host()
+            if now == nil, !isConnecting { invites = false }
+        }
+    }
+    func offerStart() {
+        guard !session.isActive else { return }
+        (trouble, sheet) = (nil, .start)
+    }
+    /// Goes in, and says whether it did.
+    func join(_ code: String) async -> Bool {
+        if now?.code == code { return true }
+        session.join(code)
+        var isOnItsWay = false
+        for _ in 0..<200 {
+            if now?.code == code { return true }
+            if isConnecting { isOnItsWay = true } else if isOnItsWay, stage == .idle { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+    /// A host with friends there is asked: one of them takes it over.
+    func leave() { if now?.isHost == true { asks = .leave } else { session.leave() } }
+    func end() { if let now, now.isPrivate, now.members.count <= 1 { session.end() } else { asks = .end } }
+    /// A code or an invite; false when it is neither.
+    func open(_ typed: String) -> Bool {
+        guard let code = StashLinks.roomCode(typed) else { return false }
+        joining = Invite(code: code)
+        return true
+    }
+}

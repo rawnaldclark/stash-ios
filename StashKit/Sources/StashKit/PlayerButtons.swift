@@ -3,7 +3,7 @@ import Foundation
 /// What the player can do with its song (Android's NowPlayingAction): a button in its top bar, or a row of its menu. They stand there in this order. Their names are what is
 /// kept, so none of them can be renamed.
 public enum PlayerAction: String, CaseIterable, Identifiable, Sendable {
-    case radio, lyrics, queue, save, share, post, album, artist, speed, sound, quality, download
+    case radio, lyrics, queue, session, save, share, post, album, artist, speed, sound, quality, download
     public var id: Self { self }
 
     /// How many fit in the bar on a small phone.
@@ -24,6 +24,7 @@ public enum PlayerAction: String, CaseIterable, Identifiable, Sendable {
         case .radio: "Radio"
         case .lyrics: "Lyrics"
         case .queue: "Queue"
+        case .session: "Start a session"
         case .save: "Save to Playlist"
         case .share: "Share song"
         case .post: "Post to Community"
@@ -76,13 +77,16 @@ public struct PlayerBar: Equatable, Sendable {
         public var isHere: Bool
         /// Community is on.
         public var hasCommunity: Bool
+        /// Listening together: what comes next, how fast it goes and the radio are the room's then.
+        public var isInSession = false
         public init(hasRadio: Bool = true, streams: Bool = true, hasAlbum: Bool = true, hasArtist: Bool = true, isHere: Bool = false, hasCommunity: Bool = false) {
             (self.hasRadio, self.streams, self.hasAlbum, self.hasArtist, self.isHere, self.hasCommunity) = (hasRadio, streams, hasAlbum, hasArtist, isHere, hasCommunity)
         }
 
         public func allows(_ action: PlayerAction) -> Bool {
             switch action {
-            case .radio: hasRadio
+            case .radio: hasRadio && !isInSession
+            case .queue, .session, .speed: !isInSession
             case .album: hasAlbum
             case .artist: hasArtist
             case .quality: streams
@@ -93,6 +97,7 @@ public struct PlayerBar: Equatable, Sendable {
         /// Why a button isn't there now; nil when it is.
         public func reason(_ action: PlayerAction) -> String? {
             if allows(action) { return nil }
+            if isInSession, action != .post { return "Not while you listen together" }
             switch action {
             case .album: return "This song names no album"
             case .artist: return "This song names no artist"

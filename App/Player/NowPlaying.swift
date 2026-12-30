@@ -32,6 +32,8 @@ private struct PlayerFace: View {
     @Environment(Streams.self) private var streams
     @Environment(Tuner.self) private var tuner
     @Environment(BetterMatch.self) private var match
+    @Environment(Sessions.self) private var sessions
+    @Environment(\.dynamicTypeSize) private var size
     /// Where the square cover is: Full art grows from there, and back into it.
     @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
@@ -48,12 +50,58 @@ private struct PlayerFace: View {
     @State private var isPinning = UserDefaults.standard.string(forKey: "ask") == "buttons"
     /// The top bar's: how many buttons it has room for.
     @State private var width: CGFloat = 360
+    @State private var height: CGFloat = 760
 
     var body: some View {
-        if let queued = player.current {
+        let room = sessions.now
+        Group { if let queued = player.current { face(queued, room) } else if let room { empty(room) } }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            // The room stands at the player's foot, and is drawn over all of it.
+            .overlay { if let room { SessionLayer(room: room, peek: peek, cover: isReading || player.current == nil ? nil : square, close: close) } }
+            .coordinateSpace(.named(NowPlaying.space))
+            .contentShape(Rectangle())
+            .offset(y: pull)
+            .gesture(pullDown)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { if sessions.isUp { sessions.isUp = false } else if isReading { read(false) } else { close() } }
+            .alert("Leave the session?", isPresented: asks(.leave), presenting: room) { _ in
+                Button("Leave") { sessions.session.leave() }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text(verbatim: "It carries on without you, and \($0.nextHost) hosts it next. Your own queue comes back as you left it.") }
+            .alert("End the session for everyone?", isPresented: asks(.end), presenting: room) { _ in
+                Button("End now", role: .destructive) { sessions.session.end() }
+                Button("Cancel", role: .cancel) {}
+            } message: { room in
+                let others = room.air?.listeners ?? room.members.count - 1
+                Text(verbatim: (others < 1 ? "Nobody else is here." : others == 1 ? "1 person is listening." : "\(others) people are listening.") + " Your own queue comes back as you left it.")
+            }
+    }
+    private func asks(_ what: Sessions.Ask) -> Binding<Bool> { Binding { sessions.asks == what } set: { if !$0, sessions.asks == what { sessions.asks = nil } } }
+    private var peek: CGFloat { SessionLayer.peek(height: height, size: size) }
+
+    /// A room that hasn't played a song yet.
+    private func empty(_ room: RoomNow) -> some View {
+        VStack(spacing: 0) {
+            SessionBar(room: room, isReading: false, fullArt: nil, down: close, toggleArt: {}) { EmptyView() }.padding(.horizontal, 8)
+            Spacer()
+            Image(systemName: "music.note").font(.system(size: 44)).foregroundStyle(Color(palette.textSecondary)).frame(width: 180, height: 180).glassCard().accessibilityHidden(true)
+            Text(verbatim: room.longWords(.nothingPlays) ?? "").stashFont(.titleSmall).multilineTextAlignment(.center).padding(.top, 20).padding(.horizontal, 32)
+            Spacer()
+            Color.clear.frame(height: peek)
+        }
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(Color(palette.text))
+        .background { Ambient().ignoresSafeArea() }
+    }
+
+    private func face(_ queued: Track, _ room: RoomNow?) -> some View {
             let track = library.current(queued), now = now(track), bar = PlayerBar(buttons.pins, now, width: width, others: track.art == nil ? 0 : 1)
             let isComing = !bar.buttons.contains(.download) && downloads.isFetching(track)
-            VStack(spacing: 0) {
+            return VStack(spacing: 0) {
+                if let room {
+                    SessionBar(room: room, isReading: isReading, fullArt: track.art == nil ? nil : fullArt.isOn, down: { isReading ? read(false) : close() }, toggleArt: { fullArt.isOn.toggle() }) { songRows(track, PlayerBar([], now, width: width).menu) }
+                        .padding(.horizontal, 8)
+                } else {
                 HStack(spacing: 0) {
                     IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }.frame(width: bar.slot)
                     Spacer(minLength: 0)
@@ -73,7 +121,9 @@ private struct PlayerFace: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .padding(.horizontal, 8)
+                }
                 if isReading { words(track).transition(.opacity) } else { cover(track).transition(.opacity) }
+                if room != nil { Color.clear.frame(height: peek) }
             }
             .foregroundStyle(Color(palette.text))
             .background {
@@ -82,7 +132,6 @@ private struct PlayerFace: View {
                     FullArtLayer(state: art, square: square, isReading: isReading)
                 }
             }
-            .coordinateSpace(.named(NowPlaying.space))
             .task(id: track.art) {
                 guard track.art != nil else { return art.show(nil, still: true) }
                 let page = await FullArtState.Page.load(track, side: Int(440 * scale * fullArt.zoom))
@@ -95,11 +144,6 @@ private struct PlayerFace: View {
             }
             .onChange(of: fullArt.isOn) { _, now in art.want(now, still: reduceMotion) }
             .onChange(of: player.isPlaying, initial: true) { _, now in art.plays(now) }
-            .contentShape(Rectangle())
-            .offset(y: pull)
-            .gesture(pullDown)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape) { isReading ? read(false) : close() }
             .sheet(isPresented: $isSettingSpeed) { SpeedSheet().followsAlbum(of: player).stashTheme() }
             .sheet(isPresented: $isShapingSound) { SoundSheet().followsAlbum(of: player).stashTheme() }
             .sheet(isPresented: $isChoosingQuality) { QualitySheet().followsAlbum(of: player).stashTheme() }
@@ -107,17 +151,24 @@ private struct PlayerFace: View {
             .asksWhatIsWrong(player.current, isPresented: $asksWhatIsWrong)
             .task(id: player.current?.id) { isDownload = player.current.map(library.isDownload) ?? false }
             .sheet(isPresented: $isPinning) { PlayerButtonsSheet(now: now, noRoom: bar.noRoom).followsAlbum(of: player).stashTheme() }
-        }
     }
 
     /// What this song and this app can do now.
     private func now(_ track: Track) -> PlayerBar.Now {
         let song = PageSong(track.title, by: track.artist, album: track.album)
-        return PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere, hasCommunity: layout.hasCommunity)
+        var now = PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere, hasCommunity: layout.hasCommunity)
+        now.isInSession = sessions.now != nil
+        return now
     }
 
     /// What isn't pinned, as far as the iPhone can do it.
     @ViewBuilder private func menu(_ track: Track, _ rows: [PlayerAction]) -> some View {
+        songRows(track, rows)
+        Divider()
+        Button("Customize top bar", systemImage: "pin") { isPinning = true }
+    }
+
+    @ViewBuilder private func songRows(_ track: Track, _ rows: [PlayerAction]) -> some View {
         // Never a pinned button: it is for a song that is wrong, not for every one.
         if match.isPossible(for: track) { Button("Find a better match", systemImage: "waveform.badge.magnifyingglass") { isMatching = true } }
         ForEach(rows) { action in
@@ -129,10 +180,8 @@ private struct PlayerFace: View {
             }
             if action == .radio { radioOptions(track) }
         }
-        if !rows.contains(.radio) { radioOptions(track) }
+        if !rows.contains(.radio), sessions.now == nil { radioOptions(track) }
         if isDownload { Button("Flag as Wrong Match", systemImage: "flag") { asksWhatIsWrong = true } }
-        Divider()
-        Button("Customize top bar", systemImage: "pin") { isPinning = true }
     }
 
     /// The radio's button skips the sheet then: this is the way to it.
@@ -147,6 +196,7 @@ private struct PlayerFace: View {
             if stations.onAir != nil { stations.stop() } else { stations.ask(.song(track), keepsPlaying: true) }
         case .lyrics: read(!isReading)
         case .queue: openQueue()
+        case .session: sessions.offerStart()
         case .save: sync.saving = Saving(track)
         case .share: pages.sharing = track
         case .post: community.offering = .song(track)
@@ -165,8 +215,9 @@ private struct PlayerFace: View {
     @ViewBuilder private func cover(_ track: Track) -> some View {
         // With the live line over the cover, that is the way in.
         let live = lyrics.isOnCover && lyrics.isTimed ? lyrics.body?.rows : nil, hasWords = lyrics.text != nil
+        let room = sessions.now, pick = room?.pick, rest: CGFloat = room == nil ? 382 : pick == nil ? 340 : 368
         GeometryReader { g in
-            let side = max(0, min(g.size.width - 48, g.size.height - 382))
+            let side = max(0, min(g.size.width - 48, g.size.height - rest))
             VStack(spacing: 0) {
                 Spacer(minLength: 8).frame(maxHeight: 20)
                 SongCover(track: track, side: side, corner: 12)
@@ -178,9 +229,11 @@ private struct PlayerFace: View {
                 Spacer(minLength: 16).frame(maxHeight: 36)
                 VStack(alignment: .leading, spacing: 0) {
                     info(track)
+                    if let pick { PickChip(member: pick.member, name: room?.name(of: pick.member), words: pick.words).padding(.top, 6) }
                     SeekBar().padding(.top, 16)
-                    Controls().padding(.top, 12)
-                    UpNextLine(open: openQueue).padding(.top, 2)
+                    controls.padding(.top, 12)
+                    // In a session it is in the room.
+                    if room == nil { UpNextLine(open: openQueue).padding(.top, 2) }
                 }
                 .lineLimit(1)
                 .padding(.horizontal, 24)
@@ -192,12 +245,15 @@ private struct PlayerFace: View {
         if hasWords, live == nil { ViewLyricsBar { read(true) }.transition(.opacity) }
     }
 
+    /// A guest has their own pause and a way to add songs where the others have the player's buttons.
+    @ViewBuilder private var controls: some View { if let room = sessions.now, !room.isHost { GuestControls(room: room) } else { Controls() } }
+
     @ViewBuilder private func words(_ track: Track) -> some View {
         LyricsHeader(track: track) { read(false) }
         LyricsPane().padding(.top, 4)
         VStack(spacing: 0) {
             SeekBar()
-            Controls().padding(.top, 12)
+            controls.padding(.top, 12)
         }
         .lineLimit(1)
         .padding(.horizontal, 24)
@@ -257,15 +313,21 @@ extension SoundAbout {
 
 private struct Controls: View {
     @Environment(Player.self) private var player
+    @Environment(Sessions.self) private var sessions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
 
     var body: some View {
         let quiet = Color(palette.text).opacity(0.6), shuffled = player.queue.isShuffled, mode = player.queue.repeatMode
+        let isHosting = sessions.now != nil
         HStack(spacing: 0) {
-            IconButton("shuffle", "Shuffle", size: 19) { player.setShuffled(!shuffled) }
-                .foregroundStyle(shuffled ? album.accent : quiet)
-                .accessibilityAddTraits(shuffled ? .isSelected : [])
+            // Neither of the two is a session's: its host has React there, which pulls up the room.
+            if isHosting { Color.clear.frame(width: 48, height: 48) } else {
+                IconButton("shuffle", "Shuffle", size: 19) { player.setShuffled(!shuffled) }
+                    .foregroundStyle(shuffled ? album.accent : quiet)
+                    .accessibilityAddTraits(shuffled ? .isSelected : [])
+            }
             Spacer()
             IconButton("backward.end.fill", "Previous", size: 25) { player.previous() }
             Spacer()
@@ -273,9 +335,11 @@ private struct Controls: View {
             Spacer()
             IconButton("forward.end.fill", "Next", size: 25) { player.next() }
             Spacer()
-            IconButton(mode == .one ? "repeat.1" : "repeat", "Repeat", size: 19) { player.cycleRepeat() }
-                .foregroundStyle(mode == .off ? quiet : album.accent)
-                .accessibilityValue(mode == .off ? "Off" : mode == .all ? "All" : "One song")
+            if isHosting { IconButton("face.smiling", "React", size: 21) { withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0)) { sessions.isUp = true } } } else {
+                IconButton(mode == .one ? "repeat.1" : "repeat", "Repeat", size: 19) { player.cycleRepeat() }
+                    .foregroundStyle(mode == .off ? quiet : album.accent)
+                    .accessibilityValue(mode == .off ? "Off" : mode == .all ? "All" : "One song")
+            }
         }
     }
 }
@@ -328,6 +392,7 @@ struct LikeButton: View {
 /// Android's GlowingProgressBar: the song only moves when the finger lifts.
 private struct SeekBar: View {
     @Environment(Player.self) private var player
+    @Environment(Sessions.self) private var sessions
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var dragged: Double?
@@ -335,21 +400,25 @@ private struct SeekBar: View {
     var body: some View {
         let length = player.duration
         let shown = dragged.map { $0 * length } ?? player.position
+        let room = sessions.now, isGuest = room.map { !$0.isHost } ?? false
         VStack(spacing: 0) {
             GeometryReader { g in bar(width: g.size.width, at: length > 0 ? min(1, shown / length) : 0) }
                 .frame(height: 28)
+                // A guest follows the room.
+                .allowsHitTesting(!isGuest)
+                .accessibilityElement()
+                .accessibilityLabel("Playback position")
+                .accessibilityValue("\(clock(shown)) of \(clock(length))")
+                .accessibilityAdjustableAction { if !isGuest { player.seek(to: player.position + ($0 == .increment ? 10 : -10)) } }
             HStack {
-                Text(verbatim: clock(shown))
+                Text(verbatim: clock(shown)).accessibilityHidden(true)
                 Spacer()
-                Text(verbatim: "-" + clock(length - shown))
+                Text(verbatim: "-" + clock(length - shown)).accessibilityHidden(true)
             }
             .font(StashFont.bodySmall.font.monospacedDigit())
             .foregroundStyle(Color(palette.text).opacity(0.7))
+            .overlay { if let isLive = room?.isLive(isPlaying: player.isPlaying) { LivePill(isLive: isLive) } }
         }
-        .accessibilityElement()
-        .accessibilityLabel("Playback position")
-        .accessibilityValue("\(clock(shown)) of \(clock(length))")
-        .accessibilityAdjustableAction { player.seek(to: player.position + ($0 == .increment ? 10 : -10)) }
     }
 
     private func bar(width: CGFloat, at fraction: Double) -> some View {
