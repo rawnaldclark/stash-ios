@@ -10,7 +10,9 @@ extension PlaylistSort {
         case .artist: "Artist"
         case .album: "Album"
         case .mostPlayed: "Most played"
+        case .recentlyPlayed: "Recently played"
         case .duration: "Duration"
+        case .fileSize: "File size"
         }
     }
 
@@ -50,6 +52,7 @@ struct PlaylistPage: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(Streams.self) private var streams
+    @Environment(Listening.self) private var listening
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
@@ -57,6 +60,8 @@ struct PlaylistPage: View {
     @State private var songs: [SyncedSong]?
     /// What the page lists: nil until that has been worked out.
     @State private var rows: [ListedSong]?
+    /// What the sort asks of the library and the files.
+    @State private var facts = SongFacts()
     /// The same in the playlist's own order, while the listener moves songs.
     @State private var ordering: [ListedSong]?
     @State private var sort: PlaylistSort
@@ -73,15 +78,16 @@ struct PlaylistPage: View {
         _sort = State(initialValue: .kept(for: playlist))
     }
 
+    private struct Asking: Equatable { let sort: PlaylistSort, changes: Int }
     private struct Showing: Equatable { let playlist: Playlist, changes: Int, blocked: [BlockedSong] }
     private struct Wanted: Equatable, Sendable {
-        let songs: [SyncedSong]?, library: [Track], isOnline: Bool, sort: PlaylistSort, isLiked: Bool, query: String
-        var rows: [ListedSong]? { songs.map { ListedSong.of($0, in: library, isOnline: isOnline, by: sort, isLiked: isLiked, matching: query) } }
+        let songs: [SyncedSong]?, library: [Track], isOnline: Bool, sort: PlaylistSort, isLiked: Bool, query: String, facts: SongFacts
+        var rows: [ListedSong]? { songs.map { ListedSong.of($0, in: library, isOnline: isOnline, by: sort, isLiked: isLiked, matching: query, facts) } }
     }
 
     var body: some View {
         let now = sync.current(playlist), shown = ordering ?? rows ?? [], here = shown.compactMap(\.track)
-        let wanted = Wanted(songs: songs, library: library.songs, isOnline: streams.isOnline, sort: sort, isLiked: now.kind == .liked, query: query)
+        let wanted = Wanted(songs: songs, library: library.songs, isOnline: streams.isOnline, sort: sort, isLiked: now.kind == .liked, query: query, facts: facts)
         VStack(spacing: 0) {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { if ordering != nil { stopOrdering() } else { dismiss() } }
@@ -144,6 +150,10 @@ struct PlaylistPage: View {
         .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0, blocked: library.blocked)) {
             songs = await sync.songs(in: now.id)
             if streams.isOnline, now.syncedAt == nil { await sync.read(now) }
+        }
+        .task(id: Asking(sort: sort, changes: listening.changes)) {
+            if sort == .recentlyPlayed { facts = await listening.facts(plays: true, services: false, genres: false) }
+            if sort == .fileSize { facts.sizes = await library.musicFiles.sizes() }
         }
         .task(id: wanted) {
             // Off the main thread: a list of thousands takes long enough to make typing stutter.

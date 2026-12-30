@@ -1,7 +1,8 @@
 import Foundation
 
 /// The orders Android's Sort sheet offers for songs.
-public enum SongSort: String, CaseIterable, Sendable { case recentlyAdded, title, artist, album, mostPlayed, duration }
+/// The orders a list can be in; which of them it offers is in `LibraryList`. The names are what is kept.
+public enum SongSort: String, CaseIterable, Sendable { case recentlyAdded, title, artist, album, mostPlayed, recentlyPlayed, duration, fileSize, mostSongs, genre }
 
 public struct SongGroup: Identifiable, Hashable, Sendable {
     public let id: String
@@ -21,14 +22,19 @@ public extension Sequence where Element == Track {
         }
     }
 
-    func sorted(by sort: SongSort) -> [Track] {
-        switch sort {
+    /// By a number, songs that have the same stay in the order they came in. A song without an artist or an album stands after those with one.
+    func sorted(by sort: SongSort, _ facts: SongFacts = SongFacts()) -> [Track] {
+        func named(_ s: String) -> String { s.isEmpty ? "\u{10FFFF}" : fold(s) }
+        return switch sort {
         case .recentlyAdded: sorted { ($0.addedAt, $0.id) > ($1.addedAt, $1.id) }
         case .title: byKey { [fold($0.title), fold($0.artist)] }
-        case .artist: byKey { [fold($0.artist), fold($0.album), fold($0.title)] }
-        case .album: byKey { [fold($0.album), fold($0.title)] }
-        case .mostPlayed: sorted { ($0.playCount, $0.addedAt, $0.id) > ($1.playCount, $1.addedAt, $1.id) }
-        case .duration: sorted { ($0.durationMs, $0.id) > ($1.durationMs, $1.id) }
+        case .artist: byKey { [named($0.artist), named($0.album), fold($0.title)] }
+        case .album: byKey { [named($0.album), fold($0.title)] }
+        case .mostPlayed: sorted { $0.playCount > $1.playCount }
+        case .recentlyPlayed: sorted { (facts.lastPlayed[$0.id] ?? .distantPast) > (facts.lastPlayed[$1.id] ?? .distantPast) }
+        case .duration: sorted { $0.durationMs > $1.durationMs }
+        case .fileSize: sorted { (facts.sizes[$0.fileName] ?? 0) > (facts.sizes[$1.fileName] ?? 0) }
+        case .mostSongs, .genre: Array(self)
         }
     }
 

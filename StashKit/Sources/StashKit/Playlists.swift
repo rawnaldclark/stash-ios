@@ -22,13 +22,15 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public var artName: String?
     /// The listener put its songs into an order of their own (`PlaylistOrder.swift`).
     public var isReordered = false
+    /// When it came into the library.
+    public var addedAt: Date?
     /// An album that was added from a link: it keeps the album's order.
     public var isAlbum: Bool { isOwn && ref.hasPrefix("album:") }
 
     public init(id: Int64, service: String, ref: String, name: String, kind: Kind, artURL: String? = nil, count: Int = 0, onPhone: Int = 0, isOn: Bool = false, syncedAt: Date? = nil,
-                stacks: Bool = false, artName: String? = nil, isReordered: Bool = false) {
+                stacks: Bool = false, artName: String? = nil, isReordered: Bool = false, addedAt: Date? = nil) {
         self.id = id; self.service = service; self.ref = ref; self.name = name; self.kind = kind; self.artURL = artURL; self.count = count; self.onPhone = onPhone
-        self.isOn = isOn; self.syncedAt = syncedAt; self.stacks = stacks; self.artName = artName; self.isReordered = isReordered
+        self.isOn = isOn; self.syncedAt = syncedAt; self.stacks = stacks; self.artName = artName; self.isReordered = isReordered; self.addedAt = addedAt
     }
 }
 
@@ -57,13 +59,13 @@ extension LibraryStore {
             SELECT id, service, ref, name, kind, COALESCE(art_url, (SELECT s.art_url \(Self.cover))), is_on, synced_at,
                 CASE WHEN synced_at IS NULL THEN listed_count ELSE (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = playlists.id) END,
                 (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks,
-                (SELECT t.art_name \(Self.cover)), EXISTS (SELECT 1 FROM playlist_order WHERE playlist_id = playlists.id)
+                (SELECT t.art_name \(Self.cover)), EXISTS (SELECT 1 FROM playlist_order WHERE playlist_id = playlists.id), added_at
             FROM playlists WHERE is_gone = 0 AND service <> 'stash'
             ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 ELSE 2 END, id
             """) { r in
             Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
                      artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)),
-                     stacks: r.int(10) == 1, artName: r.text(11), isReordered: r.int(12) == 1)
+                     stacks: r.int(10) == 1, artName: r.text(11), isReordered: r.int(12) == 1, addedAt: r.real(13).map(Date.init(timeIntervalSince1970:)))
         }
     }
 
