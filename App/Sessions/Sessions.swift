@@ -44,11 +44,12 @@ final class Sessions {
             session.takeAll(takesAll)
         }
     }
+    static let longestName = 40
     /// What the others see. The same that Share mix and Community use.
     var name: String {
         get { defaults.string(forKey: "shareName") ?? "" }
         set {
-            let name = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Room.nameLength))
+            let name = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longestName))
             defaults.set(name.isEmpty ? nil : name, forKey: "shareName")
         }
     }
