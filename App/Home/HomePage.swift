@@ -31,7 +31,7 @@ struct HomePage: View {
 
     var body: some View {
         let picked = sync.shown
-        let playlists = picked.filter { $0.kind == .playlist }
+        let playlists = picked.filter { $0.kind == .playlist }.onHome()
         // One card for all liked songs, as on Android: it opens the Library's Liked list, which has the services' too.
         let likes = Set(sync.serviceLikes), liked = library.songs.filter { $0.isLiked || likes.contains($0.id) }.count
         let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }, own = HomeCards.order(mixes.onHome, kept: layout.cards)
@@ -58,7 +58,9 @@ struct HomePage: View {
                         if !playlists.isEmpty || (hasLiked && layout.showsLiked) {
                             HomeRail(title: "Your playlists") {
                                 if hasLiked, layout.showsLiked { Button { library.show = .liked; openTab(.library) } label: { LikedCard(count: liked) } }
-                                ForEach(playlists.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
+                                ForEach(playlists.cut(Self.railLimit)) { p in
+                                    Button { opened = p } label: { HomeCard(playlist: p) }.contextMenu { PlaylistActions(playlist: p) { opened = p } }
+                                }
                             }
                         }
                     case .yourListening: ListeningSection(place: $place, recap: $recap)
@@ -112,7 +114,9 @@ struct HomePage: View {
         let mixes = layout.mixes(on: rail, of: playlists)
         if !mixes.isEmpty {
             HomeRail(title: rail.title, seeAll: mixes.count > Self.railLimit ? { all = rail } : nil) {
-                ForEach(mixes.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
+                ForEach(mixes.cut(Self.railLimit)) { p in
+                    Button { opened = p } label: { HomeCard(playlist: p) }.contextMenu { PlaylistActions(playlist: p) { opened = p } }
+                }
             }
         }
     }
@@ -163,7 +167,7 @@ struct HomeRail<Cards: View>: View {
     }
 }
 
-/// Android's MixRailCard: a square cover under a hairline ring, the service's dot, the name on up to two lines.
+/// Android's MixRailCard: a square cover under a hairline ring, the service's dot, a heart on a favorite, the name on up to two lines.
 struct HomeCard: View {
     let playlist: Playlist
     var side: CGFloat = 120
@@ -175,6 +179,12 @@ struct HomeCard: View {
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(palette.glassBorder)) }
                 .overlay(alignment: .topLeading) {
                     if let brand = Service(rawValue: playlist.service)?.brand { Circle().fill(Color(brand)).frame(width: 8, height: 8).padding(6) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if playlist.kind == .mix, playlist.firstSince != nil {
+                        Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(.white).frame(width: 22, height: 22)
+                            .background(.black.opacity(0.45), in: Circle()).padding(6).accessibilityLabel("Favorite")
+                    }
                 }
             Text(playlist.name).stashFont(.label).lineLimit(2).multilineTextAlignment(.leading)
         }
@@ -230,6 +240,7 @@ private struct MixGridPage: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)], spacing: 20) {
                     ForEach(layout.mixes(on: rail, of: sync.shown)) { p in
                         Button { opened = p } label: { HomeCard(playlist: p, side: 140) }.buttonStyle(Pressed())
+                            .contextMenu { PlaylistActions(playlist: p) { opened = p } }
                     }
                 }
                 .padding(.horizontal, 20)

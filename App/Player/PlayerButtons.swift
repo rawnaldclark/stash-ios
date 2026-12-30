@@ -71,6 +71,7 @@ struct PlayerActionButton: View {
     let tap: (PlayerAction) -> Void
     @Environment(Player.self) private var player
     @Environment(Sound.self) private var sound
+    @Environment(Tuner.self) private var tuner
     @Environment(Downloads.self) private var downloads
     @Environment(\.album) private var album
 
@@ -87,7 +88,7 @@ struct PlayerActionButton: View {
     private var isLit: Bool {
         switch action {
         case .lyrics: isReading
-        case .speed: player.speed != 1
+        case .speed: player.speed != 1 || Tuning.isRetuned(tuner.hz)
         case .sound: sound.equalizer.on
         default: false
         }
@@ -96,7 +97,7 @@ struct PlayerActionButton: View {
         switch action {
         case .lyrics: isReading ? "Hide lyrics" : action.name
         case .queue: "Up next"
-        case .speed: PlayerAction.speed(player.speed)
+        case .speed: PlayerAction.speed(player.speed, tuner.hz)
         case .download: track.isHere ? "Downloaded" : action.name
         default: action.name
         }
@@ -108,8 +109,11 @@ extension Downloads {
 }
 
 extension PlayerAction {
-    /// "Playback speed · 1.5x".
-    static func speed(_ speed: Double) -> String { speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(speed))" }
+    /// "Playback speed · 1.5x · A432".
+    static func speed(_ speed: Double, _ hz: Double) -> String {
+        let now = [speed == 1 ? nil : PlaybackSpeed.words(speed), Tuning.isRetuned(hz) ? "A" + Tuning.number(hz) : nil].compactMap { $0 }
+        return (["Playback speed"] + now).joined(separator: " · ")
+    }
 }
 
 /// Which buttons the top bar has: each in it or in the menu, and the one beside the title (Android's pin editor).

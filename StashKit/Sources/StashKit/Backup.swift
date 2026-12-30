@@ -217,10 +217,14 @@ extension LibraryStore {
                 if before != nil, service != Playlist.ownService, service != Self.pickedService { continue }
                 let list: Int64
                 if let before { list = before } else {
-                    let row = try other.db.query("SELECT name, kind, art_url, listed_count, added_at, synced_at, stacks FROM playlists WHERE id = ?", [.int(id)]) { r -> [Database.Value] in
-                        [.text(r.text(0) ?? ""), .text(r.text(1) ?? ""), r.text(2).map { .text($0) } ?? .null, .int(r.int(3)), .real(r.real(4) ?? 0), r.real(5).map { .real($0) } ?? .null, .int(r.int(6))]
+                    let row = try other.db.query("SELECT name, kind, art_url, listed_count, added_at, synced_at, stacks, is_pinned, home_at, is_off_home FROM playlists WHERE id = ?", [.int(id)]) { r -> [Database.Value] in
+                        [.text(r.text(0) ?? ""), .text(r.text(1) ?? ""), r.text(2).map { .text($0) } ?? .null, .int(r.int(3)), .real(r.real(4) ?? 0), r.real(5).map { .real($0) } ?? .null, .int(r.int(6)),
+                         .int(r.int(7)), r.real(8).map { .real($0) } ?? .null, .int(r.int(9))]
                     }[0]
-                    try db.run("INSERT INTO playlists (name, kind, art_url, listed_count, added_at, synced_at, stacks, service, ref, is_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    try db.run("""
+                        INSERT INTO playlists (name, kind, art_url, listed_count, added_at, synced_at, stacks, is_pinned, home_at, is_off_home, service, ref, is_on)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
                                row + [.text(service), .text(ref), .int(isOn ? 1 : 0)])
                     list = db.lastInsertedID
                     if service != Self.pickedService { brought.playlists += 1 }

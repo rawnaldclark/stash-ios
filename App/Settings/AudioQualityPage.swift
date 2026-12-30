@@ -10,7 +10,7 @@ struct AudioQualityPage: View {
     @State private var sheet = UserDefaults.standard.string(forKey: "sheet").flatMap(Sheet.init)
 
     private enum Sheet: String, Identifiable {
-        case quality, flac, wifi, cellular, sound
+        case quality, flac, wifi, cellular, sound, tuning
         var id: Self { self }
     }
 
@@ -47,6 +47,8 @@ struct AudioQualityPage: View {
                     VStack(spacing: 0) {
                         EvennessRow()
                         SettingsLine()
+                        TuningRow { sheet = .tuning }
+                        SettingsLine()
                         SettingsValueRow(title: "Equalizer", now: sound.equalizer.on ? "On" : "Off") { sheet = .sound }
                     }
                     .glassCard()
@@ -72,6 +74,7 @@ struct AudioQualityPage: View {
                 case .wifi: flac("Streaming on Wi-Fi", streams.wifiHiRes) { streams.wifiHiRes = $0 }
                 case .cellular: flac("Streaming on cellular", streams.cellularHiRes) { streams.cellularHiRes = $0 }
                 case .sound: SoundSheet()
+                case .tuning: TuningSheet()
                 }
             }
             .stashTheme()

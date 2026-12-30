@@ -283,4 +283,80 @@ final class DownloadsTests: XCTestCase {
         stopped.cancel()
         do { _ = try await stopped.value; XCTFail("a cancelled download came in") } catch {}
     }
+
+    // MARK: Songs to review
+
+    /// YouTube with one version of each song asked for: "right" where the title is the song's, and only its videos have Song b.
+    private func review(_ downloads: Downloads) -> Review {
+        let streams = Streams(source: nil, defaults: defaults, watchesNetwork: false)
+        let source = VersionSource(songs: { words in
+            words.contains("Song b") ? [] : [SongVersion(song: RemoteTrack(id: "right", title: "Song a", artists: ["Ann"], durationMs: 12_500), isSong: true)]
+        }, videos: { _ in [SongVersion(song: RemoteTrack(id: "video", title: "Bob - Song b (live)", artists: ["Bob"], durationMs: 13_000), isSong: false)] },
+        album: { song in song.album.isEmpty ? [] : [SongVersion(song: RemoteTrack(id: "on " + song.album, title: song.title, artists: [song.artist]), isSong: true)] })
+        return Review(source: source, player: Player(library: library, streams: streams), library: library, streams: streams, downloads: downloads)
+    }
+
+    func testASongThatWasntFoundComesInAsTheVersionThatIsPicked() async throws {
+        try await keep(["a", "b"])
+        await net.fail("a", [SoundProblem.noMatch])
+        await net.fail("b", [SoundProblem.noMatch])
+        let downloads = downloads(), review = review(downloads)
+        downloads.start()
+        try await wait(for: "both to fail") { library.unmatched.count == 2 }
+        review.resync()
+        try await wait(for: "the search") { !review.isResyncing }
+        let ids = Dictionary(uniqueKeysWithValues: review.unmatched.map { ($0.title, $0) })
+        let a = try XCTUnwrap(ids["Song a"]), b = try XCTUnwrap(ids["Song b"])
+        XCTAssertEqual(review.offers.mapValues(\.id), [a.id: "right", b.id: "video"])
+        XCTAssertEqual(library.message, "Found 2 replacements.")
+        // One by hand, the other is given up.
+        review.toggle(a)
+        XCTAssertEqual(review.open, a.id)
+        try await wait(for: "its own search") { review.search.looking == .no }
+        XCTAssertEqual(review.search.found.map(\.id), ["right", "video"], "whatever the words find")
+        review.use(review.search.found[0], for: a)
+        XCTAssertNil(review.open)
+        try await wait(for: "the download") { library.tracks.map(\.title) == ["Song a"] }
+        let asked = await net.asked
+        XCTAssertEqual(asked.last, "right")
+        XCTAssertEqual(library.tracks.first?.artist, "Ann, Bob", "the song keeps its names")
+        review.dismiss(b)
+        try await wait(for: "the list to be empty") { review.all.isEmpty }
+        XCTAssertEqual(downloads.failedCount, 0)
+        XCTAssertEqual(downloads.waitingCount, 0)
+    }
+
+    func testAFlaggedDownloadGetsAnotherFileAndKeepsItsPlace() async throws {
+        try await keep(["a"])
+        let downloads = downloads(), review = review(downloads)
+        downloads.start()
+        try await wait(for: "the download") { !library.tracks.isEmpty }
+        let track = library.tracks[0], version = SongVersion(song: RemoteTrack(id: "right", title: "Song a", artists: ["Ann"]), isSong: true)
+        XCTAssertTrue(library.isDownload(track))
+        library.toggleLike(track)
+        library.flag(track)
+        XCTAssertEqual(review.flagged.map(\.title), ["Song a"])
+        review.resync()
+        try await wait(for: "the search") { !review.isResyncing }
+        XCTAssertEqual(review.offers.values.map(\.id), [track.album.isEmpty ? "right" : "on " + track.album], "its own album is looked at first")
+        // It can't be had: the old file stays, and the song stays on the list.
+        await net.fail("right", [SoundProblem.botCheck])
+        await downloads.swap(track, for: version)
+        XCTAssertEqual(library.message, "Couldn't download 'Song a'. It's back in the list to try again.")
+        XCTAssertEqual(library.tracks.map(\.fileName), [track.fileName])
+        XCTAssertEqual(review.flagged.count, 1)
+        await downloads.swap(track, for: version)
+        XCTAssertEqual(review.flagged, [])
+        let now = try XCTUnwrap(library.tracks.first)
+        XCTAssertEqual(library.tracks.count, 1)
+        XCTAssertEqual(now.id, track.id)
+        XCTAssertNotEqual(now.fileName, track.fileName)
+        XCTAssertTrue(now.isLiked)
+        XCTAssertEqual(files("Music"), [now.fileName], "the wrong file is gone")
+        XCTAssertEqual(library.video(of: now), "right")
+        // Flagged and taken back.
+        library.flag(now)
+        review.dismiss(review.flagged[0])
+        XCTAssertEqual(review.flagged, [])
+    }
 }

@@ -35,7 +35,7 @@ struct Shell: View {
             .environment(\.openPlayer, { playerOpen = true })
             .environment(\.bottomChrome, TabBar.height + (playing ? MiniPlayer.height + MiniPlayer.margin : 0))
             VStack(spacing: 0) {
-                if !playerOpen, let message = library.message { Notice(message: message) { library.message = nil } }
+                if !playerOpen, let message = library.message { Notice(message: message, undo: library.undo(of: message)) { library.message = nil } }
                 // While songs are picked, what can be done with them takes their place.
                 if playing, !pages.isPicking {
                     MiniPlayer(open: { playerOpen = true }, openQueue: { queueOpen = true })
@@ -52,7 +52,7 @@ struct Shell: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                     .zIndex(1)
             }
-            if playerOpen, let message = library.message { Notice(message: message) { library.message = nil }.zIndex(2) }
+            if playerOpen, let message = library.message { Notice(message: message, undo: library.undo(of: message)) { library.message = nil }.zIndex(2) }
         }
         .animation(.spring(duration: 0.35, bounce: 0), value: playerOpen)
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -125,16 +125,20 @@ extension View {
     func clearsChrome() -> some View { modifier(ClearsChrome()) }
 }
 
-/// A line about what just happened; a tap or four seconds puts it away.
+/// A line about what just happened; a tap or four seconds puts it away. One that can be undone stays for ten.
 struct Notice: View {
     let message: String
+    var undo: (@MainActor () -> Void)?
     let dismiss: () -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Text(message)
-            .stashFont(.body)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 12) {
+            Text(message).stashFont(.body).frame(maxWidth: .infinity, alignment: .leading)
+            if let undo {
+                Button { dismiss(); undo() } label: { Text("Undo").stashFont(.body).foregroundStyle(Color(palette.accent)).padding(.vertical, 6).contentShape(Rectangle()) }.buttonStyle(.plain)
+            }
+        }
             .padding(14)
             .background(Color(palette.elevated), in: RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(palette.glassBorderBright)) }
@@ -143,7 +147,7 @@ struct Notice: View {
             .transition(.opacity)
             .task(id: message) {
                 UIAccessibility.post(notification: .announcement, argument: message)
-                try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: .seconds(undo == nil ? 4 : 10))
                 if !Task.isCancelled { dismiss() }
             }
     }

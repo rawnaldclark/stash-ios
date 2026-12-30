@@ -18,7 +18,7 @@ struct ListeningSection: View {
 
     var body: some View {
         if let glance = listening.glance {
-            let cards = listening.cards(sync.shown, mixes, likes: sync.serviceLikes), playing = player.isPlaying ? Recent.playing(cards.map(\.recent), player.queue.current) : nil
+            let cards = listening.cards(sync.shown + sync.albums.map(\.playlist), mixes, likes: sync.serviceLikes), playing = player.isPlaying ? Recent.playing(cards.map(\.recent), player.queue.current) : nil
             VStack(alignment: .leading, spacing: 0) {
                 Button { place = .numbers(.month) } label: {
                     HStack(spacing: 4) {

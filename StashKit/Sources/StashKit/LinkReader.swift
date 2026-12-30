@@ -188,8 +188,9 @@ public struct LinkReader: Sendable {
     }
 
     private func youTubeAlbum(_ id: String) async throws -> FoundLink {
-        let page = try await youTube.album(id)
-        return FoundLink(kind: .album, name: page.album.title, by: page.album.artist.nilIfEmpty, cover: page.album.cover, service: "YouTube Music", songs: page.songs, files: "youtubeMusic", ref: "album:youtube:\(id)")
+        var page = try await youTube.album(id)
+        page.album.id = id
+        return page.link
     }
 
     // MARK: Deezer

@@ -10,7 +10,9 @@ struct SyncPage: View {
     @State private var choosing: Service? = UserDefaults.standard.string(forKey: "choose").flatMap(Service.init)
     @State private var opened: Playlist?
     @State private var historyOpen = ["history", "blocked"].contains(UserDefaults.standard.string(forKey: "page") ?? "")
+    @State private var reviewOpen = UserDefaults.standard.string(forKey: "page") == "review"
     @State private var downloadsOpen = UserDefaults.standard.string(forKey: "page") == "downloads"
+    @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
     @State private var scheduleOpen = UserDefaults.standard.string(forKey: "sheet") == "schedule"
@@ -32,13 +34,16 @@ struct SyncPage: View {
                     if let trouble = sync.trouble { troubleRow(trouble).padding(.top, 14) }
                     VStack(spacing: 0) {
                         downloadsRow
+                        reviewRow
                         linkRow("Auto-sync", sync.schedule.summary) { scheduleOpen = true }
                         linkRow("History, blocked songs, undo", nil) { historyOpen = true }
                     }
                     .padding(.top, 14)
                 }
                 // Songs picked in Search wait or fail without an account too, and while a sync runs.
-                if connected.isEmpty || sync.isSyncing, downloads.hasAny { downloadsRow.padding(.top, 26) }
+                if connected.isEmpty || sync.isSyncing, downloads.hasAny {
+                    VStack(spacing: 0) { downloadsRow; reviewRow }.padding(.top, 26)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
@@ -50,6 +55,7 @@ struct SyncPage: View {
         .navigationDestination(isPresented: $accountsOpen) { AccountsPage() }
         .navigationDestination(isPresented: $historyOpen) { SyncHistoryPage() }
         .navigationDestination(isPresented: $downloadsOpen) { DownloadsPage() }
+        .navigationDestination(isPresented: $reviewOpen) { ReviewPage() }
         .sheet(isPresented: $scheduleOpen) { ScheduleSheet().stashTheme() }
         .navigationDestination(item: $choosing) { ChoosePage(service: $0) }
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
@@ -256,7 +262,8 @@ struct SyncPage: View {
     private func card(_ service: Service) -> some View {
         let mine = sync.playlists(of: service)
         let own = mine.filter { $0.kind == .playlist }, mixes = mine.filter { $0.kind == .mix }
-        let line = counted(own.count, "playlist", "playlists") + " · " + counted(mixes.count, "mix", "mixes")
+        let albums = mine.count { $0.kind == .album }
+        let line = counted(own.count, "playlist", "playlists") + " · " + counted(mixes.count, "mix", "mixes") + (albums > 0 ? " · " + counted(albums, "album", "albums") : "")
         return VStack(alignment: .leading, spacing: 10) {
             mosaic((own + mixes).compactMap(\.artURL))
             VStack(alignment: .leading, spacing: 2) {
@@ -309,6 +316,16 @@ struct SyncPage: View {
             .overlay(alignment: .bottom) {
                 if let part = downloads.progress { ProgressView(value: part).tint(Color(palette.text)).padding(.horizontal, 4).accessibilityHidden(true) }
             }
+    }
+
+    /// Only while there is something to review.
+    @ViewBuilder private var reviewRow: some View {
+        let (unmatched, flagged) = (library.unmatched.count, library.flagged.count)
+        if unmatched + flagged > 0 {
+            let words = flagged == 0 ? "\(counted(unmatched, "song", "songs")) couldn't be matched" : unmatched == 0 ? "\(counted(flagged, "song", "songs")) flagged as wrong match"
+                : unmatched + flagged == 1 ? "1 song needs review" : "\(unmatched + flagged) songs need review"
+            linkRow(LocalizedStringKey(words), nil) { reviewOpen = true }
+        }
     }
 
     /// A plain row under a hairline (Android's SyncLinkRow).

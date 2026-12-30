@@ -91,13 +91,33 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     artists with one song are folded away. Not there: "In your library" for artists, since the iPhone lists no songs beyond the library.
 25. **Edit Home (built).** The end of Home, and Settings › Appearance › Home layout: each part of Home has a switch and a handle. Your listening stands above the playlists now, as on Android. Made for you and
     Mood & decades bring other mixes to the front each midnight, every 3 days, weekly or never, and mixes that were hardly played can come first. "Reorder cards" is in the menu of the big cards, and
-    Stash can open on Library or Search. Not there: favourite mixes, and what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
+    Stash can open on Library or Search. Not there: what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
     Home" starts on, since it was always there on the iPhone.
 26. **Refresh or Accumulate (built).** Sync tab › History, under "Your playlists": for each service, whether a song that was removed from a playlist or from Liked Songs there goes here too. It starts with
     Accumulate, as on Android; before, the iPhone always removed it. A song that stays keeps its place. Once every service that counts is on Refresh, a sync also deletes downloads that no playlist or mix
     has any more, but never a liked song, one that was picked by hand, a file the listener added, or what plays now. Mixes keep their own Stack switch.
+27. **Tuning (built).** Settings › Audio & Quality › Output, and in the sheet with the speeds: everything that plays is brought to another concert pitch, from 392 to 494 Hz, at the same speed. Each song is
+    moved from the pitch it was recorded at, which is measured from its sound with Android's own method: while the phone charges, and as it plays. A song that nobody has measured waits up to 0.6 seconds for
+    a reading of twenty seconds of it, and holds what it began with to its end. While two songs fade into each other each keeps its own shift. The shift itself is Apple's time-pitch unit, where Android has
+    Signalsmith Stretch. Different: a song that streams is measured from its first minute, for its next play, and not from a piece fetched beforehand; what leaves Stash is measured only while the sheet is
+    open; and where two songs with different pitches of their own follow without a gap, the shift may change a few hundredths of a second beside the join.
+28. **Find a better match** (`StashKit/Versions.swift`, `App/Player/BetterMatch.swift`): the first row of the player's menu for a song that streams. It lists the
+   versions that YouTube Music's songs and videos have, with how far each is from the song's length, a listen to each on `RecapMusic`'s own engine, and a
+   search. A pick plays in the song's place from where it is (`Player.play(version:of:)`), for as long as that queue; the library keeps its match.
+29. **Songs to Review** (`StashKit/Review.swift`, `App/Downloads/Review.swift`): the songs that weren't found, and the downloads that were flagged as wrong in
+   the player. Resync looks for all of them again, a tap opens a search under one. The video that is picked stays with the song (`songs.picked`), for its download
+   and its stream. A flagged song's file is replaced in its place once the new one is here (`Downloads.swap`).
+   "Find in FLAC" in the same dialog puts the song's FLAC from Stash's Tidal in the place of its file, if there is one, whatever downloads are to be otherwise.
+   Resync looks for a flagged song on its own album first.
+30. **Saved albums** (`StashKit/SavedAlbums.swift`): a sync lists the albums that are saved on Spotify and YouTube Music, and Save on an album's page in Search
+   keeps one in Stash, as a link does. Library › Albums has these alone, one card for all copies of an album; songs that only name the same album are none, as on
+   Android. Online their songs are read, 200 albums a sync; Offline only those that are kept, and the card shows once every song is here. An album from a service
+   that is removed here stays away. Not here: Android's re-reading of an album after 90 days.
+31. **Favorite mixes, and playlists in the listener's order** (`StashKit/Pins.swift`): a press and hold on a mix on Home has Favorite, which puts it first in its rail whoever's turn it is,
+   and Hide from Home; on a playlist it has Play All and Remove from Home. In the Library the same press also has Pin Playlist, which keeps a playlist at the top there, Show on Home and
+   Add to Queue. Other than on Android, whose "Your playlists" has only what was put there, the iPhone's goes on with the other playlists after those. Not here: Share mix.
 
-Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
+Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.
 

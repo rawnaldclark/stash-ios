@@ -192,7 +192,13 @@ extension Sequence where Element == SongGroup {
 }
 
 extension Sequence where Element == Playlist {
+    /// The pinned ones lead, in the same order among themselves.
     public func sorted(by sort: SongSort) -> [Playlist] {
+        let all = inOrder(sort)
+        return all.filter(\.isPinned) + all.filter { !$0.isPinned }
+    }
+
+    private func inOrder(_ sort: SongSort) -> [Playlist] {
         let named = map { (fold($0.name), $0) }.sorted { ($0.0, $0.1.id) < ($1.0, $1.1.id) }.map(\.1)
         return switch sort {
         case .title: named

@@ -11,9 +11,11 @@ public struct SoundAbout: Codable, Equatable, Sendable {
     public var codec: String
     public var bitDepth: Int?
     public var sampleRate: Int?
+    /// YouTube's: which video it is.
+    public var video: String?
 
-    public init(source: String, codec: String, bitDepth: Int? = nil, sampleRate: Int? = nil) {
-        self.source = source; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate
+    public init(source: String, codec: String, bitDepth: Int? = nil, sampleRate: Int? = nil, video: String? = nil) {
+        self.source = source; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate; self.video = video
     }
 }
 

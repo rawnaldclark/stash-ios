@@ -114,6 +114,13 @@ enum SongMatch {
         return trim(title[..<at]) + title[end...]
     }
 
+    /// The song's own title, as it stands among other words: without brackets, a version or a release's label behind it, or the artist in front.
+    static func plainTitles(_ title: String, _ credit: String) -> [String] {
+        let plain = trim(SongWords.title(title)), whole = plain.isEmpty ? title : plain, keys = titleKeys(whole, credit)
+        // Where the artist stood in front, only what follows is the title.
+        return keys.count > 1 ? Array(keys.dropFirst()) : keys
+    }
+
     /// The ways a title may be the same song's: as it is; without the artist in front; either side of one written in two scripts.
     private static func titleKeys(_ title: String, _ credit: String) -> [String] {
         var keys = [titleKey(title)]
