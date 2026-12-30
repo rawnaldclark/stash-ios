@@ -20,7 +20,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-intel
+      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - run: xcodegen generate
       - name: The newest Xcode there is
         run: |
@@ -48,7 +52,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-intel
+      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - run: xcodegen generate
       - name: The newest Xcode there is
         run: |
@@ -76,7 +84,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-intel
+      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - run: xcodegen generate
       - name: The newest Xcode there is
         run: |
