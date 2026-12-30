@@ -10,19 +10,19 @@ final class EvennessTests: XCTestCase {
     private var library: Library!
     private var player: Player!
     private var defaults: UserDefaults!
-    private var name = ""
+    private var suite = ""
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        name = UUID().uuidString
-        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        suite = UUID().uuidString
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         library = Library(folder: folder)
         player = Player(library: library, rule: PlaybackTests.rule)
     }
 
     override func tearDown() async throws {
         player.pause()
-        defaults.removePersistentDomain(forName: name)
+        defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: folder)
     }
 
