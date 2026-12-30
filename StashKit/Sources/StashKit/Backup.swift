@@ -154,13 +154,13 @@ extension LibraryStore {
             if replacing {
                 // Their links stay up: the backup may well have the same ones.
                 try db.run("UPDATE shared_mixes SET is_mine = 0")
-                for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "service_likes", "songs", "blocked"] { try db.run("DELETE FROM \(table)") }
+                for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "service_likes", "songs", "blocked", "song_edits"] { try db.run("DELETE FROM \(table)") }
                 try db.run("UPDATE tracks SET liked_at = NULL, play_count = 0")
             }
 
             // MARK: Files that are here, by their name or their words
             let mine = try everyTrack(), files = Dictionary(mine.map { ($0.fileName, $0) }, uniquingKeysWith: { a, _ in a }), known = SongsHere(mine)
-            let streams = try streams(), streaming = SongsHere(streams)
+            let streams = try streams().map(\.came), streaming = SongsHere(streams)
             var file: [Int64: Int64] = [:]
             for t in tracks {
                 file[t.id] = files[t.fileName]?.id ?? known.find(RemoteTrack(id: "", title: t.title, artists: [t.artist], album: t.album, durationMs: t.durationMs))
@@ -211,6 +211,12 @@ extension LibraryStore {
                 theirFiles[t.id] = here.map { Theirs(liked: t.likedAt?.timeIntervalSince1970, plays: Int64(t.playCount), here: $0) }
             }
             for row in rows where row.service == Self.fileService && row.track != nil { songs[row.id] = row.track.flatMap { theirFiles[$0] } }
+            // What the listener called them there, where nothing else is said here. A picture of their own isn't in a backup.
+            for (id, edit) in try other.edits() {
+                guard let here = (id > 0 ? theirFiles[id] : songs[-id])?.here, let song = id > 0 ? byID[id].map(SongEdit.init) : remote[-id].map({ SongEdit(title: $0.title, artist: $0.artists.joined(separator: ", "), album: $0.album) }),
+                      song.title != edit.title || song.artist != edit.artist || song.album != edit.album else { continue }
+                try db.run("INSERT OR IGNORE INTO song_edits (song, title, artist, album) VALUES (?, ?, ?, ?)", [.int(here), .text(edit.title), .text(edit.artist), .text(edit.album)])
+            }
             remote = [:]
             for row in rows where row.isOff { if let here = songs[row.id]?.here, here < 0, new.contains(-here) { try leaveOut(-here, because: nil, at: Date()) } }
 

@@ -22,7 +22,7 @@ final class Stations {
         var isArtist = false
 
         static func song(_ track: Track) -> Pick {
-            let song = RadioSeed.Song(track.title, by: track.artist, video: track.stream?.service == "youtubeMusic" ? track.asked?.song.id : nil)
+            let came = track.came, song = RadioSeed.Song(came.title, by: came.artist, video: track.stream?.service == "youtubeMusic" ? track.asked?.song.id : nil)
             return Pick(id: "song:\(track.artist)\u{2}\(track.title)".lowercased(), name: track.title, artist: track.artist, track: track, songs: [song])
         }
         static func song(_ song: RemoteTrack) -> Pick {

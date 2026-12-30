@@ -57,7 +57,7 @@ final class Pages {
     private var ticket: Ticket { Ticket(tab: tab, page: shown[tab]?.last, isPlayerOpen: isPlayerOpen) }
 
     func view(_ kind: Kind, of track: Track) {
-        var song = PageSong(track.title, by: track.artist, album: track.album)
+        var song = PageSong(track.came.title, by: track.came.artist, album: track.came.album)
         song.video = library.ids(of: track).ids["youtubeMusic"]
         view(kind, of: song)
     }

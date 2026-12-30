@@ -134,6 +134,7 @@ struct SongRow: View {
         SaveButton { sync.saving = Saving(track) }
         if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
         PageButtons(song: PageSong(track.title, by: track.artist, album: track.album)) { track }
+        EditButton { library.editing = track }
         if let take { TakeButton(action: take) }
         if let forget { ForgetButton(action: forget) }
         Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }

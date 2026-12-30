@@ -39,7 +39,7 @@ final class VersionSearch {
                 do {
                     let more = try await ask(words)
                     guard !Task.isCancelled else { return }
-                    found = track.map { SongVersion.only(found + more, of: $0.title, by: $0.artist) } ?? SongVersion.once(found + more)
+                    found = track.map { SongVersion.only(found + more, of: $0.came.title, by: $0.came.artist) } ?? SongVersion.once(found + more)
                 } catch {
                     guard !Task.isCancelled else { return }
                     failures += 1
@@ -84,7 +84,7 @@ final class BetterMatch {
         guard track.id != self.track?.id else { return }
         close()
         self.track = track
-        search.look(YouTubeSound.words(for: track.title, by: track.artist), only: track)
+        search.look(YouTubeSound.words(for: track.came.title, by: track.came.artist), only: track)
     }
 
     /// What was typed: whatever it finds, since the song may go by another name there.

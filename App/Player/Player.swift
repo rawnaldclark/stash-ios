@@ -221,9 +221,17 @@ final class Player {
         listen()
         takeRemoteCommands()
         library.onArrival = { [weak self] in self?.arrived($0, $1) }
+        library.onEdit = { [weak self] in self?.edited($0) }
         restore()
     }
 
+    /// A song of the queue goes by other names now.
+    private func edited(_ track: Track) {
+        guard queue.entries.contains(where: { $0.track.id == track.id }) else { return }
+        queue.replace(track.id, with: track)
+        keepQueue()
+        onChange()
+    }
     /// A song of the queue that streams has a file now. What plays goes on as it is.
     private func arrived(_ song: Int64, _ track: Track) {
         guard queue.entries.contains(where: { $0.track.id == -song }) else { return }

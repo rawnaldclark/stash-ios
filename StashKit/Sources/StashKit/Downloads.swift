@@ -179,7 +179,7 @@ public actor DownloadQueue {
     /// linked on the way, not downloaded.
     public func next() throws -> Download? {
         while let found = try line(aside.count + 1).first(where: { !aside.contains($0.id) }) {
-            if here == nil { here = SongsHere(try store.tracks()) }
+            if here == nil { here = SongsHere(try store.tracks().map(\.came)) }
             guard let track = here?.find(found.song.song) else {
                 busy.insert(found.id)
                 return found
