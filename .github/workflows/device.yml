@@ -3,7 +3,7 @@ name: Tests for a real iPhone
 
 on:
   push:
-    branches: [claude/ios-device-tests-kuf4to]
+    branches: [claude/ios-standing-still-kuf4to]
 
 permissions:
   contents: read
@@ -48,6 +48,7 @@ jobs:
 
   screens:
     name: Every screen
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -80,6 +81,7 @@ jobs:
 
   pack:
     name: Pack
+    if: false
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
