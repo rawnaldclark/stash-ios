@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Full art: Now Playing's cover across the whole width, behind the controls (Android's FullArtMath.kt, its numbers and its choices).
 public enum FullArt {
@@ -31,15 +34,15 @@ public enum FullArt {
 
     /// Where the art goes on a screen of [screen], and the zoom left over past its greatest height, which scales the cover up inside it.
     public static func box(on screen: CGSize, zoom: Double) -> (box: CGRect, zoom: Double) {
-        let height = max(1, min(zoom * screen.width, tallest * screen.height))
-        return (CGRect(x: 0, y: 0, width: screen.width, height: height), max(1, zoom * screen.width / height))
+        let width = Double(screen.width), height = max(1, min(zoom * width, tallest * Double(screen.height)))
+        return (CGRect(x: 0, y: 0, width: width, height: height), max(1, zoom * width / height))
     }
 
     /// A cover of [cover] filling [box], centred, its sides cut.
     public static func crop(_ cover: CGSize, to box: CGSize, zoom: Double = 1) -> CGRect {
-        let scale = max(box.width / cover.width, box.height / cover.height) * zoom
-        let width = cover.width * scale, height = cover.height * scale
-        return CGRect(x: (box.width - width) / 2, y: (box.height - height) / 2, width: width, height: height)
+        let scale = max(Double(box.width / cover.width), Double(box.height / cover.height)) * zoom
+        let width = Double(cover.width) * scale, height = Double(cover.height) * scale
+        return CGRect(x: (Double(box.width) - width) / 2, y: (Double(box.height) - height) / 2, width: width, height: height)
     }
 
     /// The same [seconds] into its time there: it goes from one edge of what the crop hides toward the other, slow at both ends, then rests. What is too
@@ -49,7 +52,7 @@ public enum FullArt {
         let (hidden, travel, isWide) = way(crop, over: box, hold: hold, speed: speed)
         guard travel > 0 else { return crop }
         let gone = ease(seconds / max(0.001, travel / speed))
-        let along = (hidden - travel) / 2 + travel * (back ? 1 - gone : gone)
+        let along: Double = (hidden - travel) / 2 + travel * (back ? 1 - gone : gone)
         if isWide { crop.origin.x = -along } else { crop.origin.y = -along }
         return crop
     }
@@ -61,8 +64,8 @@ public enum FullArt {
     }
 
     private static func way(_ crop: CGRect, over box: CGSize, hold: Double, speed: Double) -> (hidden: Double, travel: Double, isWide: Bool) {
-        let isWide = crop.width - box.width >= crop.height - box.height
-        let hidden = isWide ? crop.width - box.width : crop.height - box.height
+        let wide = Double(crop.width - box.width), high = Double(crop.height - box.height), isWide = wide >= high
+        let hidden = isWide ? wide : high
         return hidden > 0.5 && speed > 0 ? (hidden, min(hidden, speed * hold), isWide) : (0, 0, isWide)
     }
 
@@ -73,8 +76,9 @@ public enum FullArt {
 
     /// [from] to [to], [part] of the way.
     public static func between(_ from: CGRect, _ to: CGRect, _ part: Double) -> CGRect {
-        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
-        return CGRect(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY), width: mix(from.width, to.width), height: mix(from.height, to.height))
+        func mix(_ a: CGFloat, _ b: CGFloat) -> Double { Double(a) + Double(b - a) * part }
+        let x = mix(from.minX, to.minX), y = mix(from.minY, to.minY), width = mix(from.width, to.width), height = mix(from.height, to.height)
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     /// The solid blend: the average of a cover's lowest pixels, darkened for the white type on it.
