@@ -12,6 +12,13 @@ public struct SongGroup: Identifiable, Hashable, Sendable {
     public let tracks: [Track]
 }
 
+extension SongGroup {
+    /// A saved album with those of its songs that are in [songs].
+    public init(_ album: SavedAlbum, songs: [Int64: Track]) {
+        self.init(id: String(album.id), name: album.playlist.name, artist: album.artist, tracks: album.songs.compactMap { songs[$0] })
+    }
+}
+
 public extension Sequence where Element == Track {
     func matching(_ query: String) -> [Track] {
         let words = fold(query).split(separator: " ")

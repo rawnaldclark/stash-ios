@@ -10,12 +10,29 @@ extension YouTubeMusicClient {
         return Remote(found, isComplete: whole && pages.allSatisfy { !$0.shelves.isEmpty })
     }
 
+    /// The albums, singles and EPs that are saved in the library.
+    public func albums() async throws -> Remote<RemotePlaylist> {
+        let pages: [Page], whole: Bool
+        // A library without albums has a message where the list would be: that is no trouble, and no proof that there are none.
+        do { (pages, whole) = try await browse("FEmusic_liked_albums", most: 200) } catch ServiceProblem.unreadable { return Remote([], isComplete: false) }
+        var known = Set<String>()
+        let found = pages.flatMap(\.items).compactMap(YouTubeSound.album).filter { $0.id.hasPrefix("MPREb") && known.insert($0.id).inserted }
+        // YouTube has no word for a change: an album that was read whole is read for good.
+        return Remote(found.map { RemotePlaylist(id: $0.id, name: $0.title, artURL: $0.cover, revision: "album") }, isComplete: whole && pages.allSatisfy { !$0.shelves.isEmpty })
+    }
+
+    private func tracks(ofAlbum id: String) async throws -> Remote<RemoteTrack> {
+        guard let page = YouTubeSound.albumPage(try await fetch(["browseId": id]), id: id), !page.songs.isEmpty else { throw ServiceProblem.unreadable }
+        return Remote(page.songs, isComplete: true)
+    }
+
     public func likedSongs() async throws -> Remote<RemoteTrack> { try await tracks(of: "LM") }
     public func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> { try await tracks(of: "LM", from: place, keep: keep) }
     public func tracks(of playlist: String) async throws -> Remote<RemoteTrack> { try await tracks(of: playlist, from: nil) { _ in } }
 
     /// A playlist's songs. A radio never ends: only its first page (about 100 songs) is read.
     public func tracks(of playlist: String, from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> {
+        if playlist.hasPrefix("MPREb") { return try await tracks(ofAlbum: playlist) }
         let isRadio = playlist.hasPrefix("RD")
         var (now, page) = try await open("VL" + playlist, from: isRadio ? nil : place), seen = Set<String>()
         while true {

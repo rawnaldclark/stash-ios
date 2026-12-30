@@ -16,8 +16,9 @@ struct SaveToPlaylistSheet: View {
     private static let searchFrom = 8
 
     var body: some View {
-        let searches = sync.own.count >= Self.searchFrom, wanted = searches ? query.trimmingCharacters(in: .whitespaces) : ""
-        let shown = sync.own.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.filter { wanted.isEmpty || $0.name.localizedStandardContains(wanted) }
+        let own = sync.own.filter { !$0.isAlbum }
+        let searches = own.count >= Self.searchFrom, wanted = searches ? query.trimmingCharacters(in: .whitespaces) : ""
+        let shown = own.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.filter { wanted.isEmpty || $0.name.localizedStandardContains(wanted) }
         VStack(spacing: 0) {
             HStack {
                 Text("Save to Playlist").stashFont(.title).accessibilityAddTraits(.isHeader)

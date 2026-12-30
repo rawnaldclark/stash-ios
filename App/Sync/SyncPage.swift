@@ -262,7 +262,8 @@ struct SyncPage: View {
     private func card(_ service: Service) -> some View {
         let mine = sync.playlists(of: service)
         let own = mine.filter { $0.kind == .playlist }, mixes = mine.filter { $0.kind == .mix }
-        let line = counted(own.count, "playlist", "playlists") + " · " + counted(mixes.count, "mix", "mixes")
+        let albums = mine.count { $0.kind == .album }
+        let line = counted(own.count, "playlist", "playlists") + " · " + counted(mixes.count, "mix", "mixes") + (albums > 0 ? " · " + counted(albums, "album", "albums") : "")
         return VStack(alignment: .leading, spacing: 10) {
             mosaic((own + mixes).compactMap(\.artURL))
             VStack(alignment: .leading, spacing: 2) {

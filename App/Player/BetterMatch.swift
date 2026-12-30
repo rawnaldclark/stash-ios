@@ -62,7 +62,7 @@ final class BetterMatch {
     private(set) var picking: String?
 
     let search: VersionSearch
-    @ObservationIgnored private let player: Player, library: Library, streams: Streams
+    private let player: Player, library: Library, streams: Streams
     /// A listen before the pick.
     let preview: VersionPreview
 
@@ -147,7 +147,7 @@ final class VersionPreview {
     /// The one that is being found.
     private(set) var loading: String?
 
-    @ObservationIgnored private let player: Player, library: Library, streams: Streams
+    private let player: Player, library: Library, streams: Streams
     @ObservationIgnored private var music: RecapMusic?
     @ObservationIgnored private var tried: Int64 = 0
 

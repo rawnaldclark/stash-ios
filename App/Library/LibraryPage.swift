@@ -57,6 +57,7 @@ struct LibraryPage: View {
     @State private var opened: SongGroup?
     @State private var openedPlaylist: Playlist?
     @State private var openedMix: Mix?
+    @State private var removing: SavedAlbum?
     @FocusState private var typing: Bool
 
     private var filter: SongFilter { SongFilter.offered(isOnline: streams.isOnline).contains(pickedFilter) ? pickedFilter : .all }
@@ -86,7 +87,9 @@ struct LibraryPage: View {
             let everyone = found.byArtist().sorted(by: want.sorts.artists, facts)
             artists = everyone.filter { $0.tracks.count > 1 }
             singles = everyone.filter { $0.tracks.count == 1 }
-            albums = found.byAlbum().sorted(by: want.sorts.albums, facts)
+            // Only what is saved whole (Android's SavedAlbums): songs that name the same album are none.
+            let byID = Dictionary(want.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            albums = SavedAlbum.cards(want.albums, isOnline: want.isOnline).filter { $0.matches(want.query) }.map { SongGroup($0, songs: byID) }.sorted(by: want.sorts.albums, facts)
             if want.filter == .flac { rates = want.tracks.rates(facts) }
         }
     }
@@ -96,13 +99,13 @@ struct LibraryPage: View {
         func has(_ sort: SongSort) -> Bool { [songs, liked, artists, albums].contains(sort) }
     }
     private struct Wanted: Equatable, Sendable {
-        let tracks: [Track], serviceLikes: [Int64], query: String, sorts: Sorts, filter: SongFilter, rate: Int?
+        let tracks: [Track], serviceLikes: [Int64], query: String, sorts: Sorts, filter: SongFilter, rate: Int?, albums: [SavedAlbum], isOnline: Bool
         /// Counts the plays and the genres that came in, while an order goes by them.
         let changes: Int
     }
     private var wanted: Wanted {
         let sorts = Sorts(songs: songSort, liked: likedSort, artists: artistSort, albums: albumSort)
-        return Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sorts: sorts, filter: filter, rate: rate,
+        return Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sorts: sorts, filter: filter, rate: rate, albums: sync.albums, isOnline: streams.isOnline,
                       changes: sorts.has(.recentlyPlayed) || songSort == .genre ? listening.changes : 0)
     }
 
@@ -160,6 +163,11 @@ struct LibraryPage: View {
         .navigationDestination(item: $opened) { GroupPage(group: $0) }
         .navigationDestination(item: $openedPlaylist) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
+        .confirmationDialog("Remove this album?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, titleVisibility: .visible, presenting: removing) { album in
+            Button("Remove Album", role: .destructive) {
+                Task { library.message = await sync.forget(album) ? "\(album.playlist.name) was removed from your albums" : "That couldn't be saved." }
+            }
+        } message: { album in Text("\(album.playlist.name) leaves your library here. Its downloads stay, and nothing changes on Spotify or YouTube Music.") }
         .navigationDestination(item: $source) { LinkPage(source: $0) }
         .sheet(isPresented: $isSorting) { sortSheet }
         .sheet(isPresented: $isPasting) { PasteLinkSheet { source = .link($0) }.stashTheme() }
@@ -321,7 +329,7 @@ struct LibraryPage: View {
             }
         case .playlists: playlists
         case .artists: groups(lists.artists, none: "No artists yet", singles: lists.singles)
-        case .albums: groups(lists.albums, none: "No albums yet")
+        case .albums: albums(lists.albums)
         }
     }
 
@@ -339,6 +347,26 @@ struct LibraryPage: View {
             List {
                 ForEach(own) { mix in Button { openedMix = mix } label: { MixRow(mix: mix) }.songRow() }
                 ForEach(shown) { playlist in PlaylistRow(playlist: playlist) { openedPlaylist = playlist } }
+            }
+            .stashList()
+        }
+    }
+
+    /// A saved album opens as the playlist it is kept as.
+    @ViewBuilder private func albums(_ groups: [SongGroup]) -> some View {
+        if groups.isEmpty {
+            if !query.isEmpty { empty } else {
+                nothing("No albums yet", streams.isOnline ? "Tap Save on an album's page, or save it on Spotify or YouTube Music and sync." : "Saved albums show up here once all of their songs are on this phone.")
+            }
+        } else {
+            List {
+                ForEach(groups) { group in
+                    if let album = sync.albums.first(where: { String($0.id) == group.id }) {
+                        Button { openedPlaylist = album.playlist } label: { GroupRow(group: group) }
+                            .contextMenu { Button("Remove Album", systemImage: "trash", role: .destructive) { removing = album } }
+                            .songRow()
+                    }
+                }
             }
             .stashList()
         }
