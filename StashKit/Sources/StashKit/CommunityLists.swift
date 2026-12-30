@@ -81,7 +81,10 @@ public enum CommunityAge {
 
 extension CommunityPost {
     /// A piece of a sentence: a name, which is bright, or what stands between names.
-    public struct Piece: Equatable, Sendable { public let text: String, isName: Bool }
+    public struct Piece: Equatable, Sendable {
+        public let text: String, isName: Bool
+        public init(text: String, isName: Bool) { (self.text, self.isName) = (text, isName) }
+    }
 
     /// "Maya made Late night drive".
     public var sentence: [Piece] {
