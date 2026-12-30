@@ -20,8 +20,8 @@ public struct Lossless: Sendable {
 /// picked, else on YouTube (Android's StreamSourceRegistry, with the sources an iPhone has).
 public actor StreamFinder {
     private let tidal: Lossless?
-    /// YouTube's file for a song.
-    private let youtube: @Sendable (SyncedSong) async throws -> SoundFile
+    /// YouTube's file for a song; [again]: another than before, which stopped working.
+    private let youtube: @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile
     private let send: Send
     public nonisolated let cache: SongCache
     private let now: @Sendable () -> Date
@@ -34,7 +34,7 @@ public actor StreamFinder {
     /// Songs whose sound from Tidal can't be read, or is only a sample.
     private var unreadable = Set<String>()
 
-    public init(tidal: Lossless?, youtube: @escaping @Sendable (SyncedSong) async throws -> SoundFile, send: @escaping Send, cache: SongCache,
+    public init(tidal: Lossless?, youtube: @escaping @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile, send: @escaping Send, cache: SongCache,
                 patience: Double = 45, now: @escaping @Sendable () -> Date = { Date() }) {
         self.tidal = tidal; self.youtube = youtube; self.send = send; self.cache = cache; self.patience = patience; self.now = now
     }
@@ -112,8 +112,9 @@ public actor StreamFinder {
             }
         }
         do {
-            let file = try await youtube(song)
-            let found = FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC"), key: name + ".youtube",
+            let file = try await youtube(song, again)
+            // Another app's may be another file: parts of two don't fit together.
+            let found = FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC"), key: name + ".youtube" + (file.length.map { "-\($0)" } ?? ""),
                                    settles: isSettled ? SongCache.rank(choice) : 0)
             given[name] = (found, choice, now())
             return found

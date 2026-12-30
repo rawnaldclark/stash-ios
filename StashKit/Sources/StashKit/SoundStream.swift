@@ -365,15 +365,16 @@ public actor SoundStream {
             return data
         }
         let range = plan.parts[n].bytes
-        var waits = retryAfter
+        var waits = retryAfter, used: FoundSound?, isShort = false
         while true {
             do {
-                let data: Data
-                switch try await self.found().place {
+                let data: Data, now = try await self.found()
+                used = now
+                switch now.place {
                 case .file(let url, _):
                     guard let range else { throw UnknownSound("another kind of sound than before") }
                     data = try await fetch(url, range)
-                    guard data.count == range.count else { throw URLError(.networkConnectionLost) }
+                    guard data.count == range.count else { throw CutShort() }
                 case .pieces(let dash):
                     guard range == nil, dash.pieces.count == plan.parts.count else { throw UnknownSound("another kind of sound than before") }
                     data = try await fetch(dash.pieces[n], nil)
@@ -383,10 +384,17 @@ public actor SoundStream {
             } catch {
                 try Task.checkCancellation()
                 if error is UnknownSound { throw error }
-                if case .refused(let status)? = error as? ServiceProblem, [401, 403, 404, 410].contains(status) {
-                    // The address no longer works.
-                    guard searches < 3 else { throw error }
-                    found = nil
+                // An answer that ends early, twice: the address has no more of the song than that. A network that is gone says so itself.
+                let isCut = error is CutShort && (isShort || waits.isEmpty)
+                isShort = error is CutShort
+                let isRefused = if case .refused(let status)? = error as? ServiceProblem { [401, 403, 404, 410].contains(status) } else { false }
+                if isRefused || isCut {
+                    // The address no longer works. Another part may have seen that already.
+                    if let used, found == used {
+                        guard searches < 4 else { throw isCut ? UnknownSound("a file that is cut off") : error }
+                        found = nil
+                    }
+                    isShort = false
                     continue
                 }
                 guard !waits.isEmpty else { throw error }
@@ -394,6 +402,9 @@ public actor SoundStream {
             }
         }
     }
+
+    /// Fewer bytes than were asked for, and no word of trouble.
+    private struct CutShort: Error {}
 
     private var finding: Task<FoundSound, any Error>?
 

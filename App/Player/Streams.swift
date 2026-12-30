@@ -71,7 +71,7 @@ final class Streams {
         cacheLimit = limit
         self.finder = finder ?? {
             let youtube = YouTubeSound(send: Downloads.youTube)
-            return StreamFinder(tidal: source, youtube: { try await youtube.file(of: youtube.video(of: $0)) }, send: Downloads.plain,
+            return StreamFinder(tidal: source, youtube: { try await youtube.file(of: youtube.video(of: $0), again: $1) }, send: Downloads.plain,
                                 cache: SongCache(folder: .cachesDirectory.appending(path: "Songs"), limit: limit << 20))
         }()
         guard watchesNetwork else { return }

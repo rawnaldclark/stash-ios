@@ -44,11 +44,54 @@ final class StreamFinderTests: XCTestCase {
         let aac = try fixture("frag.m4a"), server = FileServer(["/flac": try fixture("flacplain.mp4"), "/aac": aac]), sources = sources, clock = clock, resets = clock.now.addingTimeInterval(3600)
         let tidal = Lossless(find: { try await sources.find($0) }, sound: { try await sources.sound($1) }, pieces: { _ in "" },
                              allowance: { _ in Allowance(used: spent ? 300 : 1, limit: 300, resetsAt: resets) })
-        return (StreamFinder(tidal: tidal, youtube: { _ in try await sources.file(aac.count) }, send: server.send, cache: SongCache(folder: folder, limit: limit), now: { clock.now }), server)
+        return (StreamFinder(tidal: tidal, youtube: { _, _ in try await sources.file(aac.count) }, send: server.send, cache: SongCache(folder: folder, limit: limit), now: { clock.now }), server)
     }
 
     private func song(_ id: String = "s1", _ ms: Int = 20_000) -> SyncedSong {
         SyncedSong(id: 7, service: "spotify", song: RemoteTrack(id: id, title: "Song", artists: ["Someone"], album: "", durationMs: ms), trackID: nil)
+    }
+
+    /// YouTube's own apps, each with an address of its own for the song, and the server that has the file.
+    private func youTube(_ paths: [String: String], _ server: FileServer, length: Int) -> StreamFinder {
+        let youtube = YouTubeSound(send: { request in
+            guard request.url!.path.hasSuffix("/player") else { return try await server.send(request) }
+            let name = JSON(request.httpBody ?? Data())?["context"]?["client"]?["clientName"]?.text ?? ""
+            let answer = paths[name].map { #"{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":130000,"url":"https://s.invalid\#($0)","contentLength":"\#(length)"}]}}"# }
+                ?? #"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot"}}"#
+            return (Data(answer.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        })
+        return StreamFinder(tidal: nil, youtube: { try await youtube.file(of: youtube.video(of: $0), again: $1) }, send: server.send, cache: SongCache(folder: folder, limit: 100 << 20))
+    }
+
+    /// stash-desktop #93: songs that stop after a minute, because the address gives the front of the file and no more. The next app's has all of it.
+    func testAnAddressThatGivesOnlyTheFrontOfASong() async throws {
+        let file = try Data(contentsOf: XCTUnwrap(Bundle.module.resourceURL).appendingPathComponent("Fixtures/stream/frag.m4a"))
+        let apps = ["IOS_PRODUCER": "/producer", "VISIONOS": "/vision"]
+        let song = SyncedSong(id: 7, service: "youtubeMusic", song: RemoteTrack(id: "dQw4w9WgXcQ", title: "Song", artists: ["Someone"], album: "", durationMs: 20_000), trackID: nil)
+        func played(_ finder: StreamFinder) async throws -> Int {
+            let stream = try await finder.stream(song, DownloadChoice(quality: .youtube))
+            var count = 0
+            while let chunk = try await stream.next() { count += chunk.count }
+            await stream.close()
+            return count
+        }
+        for (isRefused, givesLast) in [(true, false), (true, true), (false, false), (false, true)] {
+            try? FileManager.default.removeItem(at: folder)
+            let server = FileServer(["/producer": file, "/vision": file])
+            server.end("/producer", at: 1 << 16, isRefused: isRefused, givesLast: givesLast)
+            let count = try await played(youTube(apps, server, length: file.count))
+            XCTAssertEqual(count, 882_000, accuracy: 1024, "\(isRefused) \(givesLast)")
+            let sound = server.requests.filter { $0.range != "bytes=\(file.count - 1)-" }.map(\.path)
+            if isRefused, !givesLast { XCTAssertEqual(Set(sound), ["/vision"], "its last byte is asked for first, so that address is never played") }
+            XCTAssertEqual(sound.last, "/vision")
+            // Nobody has more of it than that: then it says so, and isn't taken for a network that is gone.
+            try? FileManager.default.removeItem(at: folder)
+            server.end("/vision", at: 1 << 16, isRefused: isRefused, givesLast: givesLast)
+            do {
+                _ = try await played(youTube(apps, server, length: file.count))
+                XCTFail("it can't be all there")
+            } catch { XCTAssertFalse(error is URLError, "\(error)") }
+        }
     }
 
     private func playedThrough(_ stream: SoundStream) async throws {

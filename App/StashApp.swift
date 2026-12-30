@@ -248,7 +248,7 @@ enum DebugLaunch {
         silence.frameLength = silence.frameCapacity
         try? AVAudioFile(forWriting: file, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]).write(from: silence)
         let sound = (try? Data(contentsOf: file)) ?? Data()
-        let finder = StreamFinder(tidal: nil, youtube: { _ in SoundFile(url: URL(string: "https://stash.invalid/silence")!, length: sound.count) }, send: { request in
+        let finder = StreamFinder(tidal: nil, youtube: { _, _ in SoundFile(url: URL(string: "https://stash.invalid/silence")!, length: sound.count) }, send: { request in
             let bounds = request.value(forHTTPHeaderField: "Range")?.dropFirst(6).split(separator: "-").compactMap { Int($0) } ?? [0, sound.count - 1]
             return (sound.subdata(in: bounds[0]..<min(bounds[1] + 1, sound.count)), HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: nil, headerFields: nil)!)
         }, cache: SongCache(folder: .temporaryDirectory.appending(path: "Songs"), limit: 500 << 20))
