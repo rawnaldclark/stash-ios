@@ -56,6 +56,7 @@ struct Shell: View {
         .onChange(of: Listening(song: player.current?.id, isWatched: playerOpen, isOnScreen: scene == .active), initial: true) { _, now in
             lyrics.follow(player.current, isWatched: now.isWatched, isOnScreen: now.isOnScreen)
         }
+        .onChange(of: player.speed, initial: true) { _, now in lyrics.speed = now }
         .sheet(isPresented: $queueOpen) { QueueSheet().followsAlbum(of: player).stashTheme() }
         // On a view of its own: one view shows one sheet.
         .background {

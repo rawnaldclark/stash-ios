@@ -16,6 +16,8 @@ final class Player {
     private(set) var duration = 0.0
     /// What the playing song's sound is, when it streams.
     private(set) var about: SoundAbout?
+    /// How fast it plays, at the same pitch: 1 is as it was made. It holds until Stash is closed, as on Android.
+    private(set) var speed = 1.0
 
     var current: Track? { queue.current?.track }
 
@@ -23,6 +25,9 @@ final class Player {
     @ObservationIgnored private let streams: Streams?
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let node = AVAudioPlayerNode()
+    /// Between the two while the speed isn't 1. At 1 the sound goes past it, untouched.
+    @ObservationIgnored private let stretch = AVAudioUnitTimePitch()
+    @ObservationIgnored private var isStretched = false
     @ObservationIgnored private var sounding: Voice?
     @ObservationIgnored private var handedOver: Voice?
     /// The song that streams next, being found while this one still plays.
@@ -121,6 +126,7 @@ final class Player {
         self.streams = streams
         self.rule = rule
         engine.attach(node)
+        engine.attach(stretch)
         engine.connect(node, to: engine.mainMixerNode, format: nil)
         listen()
         takeRemoteCommands()
@@ -203,6 +209,20 @@ final class Player {
     /// 1 is what the listener set the phone to: the sleep timer goes down from there. A song that is loaded meanwhile keeps to it.
     func setVolume(_ volume: Float) { engine.mainMixerNode.outputVolume = volume }
     var volume: Float { engine.mainMixerNode.outputVolume }
+
+    func setSpeed(_ wanted: Double) {
+        let wanted = min(max(wanted, PlaybackSpeed.range.lowerBound), PlaybackSpeed.range.upperBound)
+        guard wanted != speed else { return }
+        // What was heard until now was heard at the speed it had.
+        hear()
+        let place = now()
+        speed = wanted
+        stretch.rate = Float(wanted)
+        // The way through the engine changes only between 1 and any other.
+        if sounding != nil, isStretched != (wanted != 1) { seek(to: place) } else { publish() }
+    }
+    /// Song that has to be ready, for as many seconds as [seconds] at this speed. Slower than 1, a second of song lasts longer anyway.
+    private func ready(_ seconds: Double) -> Double { seconds * max(1, speed) }
 
     func next() { if queue.advance(skipping: true) { load(playing: isPlaying) } }
 
@@ -317,7 +337,14 @@ final class Player {
     }
 
     private func connect(_ format: AVAudioFormat) {
-        if node.outputFormat(forBus: 0) != format { engine.connect(node, to: engine.mainMixerNode, format: format) }
+        guard node.outputFormat(forBus: 0) != format || isStretched != (speed != 1) else { return }
+        isStretched = speed != 1
+        engine.disconnectNodeOutput(node)
+        engine.disconnectNodeOutput(stretch)
+        if isStretched {
+            engine.connect(node, to: stretch, format: format)
+            engine.connect(stretch, to: engine.mainMixerNode, format: format)
+        } else { engine.connect(node, to: engine.mainMixerNode, format: format) }
     }
 
     /// The audio session and the engine, ready to play. In the background they also keep Stash going while a stream is fetched.
@@ -385,16 +412,16 @@ final class Player {
         guard handedOver == nil, let sounding, let next = queue.following() else { return }
         let left = duration - position, track = library.current(next.track), nodeStart = sounding.nodeStart + sounding.given
         if track.isHere {
-            guard left < 5, sounding.isWhole, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0, file.processingFormat == sounding.format else { return }
+            guard left < ready(5), sounding.isWhole, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0, file.processingFormat == sounding.format else { return }
             let voice = Voice(next.id, sounding.format, start: 0, length: file.length, nodeStart: nodeStart)
             handedOver = voice
             schedule(file, voice)
-        } else if left < 25, let streams {
+        } else if left < ready(25), let streams {
             if ahead?.id != next.id || ahead?.track != track.id {
                 dropAhead()
                 ahead = Ahead(next.id, track, streams)
             }
-            guard left < 12, sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
+            guard left < ready(12), sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
             ahead = nil
             let voice = Voice(next.id, sounding.format, start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
             handedOver = voice
@@ -489,7 +516,7 @@ final class Player {
                     }
                     held = next.buffer
                     goOn()
-                    while left(in: voice) > 20 {
+                    while left(in: voice) > ready(20) {
                         try await Task.sleep(for: .milliseconds(500))
                         guard generation == self.generation else { return }
                     }
@@ -521,7 +548,7 @@ final class Player {
         return Double(voice.nodeStart + voice.given - at) / rate
     }
 
-    private var hasEnough: Bool { sounding.map { $0.isWhole || left(in: $0) >= enough } ?? false }
+    private var hasEnough: Bool { sounding.map { $0.isWhole || left(in: $0) >= ready(enough) } ?? false }
 
     /// More has come in: a song that waited for it plays.
     private func goOn() {
@@ -536,7 +563,7 @@ final class Player {
 
     /// The engine is about to run out of a song that streams: it waits until there is enough again.
     private func watch() {
-        guard let sounding, !isBuffering, !sounding.isWhole, left(in: sounding) < 0.25 else { return }
+        guard let sounding, !isBuffering, !sounding.isWhole, left(in: sounding) < ready(0.25) else { return }
         // The node counts on while it has nothing to play: what comes next begins where it is then.
         if let time = node.lastRenderTime, time.isSampleTimeValid, let played = node.playerTime(forNodeTime: time) {
             sounding.nodeStart += max(0, played.sampleTime - sounding.nodeStart - sounding.given)
@@ -590,7 +617,8 @@ final class Player {
             library.onStart(entry.track, duration)
         }
         guard let since = soundsSince, hearing != nil else { return }
-        if hearing?.listen.sounded(time - since) == true, let listen = hearing?.listen {
+        // In seconds of the song, as on Android: at twice the speed twice as many.
+        if hearing?.listen.sounded((time - since) * speed) == true, let listen = hearing?.listen {
             hearing?.play = library.add(listen)
             hearing?.written = listen.heard
         }
@@ -722,7 +750,8 @@ final class Player {
             MPMediaItemPropertyAlbumTitle: track.album,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isBuffering ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isBuffering ? speed : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
         ]
         if let name = track.artName { if let image = Covers.shared.load(name, side: 600) { info[MPMediaItemPropertyArtwork] = Self.artwork(image) } } else if let url = track.stream?.artURL {
             if let image = RemoteCovers.shared.remembered(url, side: 600) { info[MPMediaItemPropertyArtwork] = Self.artwork(image) } else {

@@ -32,8 +32,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 1. **Playlists made in Stash (built).** Make, rename and remove one; "Save to Playlist" in every song's menu, in Search and in the player. Unlike on Android, taking a song out of one
    never deletes its file, and songs can't be saved to a service's playlist: the next sync would take them out again.
 2. **Sleep timer (built).** The moon beside the song's title: after a time, or at the end of the song. The music goes quiet over seven seconds, then pauses.
+3. **Playback speed (built).** In the player's menu: from 0.1 to 4 times, at the same pitch, until Stash is closed. At the normal speed the sound goes through the same engine as before.
 
-Later: sound (equalizer, crossfade, loudness, speed), Full art and the song menu, radio, new releases, Stash Bot, History and stats, Community and
+Later: sound (equalizer, crossfade, loudness, tuning), Full art and the song menu, radio, new releases, Stash Bot, History and stats, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 

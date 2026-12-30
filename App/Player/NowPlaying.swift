@@ -15,6 +15,8 @@ struct NowPlaying: View {
     @State private var pull: CGFloat = 0
     /// The words stand where the cover was.
     @State private var isReading = NowPlaying.opensReading
+    /// `-ask speed`: for the screenshots.
+    @State private var isSettingSpeed = UserDefaults.standard.string(forKey: "ask") == "speed"
 
     var body: some View {
         if let queued = player.current {
@@ -39,12 +41,14 @@ struct NowPlaying: View {
             .gesture(pullDown)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { isReading ? read(false) : close() }
+            .sheet(isPresented: $isSettingSpeed) { SpeedSheet().followsAlbum(of: player).stashTheme() }
         }
     }
 
     /// What Android has in this menu, as far as the iPhone can do it.
     @ViewBuilder private func actions(_ track: Track) -> some View {
         SaveButton { sync.saving = track }
+        Button(player.speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(player.speed))", systemImage: "gauge.with.dots.needle.67percent") { isSettingSpeed = true }
         if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
     }
 

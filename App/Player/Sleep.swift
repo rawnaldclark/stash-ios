@@ -38,7 +38,7 @@ final class Sleep {
             while !Task.isCancelled, let self {
                 // The listener has gone on to another song.
                 guard player.queue.current?.id == song else { return state = .off }
-                let left = player.duration - player.heard
+                let left = (player.duration - player.heard) / player.speed
                 // Quiet just before the end: a moment too late and the next song has begun.
                 if player.isPlaying, !player.isBuffering, player.duration > 0, left <= fade { return await goQuiet(over: max(0, left - 0.15)) }
                 try? await Task.sleep(for: .milliseconds(200))

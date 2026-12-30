@@ -148,6 +148,7 @@ xcrun simctl ui "$PHONE" appearance dark
 shot dark-player-sleep 6 -tab library -demo YES -sheet player -sleep 65
 shot dark-sleep 6 -tab library -demo YES -sheet player -sleep 65 -ask sleep
 shot dark-lyrics-sleep 6 -tab library -demo YES -sheet player -sleep 65 -lyrics words -reading YES
+shot dark-speed 6 -tab library -demo YES -sheet player -ask speed
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark
 shot dark-save 7 -tab library -demo YES -own save

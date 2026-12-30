@@ -146,7 +146,9 @@ final class LyricsModel {
     // MARK: The clock
 
     /// Which moment of its words the song is at, [heard] seconds into it.
-    func clock(_ heard: Double) -> Int { Lyrics.clock(max(0, heard - delay), offsets: offset, outputOffset) }
+    func clock(_ heard: Double) -> Int { Lyrics.clock(max(0, heard - delay * speed), offsets: offset, outputOffset) }
+    /// How fast the song plays: in the time the sound takes to the ear, more of it goes by.
+    @ObservationIgnored var speed = 1.0
     /// Where the song has to go for the line that begins at [ms].
     func seek(to ms: Int) -> Double { Lyrics.seek(to: ms, offsets: offset, outputOffset) }
 
