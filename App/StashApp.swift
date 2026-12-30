@@ -24,6 +24,7 @@ struct StashApp: App {
     @State private var lyrics: LyricsModel
     @State private var scrobbling: Scrobbling
     @State private var search: Search
+    @State private var moods: Moods
     @State private var pages: Pages
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -135,6 +136,12 @@ struct StashApp: App {
         let search = Search(catalog: .youTube(send: Downloads.youTube))
         #endif
         _search = State(initialValue: search)
+        #if DEBUG
+        let moods = DebugLaunch.moods(streams) ?? .built(streams)
+        #else
+        let moods = Moods.built(streams)
+        #endif
+        _moods = State(initialValue: moods)
         _pages = State(initialValue: Pages(library: library, catalog: search.catalog, links: StashLinks(send: Journal.shared.noting("links", Downloads.plain))) { streams.isOnline })
         #if DEBUG
         _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
@@ -184,6 +191,7 @@ struct StashApp: App {
             downloadSettings.read()
             streams.read()
             search.read()
+            moods.read()
             sound.read()
             crossfading.read()
             evenness.open()
@@ -223,6 +231,7 @@ struct StashApp: App {
                 .environment(lyrics)
                 .environment(scrobbling)
                 .environment(search)
+                .environment(moods)
                 .environment(pages)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -403,6 +412,31 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         let how = UserDefaults.standard.string(forKey: "lyrics") ?? "none"
         return LyricsModel(output: { (LyricsModel.Output(key: "pretend", name: "Studio headphones"), delay: 0) }) { PretendLyrics(how: how) }
+    }
+
+    /// `-moods YES`: made-up moods and genres. Without it there are none: no screenshot and no test may ask the real YouTube.
+    static func moods(_ streams: Streams) -> Moods? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "moods") else { return Moods(book: nil, streams: streams) }
+        func tiles(_ titles: [String], _ colors: [UInt32]) -> [MoodTile] { titles.enumerated().map { MoodTile(title: $1, params: $1, color: 0xFF00_0000 | colors[$0 % colors.count]) } }
+        let colors: [UInt32] = [0xA4DEFF, 0xFFB100, 0x4CAF50, 0xE53935, 0x8E24AA, 0x00897B]
+        let grids = MoodGrids(moods: tiles(["Chill", "Commute", "Energize", "Feel good", "Focus", "Party", "Romance", "Sleep", "Workout"], colors),
+                              genres: tiles(["African", "Country & Americana", "Folk & acoustic", "Hip-hop", "Indie & alternative", "Rock", "Songwriters"], colors.reversed()))
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return Moods(book: MoodBook(folder: folder, grids: { grids }, page: { tile in
+            let first = tile.title.count
+            func cards(_ names: [String], _ by: String, _ kind: String, _ page: String) -> [FoundAlbum] {
+                names.enumerated().map { n, name in FoundAlbum(id: "\(page)pretend\(n)", title: name, artist: by, cover: PretendService.art(first * 5 + n), kind: kind) }
+            }
+            let lists = cards(["\(tile.title) classics", "Late and quiet", "Open windows"], "YouTube Music", "Playlist", "VL")
+            guard grids.genres.contains(tile) else { return MoodPage(title: tile.title, shelves: [MoodShelf(title: "Slow mornings", cards: lists), MoodShelf(title: "Unwind", cards: lists.reversed())]) }
+            let songs = ["Glass Hours", "Signal Fire", "Quiet Machines", "Half Light"].enumerated().map { n, name in
+                RemoteTrack(id: "pretendsng\(n + 2)", title: name, artists: ["Marlow Vane"], album: "Switchboard", artURL: PretendService.art(first + n), durationMs: 200_000)
+            }
+            return MoodPage(title: tile.title, shelves: [MoodShelf(title: "Songs", songs: songs), MoodShelf(title: "Featured playlists", cards: lists),
+                                                         MoodShelf(title: "Albums", cards: cards(["Switchboard", "Night Drive"], "Marlow Vane", "Album", "MPREb_"))])
+        }), streams: streams)
     }
 
     /// A made-up catalogue: no screenshot may ask the real YouTube.

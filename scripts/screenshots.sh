@@ -111,6 +111,9 @@ shot dark-player-online 10 -tab library -accounts YES -connected YES -pretend YE
 shot dark-playlist-online 9 -tab library -chip playlists -playlist 'Quiet Hours' -accounts YES -connected YES -pretend YES -online YES
 shot dark-search-online 6 -tab search -search 'marlow vane' -online YES
 shot dark-search-album-online 7 -tab search -search 'marlow vane' -album YES -online YES
+shot dark-moods 7 -tab search -moods YES -online YES
+shot dark-mood 7 -tab search -moods YES -online YES -mood 'Chill'
+shot dark-genre 7 -tab search -moods YES -online YES -mood 'Rock'
 shot dark-settings-playback 5 -tab settings -page playback -online YES
 shot dark-settings-storage 6 -tab settings -page storage -online YES
 shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless YES

@@ -159,7 +159,7 @@ final class Listening {
     func cards(_ playlists: [Playlist], _ mixes: Mixes, likes: [Int64]) -> [Card] {
         let lists = Dictionary(playlists.map { (String($0.id), $0) }, uniquingKeysWith: { a, _ in a }), made = Dictionary(mixes.all.map { (PlayedFrom.mix($0).id ?? "", $0) }, uniquingKeysWith: { a, _ in a })
         let found = Recent.cards(glance?.last ?? [], most: 40) { from in
-            from.kind == .playlist || from.kind == .mix ? from.id.map { lists[$0] != nil || made[$0] != nil } == true : true
+            from.kind == .playlist || from.kind == .mix ? from.page != nil || from.id.map { lists[$0] != nil || made[$0] != nil } == true : true
         }
         func line(_ count: Int) -> String { "Playlist · \(HeardWords.count(count, "song"))" }
         return Array(found.compactMap { one -> Card? in
@@ -174,6 +174,11 @@ final class Listening {
             case .playlist, .mix:
                 if let list = one.from.id.flatMap({ lists[$0] }) {
                     return Card(recent: one, track: track, title: list.name, line: line(list.count), covers: (glance?.covers[list.id] ?? []).compactMap { songs[$0] }, isList: true)
+                }
+                // One of YouTube Music's own, which was looked up.
+                if one.from.page != nil {
+                    let by = one.from.artist ?? ""
+                    return Card(recent: one, track: track, title: one.from.name ?? "Playlist", line: by.isEmpty ? "Playlist" : "Playlist · \(by)", covers: [track], isList: true)
                 }
                 guard let mix = one.from.id.flatMap({ made[$0] }) else { return nil }
                 return Card(recent: one, track: track, title: mix.name, line: line(mix.songs.count), covers: Self.covers(mixes.tracks(of: mix)), isList: true)
@@ -207,6 +212,7 @@ final class Listening {
             return library.songs.byAlbum().first { PlayedFrom.album($0.name, $0.artist ?? "").key == list.key }?.tracks.sorted(by: .album) ?? []
         case .liked: return library.songs.liked(and: sync.serviceLikes)
         case .playlist, .mix:
+            if let page = list.page { return isOnline ? library.file((try? await catalog.album(page))?.songs ?? []) : [] }
             if let mix = mixes.all.first(where: { PlayedFrom.mix($0).id == list.id }) { return mixes.tracks(of: mix) }
             guard let id = list.id.flatMap({ Int64($0) }) else { return [] }
             let found = await sync.songs(in: id), here = Dictionary(library.songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
