@@ -56,6 +56,8 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     Offline; a tile's two covers are read only when it is looked at, and never on mobile data with Data saver. Settings › Appearance has the switch.
 14. **Because you like (built).** Online, Home has up to three rows, each begun by a song that was played a lot or liked lately: what YouTube Music relates to it, mostly songs that weren't
     heard yet. Made anew each day, or after four songs. Android's rule and numbers, which follow Mochy Music's.
+15. **New from your artists (built).** Online, below those rows: this year's and last year's albums and singles of the ten artists heard most. Made once a day; each opens its page, and a
+    long press plays or queues it. Android's rule and numbers.
 
 Later: sound (tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
