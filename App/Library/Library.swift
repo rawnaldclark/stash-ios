@@ -118,11 +118,14 @@ final class Library {
 
     /// Told when a song has counted as played.
     @ObservationIgnored var onPlay: () -> Void = {}
+    /// Whether what plays is kept: the listener can pause that.
+    @ObservationIgnored var keepsPlays: () -> Bool = { true }
     /// Told when a song begins to sound, and how long it is in seconds.
     @ObservationIgnored var onStart: (Track, Double) -> Void = { _, _ in }
 
     /// Keeps a song that has been heard long enough to count, and returns the play's id.
     func add(_ listen: Listen) -> Int64? {
+        guard keepsPlays() else { return nil }
         let now = current(listen.track)
         var play: Int64?
         change {
@@ -145,7 +148,7 @@ final class Library {
     }
 
     /// The listener moved on before the song counted. Not worth a word when it can't be kept.
-    func skipped(_ listen: Listen, at position: Double) { try? store?.addSkip(of: current(listen.track), at: position, on: Date()) }
+    func skipped(_ listen: Listen, at position: Double) { if keepsPlays() { try? store?.addSkip(of: current(listen.track), at: position, on: Date()) } }
 
     /// Changes a song that streams. One that is liked is in the library from then on, wherever it was found.
     private func keep(_ track: Track, _ change: (inout Track) -> Void) {
@@ -165,6 +168,15 @@ final class Library {
         let here = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let known = Dictionary(((try? store.streams(filed.map(\.id))) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return filed.map { song in song.trackID.flatMap { here[$0] } ?? known[-song.id] ?? Track(streaming: song) }
+    }
+
+    /// Songs by their ids, those too that were only ever streamed.
+    func songs(_ ids: [Int64]) -> [Int64: Track] {
+        let wanted = Set(ids)
+        var found = Dictionary(songs.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let others = wanted.filter { $0 < 0 && found[$0] == nil }.map { -$0 }
+        if let store, !others.isEmpty { for track in (try? store.streams(others)) ?? [] { found[track.id] = track } }
+        return found
     }
 
     /// What a saved queue is put back from: the songs, and which of those that streamed have come to this phone since.

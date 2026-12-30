@@ -10,6 +10,7 @@ struct StashApp: App {
     @State private var sleep: Sleep
     @State private var sound: Sound
     @State private var stations: Stations
+    @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
     @State private var downloads: Downloads
@@ -63,8 +64,14 @@ struct StashApp: App {
         let mixes = Mixes.built(library, streams) { scrobbling.user }
         #endif
         _scrobbling = State(initialValue: scrobbling)
-        library.onStart = { scrobbling.started($0, seconds: $1) }
-        library.onPlay = { Task { await scrobbling.send() } }
+        let listening = Listening(library: library)
+        _listening = State(initialValue: listening)
+        library.keepsPlays = { !listening.isPaused }
+        library.onStart = { if !listening.isPaused { scrobbling.started($0, seconds: $1) } }
+        library.onPlay = {
+            listening.changed()
+            Task { await scrobbling.send() }
+        }
         library.onHeart = { scrobbling.hearted($0, $1) }
         _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
@@ -145,6 +152,7 @@ struct StashApp: App {
             lyrics.open()
             scrobbling.open()
             stations.open()
+            listening.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -153,6 +161,7 @@ struct StashApp: App {
             search.read()
             sound.read()
             stations.read()
+            listening.read()
             player.restore()
         }
         sync.openAgain = openAgain
@@ -169,6 +178,7 @@ struct StashApp: App {
                 .environment(sleep)
                 .environment(sound)
                 .environment(stations)
+                .environment(listening)
                 .environment(accounts)
                 .environment(sync)
                 .environment(downloads)
