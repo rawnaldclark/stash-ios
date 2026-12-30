@@ -96,14 +96,8 @@ extension YouTubeSound {
 }
 
 extension Sequence where Element == Track {
-    /// The library's own page of a song's artist: every song that act is credited on first.
-    public func page(ofArtist song: PageSong) -> SongGroup? {
-        let act = fold(song.act)
-        guard !act.isEmpty else { return nil }
-        let theirs = filter { fold($0.artist.firstArtist) == act }
-        guard let first = theirs.first(where: { fold($0.artist) == act }) ?? theirs.first else { return nil }
-        return SongGroup(id: act, name: first.artist.firstArtist, artist: nil, tracks: theirs)
-    }
+    /// The library's own page of a song's artist: every song they are credited on.
+    public func page(ofArtist song: PageSong) -> SongGroup? { songs(of: song.act) }
 
     /// The library's own page of a song's album.
     public func page(ofAlbum song: PageSong) -> SongGroup? {
