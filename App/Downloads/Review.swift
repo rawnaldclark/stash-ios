@@ -46,7 +46,7 @@ final class Review {
     let search: VersionSearch
     let preview: VersionPreview
 
-    @ObservationIgnored private let library: Library, downloads: Downloads
+    private let library: Library, downloads: Downloads
     @ObservationIgnored private var resyncing: Task<Void, Never>?
 
     init(source: VersionSource, player: Player, library: Library, streams: Streams, downloads: Downloads) {
