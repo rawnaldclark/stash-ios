@@ -63,8 +63,8 @@ public extension Sequence where Element == Track {
 
     /// Two artists' albums of one name are two albums.
     func byAlbum() -> [SongGroup] {
-        filter { !$0.album.isEmpty }.groups(key: { fold($0.album) + "\u{1}" + fold($0.artist) })
-            .map { SongGroup(id: $0.0, name: $0.1[0].album, artist: $0.1[0].artist, tracks: $0.1) }
+        filter { !$0.album.isEmpty }.groups(key: { fold($0.album) + "\u{1}" + fold($0.artist.firstArtist) })
+            .map { SongGroup(id: $0.0, name: $0.1[0].album, artist: $0.1[0].artist.firstArtist, tracks: $0.1) }
     }
 
     private func groups(key: (Track) -> String) -> [(String, [Track])] {
