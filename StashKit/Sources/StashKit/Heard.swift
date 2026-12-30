@@ -68,6 +68,8 @@ public struct Heard: Identifiable, Equatable, Sendable {
     public var latest: Date
     /// A song of the library that it is, or that it holds: for its cover, and to play it. Nil once that is gone.
     public var track: Int64?
+
+    static func id(ofSong title: String, _ artist: String) -> String { fold(title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + fold(artist.trimmingCharacters(in: .whitespaces)) }
 }
 
 /// What was listened to on some days, as Android's Your listening counts it.
@@ -262,7 +264,7 @@ public extension LibraryStore {
             FROM plays p LEFT JOIN songs s ON s.id = p.song_id WHERE p.local_day BETWEEN ? AND ? GROUP BY p.local_day, LOWER(p.title), LOWER(p.artist)
             HAVING COUNT(*) >= 3 ORDER BY COUNT(*) DESC, p.local_day DESC, MAX(p.started_at) DESC LIMIT 1
             """, Self.bounds(days)) { r in
-            (Heard(id: "", title: r.text(0) ?? "", artist: r.text(1) ?? "", plays: Int(r.int(3)), ms: Int(r.int(4)), latest: Date(timeIntervalSince1970: r.real(5) ?? 0), track: r.real(2).map { Int64($0) }),
+            (Heard(id: Heard.id(ofSong: r.text(0) ?? "", r.text(1) ?? ""), title: r.text(0) ?? "", artist: r.text(1) ?? "", plays: Int(r.int(3)), ms: Int(r.int(4)), latest: Date(timeIntervalSince1970: r.real(5) ?? 0), track: r.real(2).map { Int64($0) }),
              Int(r.int(6)))
         }.first
     }

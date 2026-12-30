@@ -16,6 +16,8 @@ public actor ListeningReader {
         public var streak = 0
         /// The most played song of the last 30 days.
         public var top: Heard?
+        /// "Your October so far"; nil while there are too few plays for a recap.
+        public var recap: RecapOffer?
     }
 
     /// The page of one span.
@@ -36,13 +38,15 @@ public actor ListeningReader {
         public var genres = Genres.Top()
         /// Some artists have genres already.
         public var hasGenres = false
+        /// The recap that goes with the span, and all there have been.
+        public var recap: RecapOffer?, pastRecaps: [Recaps.Past] = []
         /// The days go back to the first play.
         public var isAll = true
         /// Too little for lists and charts.
         public var isStart: Bool { all.plays < 10 }
     }
 
-    private let store: LibraryStore
+    let store: LibraryStore
 
     public init(path: String) throws { store = try LibraryStore(path: path) }
 
@@ -55,7 +59,7 @@ public actor ListeningReader {
         for id in Set(last.compactMap { $0.from.id.flatMap { Int64($0) } }) { covers[id] = try store.coverSongs(of: id) }
         return Glance(last: last, covers: covers, today: counts.first { $0.day == today }?.plays ?? 0, latest: latest.startedAt,
                       plays: week.plays, songs: week.songs.count, ms: week.ms, isAbout: week.isAbout, bars: Days.bars(counts, days, calendar), streak: Days.streak(counts, today: today)?.length ?? 0,
-                      top: try store.listened(Span.month.days(to: today, first: nil, calendar)).songs.first)
+                      top: try store.listened(Span.month.days(to: today, first: nil, calendar)).songs.first, recap: try offer(Recaps.onHome(today), today: today))
     }
 
     public func numbers(_ span: Span, today: Day, _ calendar: Calendar = .current) throws -> Numbers {
@@ -74,6 +78,7 @@ public actor ListeningReader {
             let known = Set(try store.listened(first...days.lowerBound - 1).songs.map(\.id)), new = n.all.songs.filter { !known.contains($0.id) }
             (n.new, n.bestNew) = (new.count, new.first)
         }
+        (n.recap, n.pastRecaps) = (try offer(Recaps.onPage(today, span), today: today), Recaps.past(counts, today: today))
         return n
     }
 
@@ -114,7 +119,7 @@ public enum HeardWords {
         return h == 0 ? "\(m) min" : m == 0 ? "\(grouped(h)) h" : "\(grouped(h)) h \(m) min"
     }
 
-    private static func grouped(_ n: Int) -> String {
+    public static func grouped(_ n: Int) -> String {
         let digits = Array(String(n))
         return digits.enumerated().map { ($0.offset > 0 && (digits.count - $0.offset) % 3 == 0 ? "," : "") + String($0.element) }.joined()
     }
