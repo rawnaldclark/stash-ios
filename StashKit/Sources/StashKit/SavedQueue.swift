@@ -8,6 +8,9 @@ public struct SavedQueue: Codable, Equatable, Sendable {
     var index: Int
     var isShuffled: Bool
     var repeatMode: String
+    /// The lists its songs came with, and which of them each song did. Not there in a queue that 0.2.0 kept.
+    var lists: [PlayedFrom]?
+    var list: [Int]?
 }
 
 extension SavedQueue {
@@ -18,8 +21,15 @@ extension SavedQueue {
 extension PlayQueue {
     public var saved: SavedQueue {
         let place = Dictionary(uniqueKeysWithValues: unshuffled.enumerated().map { ($1, $0) })
+        var lists: [PlayedFrom] = [], number: [PlayedFrom: Int] = [:]
+        let list = entries.map { entry in
+            if let known = number[entry.from] { return known }
+            lists.append(entry.from)
+            number[entry.from] = lists.count - 1
+            return lists.count - 1
+        }
         return SavedQueue(songs: entries.map(\.track.id), unshuffled: entries.map { place[$0.id] ?? 0 }, index: index,
-                          isShuffled: isShuffled, repeatMode: repeatMode.rawValue)
+                          isShuffled: isShuffled, repeatMode: repeatMode.rawValue, lists: lists, list: list)
     }
 
     /// Puts a saved queue back with the songs still in the library. `keptSong` is false when the one that was playing is gone. [files]: for
@@ -32,7 +42,8 @@ extension PlayQueue {
         var index = 0
         for (i, id) in saved.songs.enumerated() {
             if i == saved.index { index = entries.count }
-            if let track = known[id] { entries.append((Entry(track), saved.unshuffled[i])) }
+            let list = saved.list.flatMap { $0.indices.contains(i) ? $0[i] : nil }.flatMap { n in saved.lists.flatMap { $0.indices.contains(n) ? $0[n] : nil } }
+            if let track = known[id] { entries.append((Entry(track, from: list ?? .alone), saved.unshuffled[i])) }
         }
         guard !entries.isEmpty else { return nil }
         var queue = PlayQueue()

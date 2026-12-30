@@ -1,7 +1,8 @@
 #!/bin/bash
-# Gives beta 1 music in an iPhone simulator, puts this build over it and says what is still there: over_beta1.sh <beta 1's Stash.app> <this Stash.app>
+# Gives an older Stash music in an iPhone simulator, puts this build over it and says what is still there; then the older one over this, and this once more:
+# over.sh <the older Stash.app> <this Stash.app> <the older one's name>
 set -euo pipefail
-OLD=$1; NEW=$2; ID=app.stashfm.ios
+OLD=$1; NEW=$2; NAME=$3; ID=app.stashfm.ios
 HERE=$(cd "$(dirname "$0")" && pwd)
 PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl bootstatus "$PHONE" -b > /dev/null
@@ -38,5 +39,16 @@ run 10 -tab library
 kept after.txt
 # And its songs still play.
 run 8 -tab library -demo YES -sheet player
-echo "Beta 1 left: $(grep -c '^song' before.txt) songs, $(grep -c '^playlist' before.txt) playlists, $(grep -c '^in playlist' before.txt) entries in them, $(grep -cE '\.(mp3|flac|m4a)$' before.txt) files"
-if diff before.txt after.txt; then echo "All of it is there after the update"; else echo "::error::The update changed what beta 1 left"; exit 1; fi
+kept played.txt
+echo "$NAME left: $(grep -c '^song' before.txt) songs, $(grep -c '^playlist' before.txt) playlists, $(grep -c '^in playlist' before.txt) entries in them, $(grep -cE '\.(mp3|flac|m4a)$' before.txt) files"
+if diff before.txt after.txt; then echo "All of it is there after the update"; else echo "::error::The update changed what $NAME left"; exit 1; fi
+
+# The way back: the older one can't open a library that this build has opened. What matters is that it leaves it alone.
+xcrun simctl install "$PHONE" "$OLD"
+run 10 -tab library
+kept back.txt
+if diff played.txt back.txt; then echo "$NAME, put back over this build, leaves the library as it is"; else echo "::error::$NAME changed the library"; exit 1; fi
+xcrun simctl install "$PHONE" "$NEW"
+run 10 -tab library
+kept again.txt
+if diff played.txt again.txt; then echo "This build, once more over that, has all of it"; else echo "::error::Something is gone after going back and forth"; exit 1; fi

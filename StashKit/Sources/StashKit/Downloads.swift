@@ -29,7 +29,7 @@ extension LibraryStore {
         WHERE p.is_on = 1 AND p.is_gone = 0 AND s.track_id IS NULL AND NOT EXISTS (SELECT 1 FROM left_out o WHERE o.song_id = s.id)
             AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.service = p.service AND a.is_in = 0)
         """
-    private static let songColumns = "s.id, s.service, s.ref, s.title, s.artists, s.album, s.art_url, s.duration_ms, s.explicit, s.added_at, s.track_id"
+    static let songColumns = "s.id, s.service, s.ref, s.title, s.artists, s.album, s.art_url, s.duration_ms, s.explicit, s.added_at, s.track_id"
 
     /// The songs waiting, playlist by playlist in their own order. SQLite gives the columns beside MIN from its row: the first place.
     func waiting(limit: Int) throws -> [Download] {
@@ -99,9 +99,10 @@ extension LibraryStore {
     }
 
     /// Adds the file downloaded for [song]. Nil when the song has left the library meanwhile, or has its file already.
-    func finish(_ song: Int64, with track: Track, at date: Date) throws -> Track? {
+    func finish(_ song: Int64, with track: Track, from video: String? = nil, at date: Date) throws -> Track? {
         try db.transaction {
-            guard try db.query("SELECT 1 FROM songs WHERE id = ? AND track_id IS NULL", [.int(song)], { $0.int(0) }).first != nil else { return nil }
+            // Nor when it was blocked while it came in.
+            guard try db.query("SELECT 1 FROM songs WHERE id = ? AND track_id IS NULL", [.int(song)], { $0.int(0) }).first != nil, try !isBlocked(song, blocks()) else { return nil }
             var track = track
             _ = try db.query("SELECT added_at, liked_at, play_count FROM lost WHERE song_id = ?", [.int(song)]) { r in
                 track.addedAt = Date(timeIntervalSince1970: r.real(0) ?? 0)
@@ -115,8 +116,9 @@ extension LibraryStore {
                 added.playCount += plays
             }
             try handOver(song, to: added.id)
-            try db.run("UPDATE songs SET track_id = ?, downloaded_at = ? WHERE id = ?", [.int(added.id), .real(date.timeIntervalSince1970), .int(song)])
-            return added
+            try db.run("UPDATE songs SET track_id = ?, downloaded_at = ?, video = ? WHERE id = ?", [.int(added.id), .real(date.timeIntervalSince1970), video.map { .text($0) } ?? .null, .int(song)])
+            // By now the file wears what the listener had made of the song.
+            return try worn([added]).first
         }
     }
 
@@ -178,7 +180,7 @@ public actor DownloadQueue {
     /// linked on the way, not downloaded.
     public func next() throws -> Download? {
         while let found = try line(aside.count + 1).first(where: { !aside.contains($0.id) }) {
-            if here == nil { here = SongsHere(try store.tracks()) }
+            if here == nil { here = SongsHere(try store.tracks().map(\.came)) }
             guard let track = here?.find(found.song.song) else {
                 busy.insert(found.id)
                 return found
@@ -211,10 +213,10 @@ public actor DownloadQueue {
         refused[song] = nil
     }
 
-    public func finish(_ song: Int64, with track: Track) throws -> Track? {
+    public func finish(_ song: Int64, with track: Track, from video: String? = nil) throws -> Track? {
         defer { busy.remove(song); forget(song) }
-        let added = try store.finish(song, with: track, at: now())
-        if let added { here?.add(added) }
+        let added = try store.finish(song, with: track, from: video, at: now())
+        if let added { here?.add(added.came) }
         return added
     }
 

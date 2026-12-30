@@ -16,8 +16,12 @@ extension LibraryStore {
     static let pickedFrom = "youtubeMusic"
 
     /// Wants [songs] on this phone, after those picked before. One that failed or was taken off is wanted again.
-    func pick(_ songs: [RemoteTrack], at date: Date) throws {
-        try db.transaction { try want(try songs.map { try file($0, of: Self.pickedFrom) }, at: date) }
+    /// A blocked one isn't: returns how many of those there were.
+    @discardableResult
+    func pick(_ songs: [RemoteTrack], at date: Date) throws -> Int {
+        let blocks = try blocks(), wanted = songs.filter { !blocks.has($0) }
+        try db.transaction { try want(try wanted.map { try file($0, of: Self.pickedFrom) }, at: date) }
+        return songs.count - wanted.count
     }
 
     /// Puts songs of any service in the list, inside the caller's transaction.
@@ -60,6 +64,7 @@ extension LibraryStore {
 
 extension DownloadQueue {
     /// Wants these YouTube Music songs on this phone (see `LibraryStore.pick`).
-    public func pick(_ songs: [RemoteTrack]) throws { try store.pick(songs, at: now()) }
+    @discardableResult
+    public func pick(_ songs: [RemoteTrack]) throws -> Int { try store.pick(songs, at: now()) }
     public func standing(of videos: [String]) throws -> [String: Standing] { try store.standing(of: videos) }
 }

@@ -75,9 +75,9 @@ extension Service {
     }
 }
 
-/// What Spotify's sign-in page keeps on this phone between sign-ins. Never anybody's session: only what tells Spotify's bot check that a browser
-/// was here before. That check runs unseen beside the page and marks a browser that comes with nothing at all down as a bot, again and again. Android
-/// keeps the same, in the jar that all its web pages share. This one is the Spotify page's own.
+/// What Spotify's sign-in page keeps on this phone between sign-ins. Never anybody's session: only what the page's bot check, which is Google's, and
+/// Spotify itself know a browser by. A browser that comes without is a stranger each time, and those are asked to prove that they're human more often.
+/// Android keeps this too, in the jar that all its web pages share. Here it's in one of the Spotify page's own.
 @MainActor
 enum SpotifyBrowser {
     static let store = {
@@ -115,9 +115,9 @@ enum SpotifyBrowser {
         for cookie in await store.httpCookieStore.allCookies() where !keeps(cookie) { await store.httpCookieStore.deleteCookie(cookie) }
     }
 
-    /// Removes what else the pages left. A sign-in doesn't wait for this: it takes a while, and nobody is signed in by it.
+    /// Removes what else the pages left. A sign-in doesn't wait for this: nobody is signed in by it.
     static func tidy(_ store: WKWebsiteDataStore = store) async {
-        // By name, not all there are: those include Screen Time's own history of pages, which isn't kept here and can take iOS minutes to look for.
+        // By name, not all there are: those include Screen Time's history of pages, which isn't this page's to remove.
         let rest: Set = [WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeFileSystem,
                          WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
         await store.removeData(ofTypes: rest, modifiedSince: .distantPast)
@@ -163,10 +163,7 @@ struct SignInWeb: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
-        /// Test build only: how often iOS said that cookies changed, which is all the page went by before.
-        private var told = 0
-        func cookiesDidChange(in store: WKHTTPCookieStore) { told += 1 }
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let page: SignInWeb
         private var watching: Task<Void, Never>?
         private var finished = false
@@ -188,7 +185,6 @@ struct SignInWeb: UIViewRepresentable {
         /// after the first page's own: going by its word alone, the page stayed open for people whom both services had signed in.
         private func watch(_ web: WKWebView) {
             let cookies = web.configuration.websiteDataStore.httpCookieStore
-            cookies.add(self)
             watching = Task { [weak self, weak web] in
                 while !Task.isCancelled {
                     cookies.getAllCookies { self?.look(in: $0, at: web?.url?.host() ?? "no page") }
@@ -201,7 +197,7 @@ struct SignInWeb: UIViewRepresentable {
             guard !finished else { return }
             // Which of the wanted ones are there and for which pages, never what they say.
             let wanted = cookies.filter { ["sp_dc", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"].contains($0.name) }.map { ", \($0.name) for \($0.domain)\($0.path)" }.sorted().joined()
-            note("\(host), \(cookies.count) cookies, told \(told) times\(wanted)")
+            note("\(host), \(cookies.count) cookies\(wanted)")
             guard let secret = page.service.secret(in: cookies) else { return }
             note("signed in")
             finish()

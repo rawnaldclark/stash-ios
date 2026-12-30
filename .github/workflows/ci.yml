@@ -11,19 +11,10 @@ on:
         type: boolean
         default: true
       only:
-        description: One class of tests, such as LyricsPageTests, instead of all, or none
+        description: One class of tests, such as LyricsPageTests, instead of all
         type: string
       phone:
-        description: Build the file for a phone too, and try it over beta 1
-        type: boolean
-        default: false
-      live:
-        description: Only make a mix with the real Last.fm and MusicBrainz
-        type: boolean
-        default: false
-
-      older:
-        description: Only try the sign-in page, on iOS 18
+        description: Only build the files for a phone, and try one over beta 1 and over 0.2.0
         type: boolean
         default: false
 
@@ -31,62 +22,105 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.older }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  live:
-    name: A mix with the real services
-    if: inputs.live
-    runs-on: ubuntu-24.04
-    container: swift:6.2
-    timeout-minutes: 15
+  # The files for a real iPhone, on GitHub's Intel Macs, which are easier to get. Only on this branch, which is for testing alone.
+  phone:
+    name: Files for a phone
+    if: inputs.phone
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      # Above 0.2.0, so that nobody takes it for that one, and below whatever comes next.
+      VERSION: 0.2.1
     steps:
       - uses: actions/checkout@v4
-      - run: apt-get update -qq && apt-get install -yqq libsqlite3-dev > /dev/null
-      - env:
-          LIVE_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LIVE_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-intel
+      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+      - run: xcodegen generate
+      - name: Build for a phone (unsigned, for sideloading tools that sign it)
+        env:
+          CONFIG_URL: ${{ secrets.STASH_CONFIG_URL }}
+          CONFIG_KEY: ${{ secrets.STASH_CONFIG_KEY }}
+          LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          LASTFM_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
         run: |
-          timeout 660 swift test --package-path StashKit --filter LiveMixTests > out.txt 2>&1 < /dev/null || true
-          grep -E "^LIVE|error:|Executed|skipped" out.txt | head -150; tail -2 out.txt
+          set -o pipefail
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            "STASH_CONFIG_URL=$CONFIG_URL" "STASH_CONFIG_KEY=$CONFIG_KEY" \
+            "LASTFM_API_KEY=$LASTFM_KEY" "LASTFM_API_SECRET=$LASTFM_SECRET" "LASTFM_PROXY_URL=$LASTFM_SERVER" \
+            "MARKETING_VERSION=$VERSION" "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" build | grep -E 'error:|BUILD|\*\*' | sort -u | tail -40
+          cp -R build/Build/Products/Release-iphoneos/Stash.app .
+          bash scripts/phone_files.sh Stash.app "$GITHUB_RUN_NUMBER"
+          (cd build/Build/Products/Release-iphoneos && zip -qry "$GITHUB_WORKSPACE/Stash.dSYM.zip" Stash.app.dSYM)
+      # Says whether they answer, never what they are.
+      - name: Whether its Last.fm values work
+        run: python3 scripts/ask_lastfm.py Stash.app/Info.plist
+      # As they are, not in a zip: what is downloaded goes straight onto a phone.
+      - uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: Stash-over-0.2.0-build-${{ github.run_number }}.ipa
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: Stash-Test-beside-build-${{ github.run_number }}.ipa
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stash-iPhone-test-crash-names
+          path: Stash.dSYM.zip
+          retention-days: 30
 
-  older:
-    name: Sign-in page on ${{ matrix.ios }}
-    if: inputs.older
+  over:
+    name: Over ${{ matrix.old.name }}
+    if: inputs.phone
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { mac: macos-15, ios: iOS 18.6, xcode: /Applications/Xcode_26.3.app }
-          - { mac: macos-26, ios: iOS 26, xcode: /Applications/Xcode_26.6.app }
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 40
-    env:
-      DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
+        old:
+          - { name: beta 1, ref: v0.1.0-beta.1 }
+          - { name: 0.2.0, ref: 9fddfa3c }
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen generate
-      - run: |
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: old
+          fetch-depth: 0
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-intel
+      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+      - name: Build both for the simulator
+        run: |
           set -o pipefail
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|BUILD|\*\*' | sort -u | tail -40
-      - run: |
-          xcrun simctl list runtimes
-          PHONE=$(xcrun simctl list devices available '${{ matrix.ios }}' | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl boot "$PHONE" && xcrun simctl bootstatus "$PHONE" -b | tail -1
-          for t in ${{ inputs.only || 'SignInPageTests' }}; do
-            timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-            timeout 420 xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-              ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:StashTests/$t test-without-building 2>&1 | while IFS= read -r line; do
-                case "$line" in *ProcessSuspension*) ;; *error:*|*Executed*|*TEST*|*crash*|*"Test Case"*) echo "$(date +%T) $line";; esac; done
-            [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          git -C old checkout -q ${{ matrix.old.ref }} && git -C old log --oneline -1
+          for at in . old; do
+            (cd $at && xcodegen generate -q && xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=x86_64 CODE_SIGN_IDENTITY=- build | grep -E 'error:|\*\*' | sort -u | tail -20)
           done
-          exit ${failed:-0}
+      - name: This build over it, and back
+        run: bash scripts/over.sh old/build/Build/Products/Debug-iphonesimulator/Stash.app build/Build/Products/Debug-iphonesimulator/Stash.app "${{ matrix.old.name }}"
 
   kit:
     name: StashKit tests
-    if: ${{ !inputs.live && !inputs.older }}
+    if: ${{ !inputs.phone }}
     runs-on: ubuntu-24.04
     container: swift:6.2
     timeout-minutes: 15
@@ -101,7 +135,7 @@ jobs:
     # A branch push runs only the cheap tests; run the workflow by hand, or open a PR, to build the app.
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s scripts
@@ -110,19 +144,17 @@ jobs:
       # Signed to run locally: the Keychain refuses an app with no signature at all.
       - name: Build for the simulator, with the tests
         id: build
-        if: inputs.only != 'none'
         run: |
           set -o pipefail
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*\.swift|\.swift:.*warning:|BUILD|\*\*' | sort -u | tail -80
       - name: Tests in the simulator
-        if: inputs.only != 'none'
         env:
           ONLY: ${{ inputs.only }}
         run: |
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO ${ONLY:+"-only-testing:StashTests/$ONLY"} test-without-building > tests.log || failed=1
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never ${ONLY:+"-only-testing:StashTests/$ONLY"} test-without-building > tests.log || failed=1
           grep -E "error:|Executed|TEST|crash" tests.log | grep -v ProcessSuspension | tail -60
           exit ${failed:-0}
       - name: Screenshots
@@ -134,16 +166,8 @@ jobs:
           name: screenshots
           path: shots
           if-no-files-found: error
-      - name: This build over beta 1
-        if: inputs.phone && inputs.only != 'none'
-        run: |
-          git fetch -q --depth 1 origin tag v0.1.0-beta.1
-          git worktree add -q ../beta1 v0.1.0-beta.1
-          (cd ../beta1 && xcodegen generate -q && xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build | tail -3)
-          bash scripts/over_beta1.sh ../beta1/build/Build/Products/Debug-iphonesimulator/Stash.app build/Build/Products/Debug-iphonesimulator/Stash.app
       - name: Build for a phone (unsigned, for sideloading tools that sign it)
-        if: github.ref == 'refs/heads/main' || inputs.phone
+        if: github.ref == 'refs/heads/main'
         env:
           # Without these the app downloads from YouTube alone.
           CONFIG_URL: ${{ secrets.STASH_CONFIG_URL }}
@@ -161,37 +185,6 @@ jobs:
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Stash.app Payload/ && zip -qry Stash-unsigned.ipa Payload
           # Finds the lines of the source behind a crash report of this build.
           (cd build/Build/Products/Release-iphoneos && zip -qry "$GITHUB_WORKSPACE/Stash.dSYM.zip" Stash.app.dSYM)
-      # Says which values the build got, never the values.
-      - name: What the phone file holds
-        if: github.ref == 'refs/heads/main' || inputs.phone
-        run: |
-          mkdir look && unzip -q Stash-unsigned.ipa -d look
-          read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" look/Payload/Stash.app/Info.plist 2> /dev/null || true; }
-          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do echo "$k: $(read_plist $k)"; done
-          for k in StashConfigURL StashConfigKey LastFmKey LastFmSecret LastFmServer; do
-            if [ -n "$(read_plist $k)" ]; then echo "$k: filled in"; else echo "$k: empty"; fi
-          done
-          lipo -archs look/Payload/Stash.app/Stash
-          F=Stash-iPhone-test-build-$GITHUB_RUN_NUMBER.ipa
-          cp Stash-unsigned.ipa "$F" && ls -l "$F" && shasum -a 256 "$F"
-      # Says whether they answer, never what they are.
-      - name: Whether its Last.fm values work
-        if: inputs.phone
-        run: python3 scripts/ask_lastfm.py look/Payload/Stash.app/Info.plist
-      # As it is, not in a zip: what is downloaded goes straight onto a phone.
-      - uses: actions/upload-artifact@v7
-        if: inputs.phone
-        with:
-          archive: false
-          path: Stash-iPhone-test-build-${{ github.run_number }}.ipa
-          retention-days: 14
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: inputs.phone
-        with:
-          name: Stash-iPhone-test-crash-names
-          path: Stash.dSYM.zip
-          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:

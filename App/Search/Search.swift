@@ -5,12 +5,17 @@ import StashKit
 /// Where the Search tab looks things up: YouTube Music's catalogue, or the tests' own.
 struct Catalog: Sendable {
     var search: @Sendable (String) async throws -> Found
+    /// An album's page, or a playlist's ("VL…").
     var album: @Sendable (String) async throws -> AlbumPage
     var artist: @Sendable (String) async throws -> ArtistPage
+    /// Whose song it is, and what album it is on; nil when that isn't sure.
+    var artistOf: @Sendable (PageSong) async -> FoundArtist? = { _ in nil }
+    var albumOf: @Sendable (PageSong) async -> FoundAlbum? = { _ in nil }
 
     static func youTube(send: @escaping Send) -> Catalog {
         let youtube = YouTubeSound(send: send)
-        return Catalog(search: { try await youtube.search($0) }, album: { try await youtube.album($0) }, artist: { try await youtube.artist($0) })
+        return Catalog(search: { try await youtube.search($0) }, album: { try await $0.hasPrefix("VL") ? youtube.playlist($0) : youtube.album($0) }, artist: { try await youtube.artist($0) },
+                       artistOf: { await youtube.artist(of: $0) }, albumOf: { await youtube.album(of: $0) })
     }
 }
 

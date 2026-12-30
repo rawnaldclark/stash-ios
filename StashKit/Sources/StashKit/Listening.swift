@@ -12,6 +12,8 @@ public struct Listen: Equatable, Sendable {
     }
 
     public let track: Track
+    /// What it was played from when it began: the queue may be another one by the time it counts.
+    public let from: PlayedFrom
     public let startedAt: Date
     /// How long the song is, in seconds, as the player has it.
     public let length: Double
@@ -20,8 +22,8 @@ public struct Listen: Equatable, Sendable {
     public private(set) var isPlay = false
     private let needed: Double
 
-    public init(_ track: Track, length: Double, at date: Date, rule: Rule = Rule()) {
-        self.track = track; self.length = length; startedAt = date; needed = rule.needed(for: length)
+    public init(_ track: Track, length: Double, at date: Date, rule: Rule = Rule(), from: PlayedFrom = .alone) {
+        self.track = track; self.length = length; startedAt = date; needed = rule.needed(for: length); self.from = from
     }
 
     /// It sounded for [seconds] more. True the one time that makes it a play.
@@ -46,6 +48,9 @@ public struct Play: Identifiable, Equatable, Sendable {
     public let heardMs: Int?
     /// Its song in the library as it is now: a `Track`'s id, below zero for one that streams. Nil once the song is gone.
     public let track: Int64?
+    /// The day and the minute of that day on the listener's own clock then.
+    public var day: Day = 0, minute = 0
+    public var from = PlayedFrom.alone
 }
 
 /// Every play with its date, from here on. It keeps the song's own words, so it outlives the song's file.
@@ -80,10 +85,11 @@ extension LibraryStore {
     public func add(_ listen: Listen, in zone: TimeZone = .current) throws -> Int64 {
         try db.transaction {
             let t = listen.track, at = listen.startedAt.timeIntervalSince1970, local = at + Double(zone.secondsFromGMT(for: listen.startedAt))
-            let day = (local / 86_400).rounded(.down), places = try places(of: t)
-            try db.run("INSERT INTO plays (title, artist, album, duration_ms, track_id, song_id, started_at, local_day, local_minute, heard_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            let day = (local / 86_400).rounded(.down), places = try places(of: t), from = listen.from.kind == .post ? .alone : listen.from
+            try db.run("INSERT INTO plays (title, artist, album, duration_ms, track_id, song_id, started_at, local_day, local_minute, heard_ms, from_kind, from_id, from_name, from_artist) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        [.text(t.title), .text(t.artist), .text(t.album), .int(Int64(listen.length > 0 ? Int(listen.length * 1000) : t.durationMs))] + places
-                           + [.real(at), .int(Int64(day)), .int(Int64((local - day * 86_400) / 60)), .int(Int64(listen.heard * 1000))])
+                           + [.real(at), .int(Int64(day)), .int(Int64((local - day * 86_400) / 60)), .int(Int64(listen.heard * 1000))]
+                           + [from.kind.rawValue, from.id, from.name, from.artist].map { $0.map { .text($0) } ?? .null })
             let play = db.lastInsertedID
             if let song = t.stream?.id { try countPlay(song: song) } else { try countPlay(t.id) }
             return play
@@ -99,10 +105,11 @@ extension LibraryStore {
                    try places(of: track) + [.real(date.timeIntervalSince1970), .int(Int64(max(0, position) * 1000))])
     }
 
-    private static let playColumns = "p.id, p.title, p.artist, p.album, p.duration_ms, p.started_at, p.heard_ms, COALESCE(s.track_id, p.track_id, -p.song_id)"
-    private static func play(_ r: Database.Row) -> Play {
+    static let playColumns = "p.id, p.title, p.artist, p.album, p.duration_ms, p.started_at, p.heard_ms, COALESCE(s.track_id, p.track_id, -p.song_id), p.local_day, p.local_minute, p.from_kind, p.from_id, p.from_name, p.from_artist"
+    static func play(_ r: Database.Row) -> Play {
         Play(id: r.int(0), title: r.text(1) ?? "", artist: r.text(2) ?? "", album: r.text(3) ?? "", durationMs: Int(r.int(4)), startedAt: Date(timeIntervalSince1970: r.real(5) ?? 0),
-             heardMs: r.real(6).map { Int($0) }, track: r.real(7).map { Int64($0) })
+             heardMs: r.real(6).map { Int($0) }, track: r.real(7).map { Int64($0) }, day: Int(r.int(8)), minute: Int(r.int(9)),
+             from: PlayedFrom(r.text(10).flatMap(PlayedFrom.Kind.init) ?? .alone, id: r.text(11), name: r.text(12), artist: r.text(13)))
     }
 
     /// The plays since [date], the latest first.

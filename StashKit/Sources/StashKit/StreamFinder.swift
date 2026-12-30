@@ -9,10 +9,15 @@ public struct Lossless: Sendable {
     public var pieces: @Sendable (URL) async throws -> String
     /// How much of today's allowance is used: as last heard, or [asking] the source now.
     public var allowance: @Sendable (_ asking: Bool) async -> Allowance?
+    /// The page of the quick check, while this phone has no pass and the source gives one.
+    public var checkPage: @Sendable () async -> URL?
+    /// Hands in the solved check, for this phone's own pass.
+    public var register: @Sendable (String) async throws -> Void
 
     public init(find: @escaping @Sendable (RemoteTrack) async throws -> TidalTrack?, sound: @escaping @Sendable (String, DownloadChoice) async throws -> TidalSound,
-                pieces: @escaping @Sendable (URL) async throws -> String, allowance: @escaping @Sendable (_ asking: Bool) async -> Allowance?) {
-        self.find = find; self.sound = sound; self.pieces = pieces; self.allowance = allowance
+                pieces: @escaping @Sendable (URL) async throws -> String, allowance: @escaping @Sendable (_ asking: Bool) async -> Allowance?,
+                checkPage: @escaping @Sendable () async -> URL? = { nil }, register: @escaping @Sendable (String) async throws -> Void = { _ in throw StashPass.Problem.notAvailable }) {
+        self.find = find; self.sound = sound; self.pieces = pieces; self.allowance = allowance; self.checkPage = checkPage; self.register = register
     }
 }
 
@@ -20,8 +25,8 @@ public struct Lossless: Sendable {
 /// picked, else on YouTube (Android's StreamSourceRegistry, with the sources an iPhone has).
 public actor StreamFinder {
     private let tidal: Lossless?
-    /// YouTube's file for a song.
-    private let youtube: @Sendable (SyncedSong) async throws -> SoundFile
+    /// YouTube's file for a song; [again]: another than before, which stopped working.
+    private let youtube: @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile
     private let send: Send
     public nonisolated let cache: SongCache
     private let now: @Sendable () -> Date
@@ -34,7 +39,7 @@ public actor StreamFinder {
     /// Songs whose sound from Tidal can't be read, or is only a sample.
     private var unreadable = Set<String>()
 
-    public init(tidal: Lossless?, youtube: @escaping @Sendable (SyncedSong) async throws -> SoundFile, send: @escaping Send, cache: SongCache,
+    public init(tidal: Lossless?, youtube: @escaping @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile, send: @escaping Send, cache: SongCache,
                 patience: Double = 45, now: @escaping @Sendable () -> Date = { Date() }) {
         self.tidal = tidal; self.youtube = youtube; self.send = send; self.cache = cache; self.patience = patience; self.now = now
     }
@@ -46,6 +51,15 @@ public actor StreamFinder {
     public func kept(_ song: SyncedSong) async throws -> SoundStream? {
         guard let key = await cache.whole(Self.name(song), least: nil) else { return nil }
         return try await opened(SoundStream(find: { _ in throw URLError(.notConnectedToInternet) }, send: send, cache: cache, kept: key))
+    }
+
+    /// A few seconds of a song, under a recap's card: as it is kept here, else YouTube's, which costs none of the day's Tidal. What is known of the song
+    /// for when it is played stays as it is.
+    public func taste(of song: SyncedSong) async throws -> SoundStream {
+        if let kept = try? await kept(song) { return kept }
+        try Task.checkCancellation()
+        let name = Self.name(song), youtube = youtube
+        return try await opened(SoundStream(find: { again in Self.found(try await youtube(song, again), name, settles: 0) }, send: send, cache: cache, kept: nil), of: song)
     }
 
     /// The song's sound, opened. Where Tidal's can't be read, or is only a sample of the song, YouTube's.
@@ -112,12 +126,16 @@ public actor StreamFinder {
             }
         }
         do {
-            let file = try await youtube(song)
-            let found = FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC"), key: name + ".youtube",
-                                   settles: isSettled ? SongCache.rank(choice) : 0)
+            let found = Self.found(try await youtube(song, again), name, settles: isSettled ? SongCache.rank(choice) : 0)
             given[name] = (found, choice, now())
             return found
         } catch SoundProblem.noMatch where trouble != nil && !isSettled { throw trouble ?? SoundProblem.noMatch }
+    }
+
+    /// YouTube's file, under a name of its own for each length: another app's may be another file, and parts of two don't fit together.
+    private static func found(_ file: SoundFile, _ name: String, settles: Int) -> FoundSound {
+        let length = file.length.map { "-\($0)" } ?? ""
+        return FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC", video: file.video), key: name + ".youtube" + length, settles: settles)
     }
 
     private func fromTidal(_ tidal: Lossless, _ song: RemoteTrack, _ choice: DownloadChoice, _ name: String) async throws -> FoundSound {

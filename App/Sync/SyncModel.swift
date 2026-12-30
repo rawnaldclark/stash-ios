@@ -9,9 +9,19 @@ final class SyncModel {
     enum Phase: Equatable { case fetching, reading(name: String, done: Int, total: Int) }
 
     private(set) var playlists: [Playlist] = []
+    /// The playlists the listener made in Stash. No sync touches them.
+    private(set) var own: [Playlist] = []
+    /// Mixes of other people that the listener follows: they are as their owners have them.
+    private(set) var followed: [Playlist] = []
+    /// Counts the changes to those: one can have other songs than before and look the same.
+    private(set) var ownChanges = 0
+    /// The song that is being saved to a playlist, while the listener picks which.
+    var saving: Saving?
     /// The songs that are liked on a service, as `Track` ids: those on this phone, of a service whose liked songs are kept, and while Stash is
     /// Online all of them.
     private(set) var serviceLikes: [Int64] = []
+    /// The same, by service.
+    private(set) var likes: [String: [Int64]] = [:]
     /// Nil when no sync is running.
     private(set) var phase: Phase?
     /// How far along the sync is, 0 to 1.
@@ -55,6 +65,10 @@ final class SyncModel {
     @ObservationIgnored var onLeave: () -> Void = {}
     /// Whether songs that aren't on this phone play: then every playlist shows, and its songs are read.
     @ObservationIgnored var isOnline: () -> Bool = { false }
+    /// Told when a playlist has the same songs in another order.
+    @ObservationIgnored var onReorder: () -> Void = {}
+    /// Told when a sync has ended.
+    @ObservationIgnored var onSynced: () -> Void = {}
     /// Told what the services' playlists have that isn't on this phone.
     @ObservationIgnored var onStreams: ([Track]) -> Void = { _ in }
     /// When Auto-sync last tried, or picked playlists couldn't be read, so a service that's down isn't asked each time the app is opened.
@@ -70,6 +84,7 @@ final class SyncModel {
         self.isOnWifi = isOnWifi
         schedule = Self.schedule(in: defaults)
         isPaused = defaults.bool(forKey: "autoSyncPaused")
+        modes = Self.modes(in: defaults)
         self.client = client ?? { accounts.client($0) }
         syncer = Self.syncer(in: folder)
         lastSync = defaults.object(forKey: "lastSync") as? Date
@@ -89,12 +104,19 @@ final class SyncModel {
         schedule = Self.schedule(in: defaults)
         lastSync = defaults.object(forKey: "lastSync") as? Date
         isPaused = defaults.bool(forKey: "autoSyncPaused")
+        modes = Self.modes(in: defaults)
         trouble = nil
         tellAccounts()
         Task {
             await load()
             await loadStreams()
         }
+    }
+
+    /// Reads the schedule again: see `StashApp.readSettings`.
+    func read() {
+        schedule = Self.schedule(in: defaults)
+        for (service, mode) in Self.modes(in: defaults) { setMode(mode, of: service) }
     }
 
     /// `StashApp.openAgain`, for when iOS wakes Stash for a sync.
@@ -105,16 +127,24 @@ final class SyncModel {
 
     var isSyncing: Bool { phase != nil }
     var picked: [Playlist] { playlists.filter(\.isOn) }
-    /// The playlists to play from: those kept on this phone, and all of them while Stash is Online.
-    var shown: [Playlist] { isOnline() ? playlists : picked }
+    /// The playlists to play from: the listener's own, then those kept on this phone, and all of them while Stash is Online. Saved albums are albums.
+    var shown: [Playlist] { (own + followed + (isOnline() ? playlists : picked)).filter { !$0.isAlbum } }
+    /// Every album that is saved, each copy by itself (see `SavedAlbum.cards`).
+    private(set) var albums: [SavedAlbum] = []
+    /// The playlist as it is now.
+    func current(_ playlist: Playlist) -> Playlist { [playlists, own, followed].lazy.compactMap { $0.first { $0.id == playlist.id } }.first ?? playlist }
     func playlists(of service: Service) -> [Playlist] { playlists.filter { $0.service == service.rawValue } }
 
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
-            let found = try await syncer.playlists(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
-            if found != playlists { playlists = found }
-            if likes != serviceLikes { serviceLikes = likes }
+            let found = try await syncer.playlists(), albums = try await syncer.savedAlbums(), likes = try await syncer.likesByService(isOnline: isOnline()), undo = try await syncer.undoPoint()
+            let mine = found.filter(\.isOwn), others = found.filter(\.isFollowed), theirs = found.filter { !$0.isOwn && !$0.isFollowed }
+            if others != followed { followed = others }
+            if mine != own { own = mine }
+            if theirs != playlists { playlists = theirs }
+            if albums != self.albums { self.albums = albums }
+            if likes != self.likes { (self.likes, serviceLikes) = (likes, likes.sorted { $0.key < $1.key }.flatMap(\.value)) }
             if undo != undoPoint { undoPoint = undo }
         } catch { trouble = "Your playlists couldn't be read. \(error)" }
     }
@@ -136,13 +166,14 @@ final class SyncModel {
     /// Reads the songs of a playlist that was opened before a sync has come to it.
     func read(_ playlist: Playlist) async {
         guard let syncer, !isSyncing, playlist.syncedAt == nil, let service = Service(rawValue: playlist.service), await accounts.isReady(service), let client = client(service) else { return }
-        _ = try? await syncer.readNew(client, named: service.rawValue, only: playlist.id)
+        _ = try? await syncer.readNew(client, named: service.rawValue, only: playlist.id, mode: mode(of: service))
         await load()
         await loadStreams()
     }
 
     func songs(in playlist: Int64) async -> [SyncedSong] { (try? await syncer?.songs(in: playlist)) ?? [] }
 
+    func mixFacts() async -> [Int64: MixFacts] { (try? await syncer?.mixFacts()) ?? [:] }
     func history() async -> [SyncRun] { (try? await syncer?.runs()) ?? [] }
 
     func start() {
@@ -150,6 +181,85 @@ final class SyncModel {
         isPaused = false
         run(onlyPicked: false)
     }
+
+    // MARK: The listener's own playlists
+
+    /// Makes a playlist with [songs] in it, or none yet. Nil when that didn't work.
+    func make(_ name: String, with songs: [Track] = []) async -> Playlist? {
+        guard let id = await changeOwn({ try await $0.makePlaylist(name, with: songs.map(\.id)) }) ?? nil else { return nil }
+        return own.first { $0.id == id }
+    }
+    /// Puts [song] at the end of [playlist]. False when that didn't work, as for the others here.
+    func save(_ song: Track, to playlist: Playlist) async -> Bool { await save([song], to: playlist) }
+    func save(_ songs: [Track], to playlist: Playlist) async -> Bool { await changeOwn { try await $0.save(songs.map(\.id), to: playlist.id) } != nil }
+    func take(_ song: SyncedSong, from playlist: Playlist) async -> Bool { await changeOwn { try await $0.take(song.id, from: playlist.id) } != nil }
+    func rename(_ playlist: Playlist, to name: String) async -> Bool { await changeOwn { try await $0.rename(playlist.id, to: name) } != nil }
+    func remove(_ playlist: Playlist) async -> Bool { await changeOwn { try await $0.removePlaylist(playlist.id) } != nil }
+
+    /// A picture of the listener's own on a playlist of theirs; nil takes it off. True once it is there.
+    func setPicture(_ picture: Data?, of playlist: Playlist, in library: Library) async -> Bool {
+        guard let syncer else { return false }
+        let files = library.musicFiles
+        var name: String?
+        if let picture {
+            name = await Task.detached(priority: .userInitiated) { files.keepPicture(picture, for: playlist.id) }.value
+            if name == nil { return false }
+        }
+        do {
+            if let before = try await syncer.setPicture(playlist.id, name) { files.deleteCover(before) }
+        } catch {
+            if let name { files.deleteCover(name) }
+            return false
+        }
+        await load()
+        return true
+    }
+
+    /// Moves a song in a playlist, whose order is the listener's own from then on. False when that didn't work.
+    func move(_ song: SyncedSong, in playlist: Playlist, before next: SyncedSong?, after last: SyncedSong?) async -> Bool {
+        guard (try? await syncer?.move(song.id, in: playlist.id, before: next?.id, after: last?.id)) == true else { return false }
+        await load()
+        onReorder()
+        return true
+    }
+    /// Back to the order that [playlist] came in.
+    func forgetOrder(of playlist: Playlist) async -> Bool {
+        guard let syncer, (try? await syncer.forgetOrder(of: playlist.id)) != nil else { return false }
+        await load()
+        onReorder()
+        return true
+    }
+
+    /// The playlist that this link became before.
+    func playlist(of link: FoundLink) async -> Playlist? { (try? await syncer?.playlist(of: link)).flatMap { id in own.first { $0.id == id } } }
+    /// Brings what a link has into the library, and keeps it on this phone when [keeps]. Nil when that didn't work.
+    func add(_ link: FoundLink, keeps: Bool) async -> LinkAdded? {
+        guard let added = await changeOwn({ try await $0.add(link) }) else { return nil }
+        if keeps { await pick([added.playlist], true) }
+        return added
+    }
+
+    /// Takes an album out of the library, with every copy of it. False when that didn't work.
+    func forget(_ album: SavedAlbum) async -> Bool {
+        let copies = SavedAlbum.cards(albums, isOnline: true).first { $0.copies.contains { $0.id == album.id } }?.copies ?? [album.playlist]
+        return await changeOwn { try await $0.forget(copies) } != nil
+    }
+
+    private func changeOwn<T: Sendable>(_ work: (Syncer) async throws -> T) async -> T? {
+        guard let syncer, let done = try? await work(syncer) else { return nil }
+        await load()
+        ownChanges += 1
+        await loadStreams()
+        // One that is kept on this phone may want other songs now.
+        onChange()
+        return done
+    }
+
+    /// [playlist] on YouTube Music was made from this one here: a sync leaves it out.
+    func keep(copy playlist: String, of what: Shareable) async { try? await syncer?.keep(copy: playlist, of: what) }
+
+    /// A followed mix came, went or changed.
+    func followedChanged() async { _ = await changeOwn { _ in true } }
 
     // MARK: Accounts
 
@@ -189,11 +299,57 @@ final class SyncModel {
         if isSyncing { (isHeld, syncsAgain) = (false, true) } else { start() }
     }
 
+    // MARK: What becomes of a song that left its playlist
+
+    /// Each service's own. It starts with Accumulate, as on Android: nothing that was synced disappears.
+    private(set) var modes: [Service: SyncMode]
+    /// Told after a sync when no service keeps such songs: a download that nothing holds any more goes too.
+    @ObservationIgnored var onRefreshed: () -> Void = {}
+
+    private static func key(_ service: Service) -> String { "syncMode." + service.rawValue }
+    private static func modes(in defaults: UserDefaults) -> [Service: SyncMode] {
+        var all: [Service: SyncMode] = [:]
+        for service in Service.allCases { all[service] = defaults.string(forKey: key(service)).flatMap(SyncMode.init) ?? .accumulate }
+        return all
+    }
+
+    func mode(of service: Service) -> SyncMode { modes[service] ?? .accumulate }
+
+    func setMode(_ mode: SyncMode, of service: Service) {
+        guard mode != self.mode(of: service) else { return }
+        modes[service] = mode
+        defaults.set(mode.rawValue, forKey: Self.key(service))
+        Task { do { try await syncer?.readAgain(service.rawValue) } catch { trouble = "That couldn't be saved. \(error)" } }
+    }
+
+    /// The services whose mode counts: those that are connected, or whose playlists are still here.
+    var counting: [Service] {
+        let connected = accounts.connected
+        return Service.allCases.filter { connected.contains($0) || !playlists(of: $0).isEmpty }
+    }
+
+    /// One service that keeps its songs is enough for no download to be deleted.
+    private var isLettingGo: Bool {
+        let services = counting
+        return !services.isEmpty && services.allSatisfy { mode(of: $0) == .refresh }
+    }
+
     // MARK: Stacks and undo
 
     /// Whether a mix keeps every song it brings.
     func setStacking(_ playlist: Int64, _ on: Bool) async {
         do { try await syncer?.setStacking(playlist, on) } catch { trouble = "That couldn't be saved. \(error)" }
+        await load()
+    }
+
+    /// At the top of the Library's playlists, or among the others again.
+    func setPinned(_ playlist: Int64, _ on: Bool) async {
+        do { try await syncer?.setPinned(playlist, on) } catch { trouble = "That couldn't be saved. \(error)" }
+        await load()
+    }
+    /// First in its row on Home, where it comes by itself, or not there at all.
+    func place(_ playlist: Int64, _ place: HomePlace) async {
+        do { try await syncer?.place(playlist, place) } catch { trouble = "That couldn't be saved. \(error)" }
         await load()
     }
 
@@ -285,10 +441,11 @@ final class SyncModel {
                     await telling?.value
                     // Asked for only now: it may have been disconnected, or changed to another profile, since the sync began.
                     guard let client = client(service) else { continue }
+                    let mode = mode(of: service)
                     let step: @Sendable (Syncer.Progress) async -> Void = { [weak self] p in await self?.show(p, service: n, of: services.count) }
                     let work = Task {
-                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, all: all, progress: step)
-                            : try await syncer.sync(client, named: service.rawValue, since: started, all: all, progress: step)
+                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, all: all, mode: mode, progress: step)
+                            : try await syncer.sync(client, named: service.rawValue, since: started, all: all, mode: mode, progress: step)
                     }
                     reading = (service, work)
                     defer { reading = nil }
@@ -328,7 +485,9 @@ final class SyncModel {
             }
             phase = nil
             UIApplication.shared.isIdleTimerDisabled = false
+            if !onlyPicked, !stopped, isLettingGo { onRefreshed() }
             onChange()
+            if !onlyPicked, !stopped { onSynced() }
             UIApplication.shared.endBackgroundTask(background)
             if syncsAgain {
                 syncsAgain = false

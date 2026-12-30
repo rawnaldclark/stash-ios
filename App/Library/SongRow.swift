@@ -67,29 +67,47 @@ private struct LosslessBadge: View {
 /// A song in a list: tap plays, the dots (or holding) open what else can be done.
 struct SongRow: View {
     let track: Track
+    /// Takes it out of the listener's own playlist whose page this is.
+    var take: (() -> Void)?
+    /// When it was heard, in place of how long it is; and what takes that play out of History.
+    var time: String?
+    var forget: (() -> Void)?
     let play: () -> Void
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
+    @Environment(SyncModel.self) private var sync
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
+    @Environment(\.picking) private var picking
+    @Environment(\.rowsInSight) private var sight
     @State private var deleting = false
 
     var body: some View {
-        let isCurrent = player.current?.id == track.id
+        let isCurrent = player.current?.id == track.id, isPicking = picking?.isOn == true, isPicked = picking?.has(track) == true
         HStack(spacing: 8) {
-            Button(action: play) {
-                HStack(spacing: 8) {
-                    SongText(track: track, isCurrent: isCurrent)
-                    if isCurrent {
-                        Image(systemName: "waveform").foregroundStyle(album.ink).accessibilityLabel("Playing")
-                    } else {
-                        Text(clock(Double(track.durationMs) / 1000)).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary))
-                    }
+            if isPicking {
+                Image(systemName: isPicked ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(isPicked ? album.ink : Color(palette.textTertiary)).accessibilityHidden(true)
+            }
+            let words = HStack(spacing: 8) {
+                SongText(track: track, isCurrent: isCurrent)
+                if isCurrent {
+                    Image(systemName: "waveform").foregroundStyle(album.ink).accessibilityLabel("Playing")
+                } else {
+                    Text(time ?? clock(Double(track.durationMs) / 1000)).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary))
                 }
             }
-            .buttonStyle(.plain)
-            Menu { actions } label: {
+            if let picking {
+                // Not a button: letting go after a long hold would also tap it.
+                words
+                    .contentShape(Rectangle())
+                    .onTapGesture { if picking.isOn { picking.toggle(track) } else { play() } }
+                    .onLongPressGesture(minimumDuration: 0.4) { if !picking.isOn { picking.toggle(track); UIImpactFeedbackGenerator(style: .medium).impactOccurred() } }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction(named: "Select") { picking.toggle(track) }
+            } else { Button(action: play) { words }.buttonStyle(.plain) }
+            if !isPicking { Menu { actions } label: {
                 Image(systemName: "ellipsis")
                     .rotationEffect(.degrees(90))
                     .font(.system(size: 15))
@@ -97,18 +115,13 @@ struct SongRow: View {
                     .frame(width: 32, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("More options")
+            .accessibilityLabel("More options") }
         }
-        .songRow(tint: isCurrent ? album.ink.opacity(0.06) : .clear)
-        .contextMenu { actions }
-        .confirmationDialog("Delete \(track.title)?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                player.forget(track)
-                library.delete(track)
-            }
-        } message: {
-            Text("The file is removed from this iPhone.")
-        }
+        .songRow(tint: isPicked ? album.ink.opacity(0.12) : isCurrent ? album.ink.opacity(0.06) : .clear)
+        .modifier(HoldForMenu(isOn: picking == nil) { actions })
+        .onAppear { sight?.came(track.id) }
+        .onDisappear { sight?.went(track.id) }
+        .asksToDelete([track], isPresented: $deleting)
     }
 
     @ViewBuilder private var actions: some View {
@@ -117,10 +130,33 @@ struct SongRow: View {
         Button(track.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs", systemImage: track.isLiked ? "checkmark.circle.fill" : "plus.circle") {
             library.toggleLike(track)
         }
-        if let song = track.stream?.id {
-            Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) }
-        } else { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
+        StartRadioButton { .song(track) }
+        SaveButton { sync.saving = Saving(track) }
+        if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
+        PageButtons(song: PageSong(track.title, by: track.artist, album: track.album)) { track }
+        EditButton { library.editing = track }
+        if let take { TakeButton(action: take) }
+        if let forget { ForgetButton(action: forget) }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
     }
+}
+
+/// Where holding a song doesn't pick it, it opens the song's menu.
+private struct HoldForMenu<Rows: View>: ViewModifier {
+    let isOn: Bool
+    @ViewBuilder let rows: () -> Rows
+    @ViewBuilder func body(content: Content) -> some View { if isOn { content.contextMenu(menuItems: rows) } else { content } }
+}
+
+/// Rows of a song's menu.
+struct SaveButton: View {
+    let action: () -> Void
+    var body: some View { Button("Save to Playlist", systemImage: "text.badge.plus", action: action) }
+}
+
+struct TakeButton: View {
+    let action: () -> Void
+    var body: some View { Button("Remove from this playlist", systemImage: "minus.circle", action: action) }
 }
 
 extension View {

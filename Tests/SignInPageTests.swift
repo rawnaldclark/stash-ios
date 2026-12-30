@@ -31,7 +31,8 @@ final class SignInPageTests: XCTestCase {
     /// The first page of all waits until the simulator has started WebKit's own processes, which has taken a busy Mac more than twenty seconds.
     private func wait(_ seconds: Double = 90, for what: String, _ met: () async throws -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
-        while !(try await met()) {
+        // A page that is still on its way answers with an error.
+        while (try? await met()) != true {
             guard Date() < end else { return XCTFail("Waited \(Int(seconds)) s for: \(what)") }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -84,18 +85,14 @@ final class SignInPageTests: XCTestCase {
         let page = SignInWeb(service: service, loading: .constant(false), done: { handed.append($0) }), coordinator = page.makeCoordinator(), web = page.web(for: coordinator)
         try show(web)
         defer { SignInWeb.dismantleUIView(web, coordinator: coordinator) }
-        let began = Date.now
-        func note(_ what: String) { print("TESTPROBE \(service.name) \(String(format: "%.1f", Date.now.timeIntervalSince(began))) s: \(what)") }
-        coordinator.start(web) { note("last session gone"); web.loadHTMLString("<p id=p>Sign in", baseURL: service.signInURL) }
+        coordinator.start(web) { web.loadHTMLString("<p id=p>Sign in", baseURL: service.signInURL) }
         try await wait(for: "the page") { try await web.evaluateJavaScript("!!document.getElementById('p')") as? Bool == true }
-        note("page there")
         for cookie in cookies {
             try await Task.sleep(for: .seconds(2))
             XCTAssertEqual(handed, [], "Nobody is signed in yet")
             _ = try await web.evaluateJavaScript("document.cookie = '\(cookie); path=/; max-age=9999; secure'")
         }
         try await wait(30, for: "the sign-in to be noticed") { !handed.isEmpty }
-        note("noticed")
         // Once, although the session is still there.
         try await Task.sleep(for: .seconds(3))
         return handed
@@ -122,7 +119,7 @@ final class SignInPageTests: XCTestCase {
     /// The last session is gone before the page opens, or its cookie would pass for a new sign-in; this one is gone as soon as Stash has it.
     func testSpotifysSessionIsForgottenBeforeAndAfterASignIn() async throws {
         let jar = SpotifyBrowser.store.httpCookieStore
-        for c in [cookie("sp_dc", "last time's", at: ".spotify.com"), cookie("SID", at: ".google.com"), cookie("_GRECAPTCHA", at: "www.google.com", path: "/recaptcha")] { await jar.setCookie(c); print("TESTPROBE set \(c.name)") }
+        for c in [cookie("sp_dc", "last time's", at: ".spotify.com"), cookie("SID", at: ".google.com"), cookie("_GRECAPTCHA", at: "www.google.com", path: "/recaptcha")] { await jar.setCookie(c) }
         let handed = try await signIn(to: .spotify, leaving: ["sp_key=k; domain=.spotify.com", "sp_dc=abc; domain=.spotify.com"])
         XCTAssertEqual(handed, ["abc"])
         let left = await names(in: SpotifyBrowser.store)
@@ -178,57 +175,6 @@ final class SignInPageTests: XCTestCase {
         await SpotifyBrowser.forgetSession()
         let left = await names(in: SpotifyBrowser.store)
         XCTAssertEqual(left, ["_GRECAPTCHA"])
-    }
-
-    /// Test branch only: how long each kind of tidying up takes, with the page open and after it closed.
-    func testHowLongTidyingTakes() async throws {
-        func time(_ what: String, _ work: () async -> Void) async {
-            let began = Date.now
-            await work()
-            print("TESTPROBE took \(String(format: "%.2f", Date.now.timeIntervalSince(began))) s: \(what)")
-        }
-        for open in [true, false] {
-            let site = try await signInPageWithACheck(), store = WKWebsiteDataStore(forIdentifier: UUID())
-            let config = WKWebViewConfiguration()
-            config.websiteDataStore = store
-            var web: WKWebView? = WKWebView(frame: .zero, configuration: config)
-            web?.load(URLRequest(url: site.address))
-            try await wait(for: "the check") { try await web?.evaluateJavaScript("document.title") as? String == "1" }
-            if !open { web = nil }
-            let how = open ? "open" : "closed"
-            await time("\(how): cookies") { _ = await self.names(in: store) }
-            await time("\(how): local storage's sites") { _ = await store.dataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage]) }
-            for kind in [WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeFileSystem, WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeLocalStorage] {
-                await time("\(how): \(kind)") { await store.removeData(ofTypes: [kind], modifiedSince: .distantPast) }
-            }
-            await time("\(how): cookies again") { _ = await self.names(in: store) }
-            site.close()
-            withExtendedLifetime(web) {}
-        }
-    }
-
-    /// Test branch only: which of the switches does it.
-    func testWhichSwitchLetsItIn() async throws {
-        for (tracking, accept) in [(false, false), (true, false), (false, true), (true, true)] {
-            let site = try await signInPageWithACheck(), store = WKWebsiteDataStore(forIdentifier: UUID()), jar = store.httpCookieStore
-            if tracking { store.setValue(false, forKey: "resourceLoadStatisticsEnabled") }
-            if accept {
-                let setter = NSSelectorFromString("_setCookieAcceptPolicy:completionHandler:"), code = class_getMethodImplementation(type(of: jar), setter)!
-                typealias Accept = @convention(c) (AnyObject, Selector, UInt, @escaping @convention(block) () -> Void) -> Void
-                unsafeBitCast(code, to: Accept.self)(jar, setter, HTTPCookie.AcceptPolicy.always.rawValue) {}
-            }
-            let config = WKWebViewConfiguration()
-            config.websiteDataStore = store
-            let web = WKWebView(frame: .zero, configuration: config)
-            web.load(URLRequest(url: site.address))
-            for _ in 0..<150 {
-                if try await web.evaluateJavaScript("document.title") as? String == "1" { break }
-                try await Task.sleep(for: .milliseconds(100))
-            }
-            let there = await names(in: store), title = try await web.evaluateJavaScript("document.title + ' ' + location.href.length") as? String ?? "?"
-            print("TESTPROBE tracking protection off \(tracking), every cookie \(accept): \(there.sorted()), page \(title)")
-            site.close()
-        }
     }
 
     /// Only Spotify's page needs that: elsewhere iOS goes on keeping other sites' cookies out.

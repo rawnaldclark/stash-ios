@@ -20,7 +20,7 @@ public struct Report {
         // What a service signs an address with is in its query.
         (#"(?i)\b(https?://[^\s"'<>?]+)\?[^\s"'<>]+"#, "$1?[REDACTED]"),
         // The key in the path of Stash's own servers.
-        (#"(/v1/)[\w\-]{16,}"#, "$1[REDACTED]"),
+        (#"(/v1/)[\w\-.]{16,}"#, "$1[REDACTED]"),
         (#"(?i)\b(sp_dc|sp_key|SAPISID|APISID|HSID|SSID|SIDCC|SID|__Secure-[\w-]+|LOGIN_INFO)=[^;\s"']+"#, "$1=[REDACTED]"),
         // Any other cookie line. One that was cleaned just above keeps its names.
         (#"(?i)\b(set-cookie|cookie):(?![^\n]*\[REDACTED])[^\n]*"#, "$1: [REDACTED]"),

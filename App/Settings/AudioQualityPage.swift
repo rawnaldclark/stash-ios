@@ -5,11 +5,12 @@ import SwiftUI
 struct AudioQualityPage: View {
     @Environment(DownloadSettings.self) private var settings
     @Environment(Streams.self) private var streams
+    @Environment(Sound.self) private var sound
     @Environment(\.palette) private var palette
     @State private var sheet = UserDefaults.standard.string(forKey: "sheet").flatMap(Sheet.init)
 
     private enum Sheet: String, Identifiable {
-        case quality, flac, wifi, cellular
+        case quality, flac, wifi, cellular, sound, tuning
         var id: Self { self }
     }
 
@@ -20,6 +21,7 @@ struct AudioQualityPage: View {
             PageHeader(title: "Audio & Quality")
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    TidalCheckCard()
                     SettingsLabel("Streaming")
                     streaming(choice)
                     SettingsLabel("Downloads")
@@ -41,14 +43,24 @@ struct AudioQualityPage: View {
                     if choice.quality != .youtube, let today = settings.today() {
                         Text(today).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).padding(.horizontal, 4).padding(.top, 10)
                     }
+                    SettingsLabel("Output")
+                    VStack(spacing: 0) {
+                        EvennessRow()
+                        SettingsLine()
+                        TuningRow { sheet = .tuning }
+                        SettingsLine()
+                        SettingsValueRow(title: "Equalizer", now: sound.equalizer.on ? "On" : "Off") { sheet = .sound }
+                    }
+                    .glassCard()
                 }
                 .padding(.horizontal, 16)
             }
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task { await settings.askAllowance() }
+        .task { await settings.lookForCheck() }
         .sheet(item: $sheet) { which in
             Group {
                 switch which {
@@ -61,6 +73,8 @@ struct AudioQualityPage: View {
                 case .flac: flac("FLAC quality", choice.hiRes) { settings.choice.hiRes = $0 }
                 case .wifi: flac("Streaming on Wi-Fi", streams.wifiHiRes) { streams.wifiHiRes = $0 }
                 case .cellular: flac("Streaming on cellular", streams.cellularHiRes) { streams.cellularHiRes = $0 }
+                case .sound: SoundSheet()
+                case .tuning: TuningSheet()
                 }
             }
             .stashTheme()
@@ -123,6 +137,7 @@ struct ChoiceSheet<Value: Hashable>: View {
     let title: String
     let choices: [Choice]
     let selected: Value
+    var footer = ""
     let pick: (Value) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
@@ -144,7 +159,7 @@ struct ChoiceSheet<Value: Hashable>: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(choice.title).stashFont(.body).foregroundStyle(Color(palette.text))
-                                Text(choice.note).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary))
+                                if !choice.note.isEmpty { Text(choice.note).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)) }
                             }
                             Spacer(minLength: 0)
                         }
@@ -155,12 +170,13 @@ struct ChoiceSheet<Value: Hashable>: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(lit ? .isSelected : [])
                 }
+                if !footer.isEmpty { Text(footer).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)).padding(.horizontal, 20).padding(.top, 8) }
             }
             .padding(.top, 28)
             .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(CGFloat(80 + 62 * choices.count))])
+        .presentationDetents([.height(CGFloat(80 + 62 * choices.count + (footer.isEmpty ? 0 : 90)))])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(palette.elevated))
     }

@@ -71,7 +71,12 @@ final class Streams {
         cacheLimit = limit
         self.finder = finder ?? {
             let youtube = YouTubeSound(send: Downloads.youTube)
-            return StreamFinder(tidal: source, youtube: { try await youtube.file(of: youtube.video(of: $0)) }, send: Downloads.plain,
+            return StreamFinder(tidal: source, youtube: { song, again in
+                let video = try await youtube.video(of: song)
+                var file = try await youtube.file(of: video, again: again)
+                file.video = video
+                return file
+            }, send: Downloads.plain,
                                 cache: SongCache(folder: .cachesDirectory.appending(path: "Songs"), limit: limit << 20))
         }()
         guard watchesNetwork else { return }
@@ -104,19 +109,54 @@ final class Streams {
         return DownloadChoice(quality: .lossless, hiRes: isMetered ? cellularHiRes : wifiHiRes, aacWhenNoFlac: aacWhenNoFlac())
     }
 
-    /// A song's sound, opened. One that is all in the cache needs no network.
-    func open(_ track: Track) async throws -> StreamReader {
-        guard let song = track.asked else { throw SoundProblem.noMatch }
-        guard isOnline else { throw Refusal.offline }
-        let refusal: Refusal? = switch reach {
+    /// Why nothing streams on the network the phone is on.
+    private var refusal: Refusal? {
+        switch reach {
         case .none: .connection
         case .metered: onCellular ? nil : .cellular
         case .free: nil
         }
+    }
+    var canStream: Bool { isOnline && refusal == nil }
+    var hasNetwork: Bool { reach != .none }
+    /// Data saver has its say: the phone is on mobile data.
+    var isSaving: Bool { savesData && reach == .metered }
+
+    /// A song's sound, opened. One that is all in the cache needs no network.
+    func open(_ track: Track) async throws -> StreamReader {
+        guard let song = track.asked.map(asPicked) else { throw SoundProblem.noMatch }
+        guard isOnline else { throw Refusal.offline }
         guard let refusal else { return try await StreamReader(finder.stream(song, choice)) }
         guard let kept = try await finder.kept(song) else { throw refusal }
         return try await StreamReader(kept)
     }
+
+    /// The version that the listener picked for a song: that very video, and nothing else that might be the song.
+    func open(version: RemoteTrack) async throws -> StreamReader {
+        guard isOnline else { throw Refusal.offline }
+        if let refusal { throw refusal }
+        return try await StreamReader(finder.stream(SyncedSong(id: 0, service: Service.youtubeMusic.rawValue, song: version, trackID: nil), DownloadChoice(quality: .youtube)))
+    }
+
+    /// A song's sound for a few seconds of it: a recap plays one under each card.
+    func taste(_ track: Track) async throws -> StreamReader {
+        guard let song = track.asked.map(asPicked) else { throw SoundProblem.noMatch }
+        guard isOnline else { throw Refusal.offline }
+        if let refusal { throw refusal }
+        return try await StreamReader(finder.taste(of: song))
+    }
+
+    /// A version before it is picked: the listener asks to hear it, so Offline is no reason not to.
+    func preview(_ track: Track) async throws -> StreamReader {
+        guard let song = track.asked else { throw SoundProblem.noMatch }
+        if let refusal { throw refusal }
+        return try await StreamReader(finder.taste(of: song))
+    }
+
+    /// The video that the listener chose for a song that wasn't found.
+    @ObservationIgnored var picked: @MainActor (Int64) -> String? = { _ in nil }
+
+    private func asPicked(_ song: SyncedSong) -> SyncedSong { picked(song.id).map(song.played(as:)) ?? song }
 
     // MARK: The song cache
 

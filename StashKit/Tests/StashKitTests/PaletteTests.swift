@@ -14,7 +14,7 @@ final class PaletteTests: XCTestCase {
 
     /// Android's rules R1, R2 and R4 (AccentRoles.kt), on every ground text can sit on.
     func testTextAndAccentReadOnEveryGround() {
-        for p in [Palette.dark, .light] {
+        for p in [Palette.dark, .black, .light] {
             for ground in [p.background, p.surface, p.elevated] {
                 XCTAssertGreaterThanOrEqual(p.text.contrast(with: ground), 7)
                 XCTAssertGreaterThanOrEqual(p.textSecondary.contrast(with: ground), 4.5)

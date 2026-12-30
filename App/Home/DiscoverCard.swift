@@ -7,6 +7,7 @@ struct DiscoverPager: View {
     let open: (Mix) -> Void
     let edit: (Mix?) -> Void
     @State private var page: Int64?
+    @State private var isReordering = false
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
 
@@ -16,7 +17,7 @@ struct DiscoverPager: View {
                 LazyHStack(spacing: 10) {
                     ForEach(mixes) { mix in
                         Group {
-                            if mix.isDaily, mix.state != .ready { BuildingCard() } else { DiscoverCard(mix: mix, open: { open(mix) }, edit: edit) }
+                            if mix.isDaily, mix.state != .ready { BuildingCard() } else { DiscoverCard(mix: mix, open: { open(mix) }, edit: edit, reorder: mixes.count > 1 ? { isReordering = true } : nil) }
                         }
                         .containerRelativeFrame(.horizontal)
                     }
@@ -36,6 +37,7 @@ struct DiscoverPager: View {
             }
         }
         .padding(.top, 6)
+        .sheet(isPresented: $isReordering) { ReorderCardsSheet(cards: mixes).stashTheme() }
     }
 }
 
@@ -45,7 +47,6 @@ private struct DiscoverFrame<Content: View>: View {
     static var height: CGFloat { 104 }
     let cover: Track?
     @ViewBuilder let content: Content
-    @Environment(\.album) private var album
 
     var body: some View {
         HStack(spacing: 0) { content }
@@ -53,18 +54,26 @@ private struct DiscoverFrame<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.height)
             .foregroundStyle(.white)
-            .background {
-                ZStack {
-                    if let cover { Color.clear.overlay { SongCover(track: cover, side: 400, corner: 0).blur(radius: 24) } } else {
-                        LinearGradient(colors: [album.accent, Color(Palette.dark.background)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    }
-                    LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.25)], startPoint: .leading, endPoint: .trailing)
-                }
-            }
+            .background { CoverGround(cover: cover) }
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
             // The card has the height of its cover: words much larger than this would be cut off.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+/// A cover blurred and darkened from the left, or the album's colour without one (Android's BlurredCoverBackdrop).
+struct CoverGround: View {
+    let cover: Track?
+    @Environment(\.album) private var album
+
+    var body: some View {
+        ZStack {
+            if let cover { Color.clear.overlay { SongCover(track: cover, side: 400, corner: 0).blur(radius: 24) } } else {
+                LinearGradient(colors: [album.accent, Color(Palette.dark.background)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.25)], startPoint: .leading, endPoint: .trailing)
+        }
     }
 }
 
@@ -88,6 +97,8 @@ private struct DiscoverCard: View {
     let mix: Mix
     let open: () -> Void
     let edit: (Mix?) -> Void
+    /// Nil when there is no other card.
+    let reorder: (() -> Void)?
     @Environment(Mixes.self) private var mixes
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
@@ -104,7 +115,7 @@ private struct DiscoverCard: View {
     }
 
     var body: some View {
-        let cover = mixes.cover(of: mix), roles = colours?.roles(light: false) ?? .idle(light: false)
+        let cover = mixes.cover(of: mix), roles = colours?.roles(on: .dark) ?? .idle(on: .dark)
         ZStack(alignment: .trailing) {
             Button(action: open) {
                 DiscoverFrame(cover: cover) {
@@ -136,7 +147,7 @@ private struct DiscoverCard: View {
             .buttonStyle(Pressed())
             .padding(.trailing, 12)
         }
-        .contextMenu { MixActions(mix: mix, edit: { edit(mix) }, open: open) }
+        .contextMenu { MixActions(mix: mix, edit: { edit(mix) }, open: open, reorder: reorder) }
         .animation(.easeInOut(duration: 0.6), value: roles)
         .task(id: cover?.art) {
             let read = await cover?.colours()
@@ -146,7 +157,7 @@ private struct DiscoverCard: View {
 
     private func play() {
         let here = mixes.tracks(of: mix).filter { streams.isOnline || $0.stream == nil }
-        if here.isEmpty { library.message = mix.songs.isEmpty ? "This mix has no songs yet." : Streams.Refusal.offline.words } else { player.play(here) }
+        if here.isEmpty { library.message = mix.songs.isEmpty ? "This mix has no songs yet." : Streams.Refusal.offline.words } else { player.play(here, as: .mix(mix)) }
     }
 }
 
@@ -156,8 +167,10 @@ struct MixActions: View {
     let edit: () -> Void
     /// Nil on the mix's own page.
     var open: (() -> Void)?
+    var reorder: (() -> Void)?
     var deleted: () -> Void = {}
     @Environment(Mixes.self) private var mixes
+    @Environment(Sharing.self) private var sharing
 
     var body: some View {
         Button(mix.isDaily ? "Refresh" : "Refresh this mix", systemImage: "arrow.clockwise") { Task { await mixes.refresh(mix) } }
@@ -172,6 +185,8 @@ struct MixActions: View {
             Button(mix.isHidden ? "Show on Home" : "Hide from Home", systemImage: mix.isHidden ? "plus.circle" : "minus.circle") { Task { await mixes.setHidden(mix, !mix.isHidden) } }
             if let open { Button("Open", systemImage: "play", action: open) }
         }
+        if open != nil, !mix.songs.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(mix) } }
+        if let reorder { Button("Reorder cards", systemImage: "arrow.up.arrow.down", action: reorder) }
     }
 }
 
@@ -184,7 +199,7 @@ private struct BuildingCard: View {
         DiscoverFrame(cover: nil) {
             RoundedRectangle(cornerRadius: 10).fill(Color(Palette.dark.elevated)).frame(width: 80, height: 80)
                 .overlay { RoundedRectangle(cornerRadius: 10).fill(.white.opacity(isLit ? 0.14 : 0.04)) }
-            DiscoverText(above: "Updated daily", title: "Building your Daily Discover…", below: "Fresh finds from what you listen to.", ink: Color(AlbumRoles.idle(light: false).ink))
+            DiscoverText(above: "Updated daily", title: "Building your Daily Discover…", below: "Fresh finds from what you listen to.", ink: Color(AlbumRoles.idle(on: .dark).ink))
                 .padding(.leading, 14)
             Spacer(minLength: 0)
         }
