@@ -73,8 +73,12 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     makes it one of the listener's own playlists, kept on the phone when Download is on. Pasted again it adds what is new. Nothing needs an account, but for Spotify playlists of more than a
     hundred songs. ListenBrainz's card has Weekly Jams and Weekly Exploration, opened the same way. Tidal's and SoundCloud's links, and links shared from another app, aren't there yet.
 
+20. **Backup (built).** Settings › Library & Storage: one file with the songs, playlists, likes, history, mixes and settings, or only some of that, saved wherever the listener wants. It never holds audio
+    files, sign-ins or whose accounts were connected. It comes back by adding what is missing, or by replacing; an audio file on this phone is never taken away. Songs that were downloaded then
+    download again, and no play is scrobbled twice. Automatic backups, and reading an Android backup, aren't there yet.
+
 Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
-Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
+Sessions, the Stash account, more accounts and sources, translations, automatic backups, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.
 
 **Before Stash's Tidal asks every phone for a pass:** Android gets one by itself, or through a quick check on a page. The iPhone has neither yet, and would be left with YouTube.

@@ -103,6 +103,9 @@ final class SyncModel {
         }
     }
 
+    /// Reads the schedule again: see `StashApp.readSettings`.
+    func read() { schedule = Self.schedule(in: defaults) }
+
     /// `StashApp.openAgain`, for when iOS wakes Stash for a sync.
     @ObservationIgnored var openAgain: () -> Void = {}
 

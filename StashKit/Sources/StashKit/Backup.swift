@@ -80,8 +80,8 @@ public enum Backup {
 
     // MARK: Reading one
 
-    /// One that was opened. What is read is a copy: the file itself is never changed.
-    public final class Opened {
+    /// One that was opened. What is read is a copy: the file itself is never changed. Used by one task at a time.
+    public final class Opened: @unchecked Sendable {
         public let about: About
         /// The settings in it.
         public let settings: Data?

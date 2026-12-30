@@ -60,6 +60,9 @@ final class Library {
         return store != nil
     }
 
+    /// The library has other songs now: a backup came back.
+    func readAgain() { if let now = try? store?.tracks(), now != tracks { tracks = now } }
+
     var musicFiles: MusicFiles { files }
 
     /// What the services call a song, by service, and its cover there.
