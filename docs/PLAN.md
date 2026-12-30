@@ -121,7 +121,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    playlist. Opened, a link has Play, Follow and Save a copy. A followed mix is a playlist of the service `shared`: nobody but its owner changes it, and it is looked at every six hours and after a sync. When
    its owner stops, it becomes the listener's own. The key that a change is allowed with is in the library, and so in a backup.
    Other than on Android a link is opened with Add from a link: iOS lets only an app of a paid developer account open a website's links by itself. Stash's links to one song open there too.
-   Not here: Post to Community, and Add to YouTube Music. A followed mix's songs on this phone stay when it is left.
+   Not here: Post to Community. A followed mix's songs on this phone stay when it is left.
+   The same sheet has **Add to YouTube Music** (`StashKit/AddToYouTube.swift`), for whoever is signed in there: a private playlist of the same name in their own library. A song that is known by its video
+   keeps that one, any other is looked for signed out, and what isn't found is listed. A sync leaves the new playlist out while the one it was made from is in Stash.
 
 Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

@@ -30,6 +30,7 @@ struct StashApp: App {
     @State private var scrobbling: Scrobbling
     @State private var links: Links
     @State private var sharing: Sharing
+    @State private var toYouTube: ToYouTube
     @State private var backups: Backups
     @State private var autoBackups: AutoBackups
     @State private var search: Search
@@ -92,6 +93,11 @@ struct StashApp: App {
         let sharing = Sharing.built(library)
         #endif
         _sharing = State(initialValue: sharing)
+        #if DEBUG
+        _toYouTube = State(initialValue: DebugLaunch.toYouTube(sync, library) ?? .built(accounts, sync, library))
+        #else
+        _toYouTube = State(initialValue: .built(accounts, sync, library))
+        #endif
         sharing.onChange = { [weak sync] in await sync?.followedChanged() }
         mixes.onChange = { [weak sharing] in sharing?.changed() }
         #if DEBUG
@@ -328,6 +334,7 @@ struct StashApp: App {
                 .environment(buttons)
                 .environment(links)
                 .environment(sharing)
+                .environment(toYouTube)
                 .environment(backups)
                 .environment(autoBackups)
                 .environment(theme)
@@ -379,7 +386,7 @@ struct StashApp: App {
                     await DebugLaunch.run(library, player, sync)
                     await DebugLaunch.heard(library, listening, sync)
                     await DebugLaunch.backUp(autoBackups)
-                    await DebugLaunch.shareMix(sharing, sync)
+                    await DebugLaunch.shareMix(sharing, sync, toYouTube)
                     // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
@@ -545,11 +552,27 @@ enum DebugLaunch {
         return Sharing(library: library) { try SharedMixes(path: $0, send: PretendLinks.mixes) }
     }
 
+    /// A made-up YouTube Music that takes every song but two. No screenshot and no test may make a playlist in the real one.
+    static func toYouTube(_ sync: SyncModel, _ library: Library) -> ToYouTube? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        struct Pretend: PlaylistMaker {
+            func make(_ name: String, with videos: [String]) async -> PlaylistEdit { .done("PLpretend") }
+            func add(_ videos: [String], to playlist: String) async -> PlaylistEdit { .done(playlist) }
+        }
+        return ToYouTube(sync: sync, library: library, maker: { Pretend() }) { asked in
+            let words = asked.song.title.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+            if words % 3 == 0 { throw SoundProblem.noMatch }
+            return String(format: "video%06d", words)
+        }
+    }
+
     /// `-sharemix new`: Share mix is open for the first of the listener's own playlists. `-sharemix YES`: it has its link already.
-    static func shareMix(_ sharing: Sharing, _ sync: SyncModel) async {
+    static func shareMix(_ sharing: Sharing, _ sync: SyncModel, _ toYouTube: ToYouTube) async {
         guard let how = UserDefaults.standard.string(forKey: "sharemix"), let playlist = sync.own.first(where: { $0.count > 0 }) else { return }
         let opening = Sharing.Opening(playlist)
         if how == "YES" { _ = await sharing.share(opening, as: playlist.name, by: "", keepsUpdated: true) }
+        // `-copies YES`: it was added to YouTube Music too.
+        if UserDefaults.standard.bool(forKey: "copies") { toYouTube.start(opening.what, as: playlist.name) { await sync.songs(in: playlist.id).map { Track(streaming: $0) } } }
         sharing.opening = opening
     }
 

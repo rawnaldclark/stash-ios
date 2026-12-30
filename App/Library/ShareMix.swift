@@ -184,6 +184,7 @@ struct ShareMixSheet: View {
                 }
                 if let link = sharing.links[opening.what] { shared(link) } else { notShared }
                 if let trouble { Text(trouble).stashFont(.bodySmall).foregroundStyle(Color(Palette.error)) }
+                AddToYouTubeSection(opening: opening)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)

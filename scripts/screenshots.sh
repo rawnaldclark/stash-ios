@@ -215,6 +215,7 @@ shot dark-shared-mix-over 6 -tab library -demo YES -link https://stashfm.app/m/P
 shot dark-shared-mix-followed 8 -tab library -demo YES -link https://stashfm.app/m/Pretend1 -follows YES
 shot dark-share-mix 7 -tab library -chip playlists -demo YES -own YES -sharemix new
 shot dark-share-mix-link 7 -tab library -chip playlists -demo YES -own YES -sharemix YES
+shot dark-share-mix-youtube 8 -tab library -chip playlists -demo YES -own YES -sharemix YES -copies YES -accounts YES -connected YES
 shot dark-list-songs 7 -tab library -demo YES -list songs
 shot dark-list-links 6 -tab library -demo YES -list links
 shot dark-list-none 6 -tab library -demo YES -list none
