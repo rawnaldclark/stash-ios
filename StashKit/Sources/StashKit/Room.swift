@@ -20,12 +20,25 @@ public enum Room {
 public struct RoomSong: Hashable, Sendable {
     public let song: SharedSong
     public let by: String?
+    /// What the room knows a song by, letter for letter as it came: a queue that went back with less would read as songs that were taken out.
+    private var said: [String: String] = [:]
     public init(_ song: SharedSong, by: String? = nil) { (self.song, self.by) = (song, by) }
     init?(_ answer: JSON) {
         guard let song = SharedSong(answer) else { return nil }
         self.init(song, by: answer["by"]?.text)
+        for name in ["t", "a", "yt", "isrc"] { said[name] = answer[name]?.string }
     }
-    var fields: [String: Any] { song.fieldsWithCover.merging(by.map { ["by": $0] } ?? [:]) { $1 } }
+    /// For another room, where nobody knows who added it.
+    var unsigned: RoomSong {
+        var song = RoomSong(song)
+        song.said = said
+        return song
+    }
+    var fields: [String: Any] {
+        var fields = song.fieldsWithCover.merging(said) { $1 }
+        fields["by"] = by
+        return fields
+    }
     static func list(_ answer: JSON?) -> [RoomSong] { (answer?.array ?? []).compactMap(RoomSong.init) }
 }
 
@@ -35,7 +48,7 @@ public enum RoomWord: Equatable, Sendable {
     case hello(name: String?, hostKey: String?, token: String?, guestsAdd: Bool?, key: String?)
     case ping(Int)
     /// Everyone on to this song. [why]: skip, back, end, pick, radio or unavailable. [number]: that of the queue which [then] was built from, so that what others changed since isn't lost.
-    case load(SharedSong, at: Int, then: [RoomSong], why: String?, number: Int?)
+    case load(RoomSong, at: Int, then: [RoomSong], why: String?, number: Int?)
     case play, pause, seek(Int)
     /// The host's whole Up next after a change.
     case queue([RoomSong], number: Int?)
@@ -46,7 +59,7 @@ public enum RoomWord: Equatable, Sendable {
     case suggest(SharedSong)
     case answerSuggestion(String, isTaken: Bool)
     /// Out of the queue, where this phone saw it.
-    case remove(SharedSong, at: Int)
+    case remove(RoomSong, at: Int)
     case react(String), say(String)
     case letGuestsAdd(Bool)
     case makeHost(String)
@@ -75,7 +88,7 @@ public enum RoomWord: Equatable, Sendable {
             return Dictionary(all.compactMap { name, value in value.map { (name, $0) } }) { $1 }
         case .ping(let at): return ["t": "ping", "c": at]
         case .load(let track, let at, let then, let why, let number):
-            var all: [String: Any] = ["t": "load", "track": song(track), "positionMs": at, "queue": then.map(\.fields)]
+            var all: [String: Any] = ["t": "load", "track": track.fields, "positionMs": at, "queue": then.map(\.fields)]
             if let why { all["why"] = why }
             if let number { all["qv"] = number }
             return all
@@ -87,7 +100,7 @@ public enum RoomWord: Equatable, Sendable {
         case .add(let songs, let isNext): return ["t": "add", "tracks": songs.map(song), "next": isNext]
         case .suggest(let track): return ["t": "suggest", "track": song(track)]
         case .answerSuggestion(let id, let isTaken): return ["t": "suggestion", "id": id, "action": isTaken ? "add" : "dismiss"]
-        case .remove(let track, let at): return ["t": "unqueue", "track": song(track), "at": at]
+        case .remove(let track, let at): return ["t": "unqueue", "track": track.fields, "at": at]
         case .react(let face): return ["t": "react", "emoji": face]
         case .say(let phrase): return ["t": "say", "phrase": phrase]
         case .letGuestsAdd(let on): return ["t": "settings", "guestsAdd": on]
@@ -134,6 +147,7 @@ public struct RoomTime: Equatable, Sendable {
 public struct RoomMember: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String?
+    public let joinedAt: Double
     /// ok, buffering, unavailable or drifting.
     public let status: String
     public let version: Int?
@@ -143,6 +157,7 @@ public struct RoomMember: Identifiable, Equatable, Sendable {
         guard let id = answer["id"]?.text else { return nil }
         self.id = id
         name = answer["name"]?.text?.cut(40)
+        joinedAt = answer["joinedAt"]?.number ?? 0
         status = answer["status"]?.text ?? "buffering"
         version = answer["v"]?.whole
         isRegular = answer["regular"]?.isTrue == true
@@ -211,7 +226,7 @@ public struct RoomCrowd: Equatable, Sendable {
 
 public struct RoomState: Equatable, Sendable {
     public var host: String?
-    public var song: SharedSong?
+    public var song: RoomSong?
     /// Counts the songs: what is said of one can't mean the next.
     public var number = 0
     public var time: RoomTime
@@ -232,7 +247,7 @@ public struct RoomState: Equatable, Sendable {
     init?(_ answer: JSON) {
         guard case .object = answer else { return nil }
         host = answer["host"]?.text
-        song = answer["track"].flatMap(SharedSong.init)
+        song = answer["track"].flatMap(RoomSong.init)
         number = answer["trackKey"]?.whole ?? 0
         let t = answer["timeline"]
         time = RoomTime(song: number, position: t?["positionMs"]?.whole ?? 0, at: t?["atRoomMs"]?.whole ?? 0, isPlaying: t?["playing"]?.isTrue == true)
@@ -261,7 +276,7 @@ public enum RoomNews: Equatable, Sendable {
     case pong(sent: Int, room: Int)
     case time(RoomTime)
     /// Get this song ready, to start at [at].
-    case prepare(number: Int, SharedSong, at: Int, by: String?, why: String?)
+    case prepare(number: Int, RoomSong, at: Int, by: String?, why: String?)
     case members([RoomMember]), suggestions([RoomWish])
     case queue([RoomSong], number: Int?)
     /// The sender hears it too: nothing went in when [count] is 0, and [suggested] says that they became suggestions.
@@ -293,7 +308,7 @@ public enum RoomNews: Equatable, Sendable {
         case "pong": if let sent = m["c"]?.whole, let room = m["r"]?.whole { .pong(sent: sent, room: room) } else { nil }
         case "timeline": RoomTime(m).map { .time($0) }
         case "prepare":
-            if let number = m["trackKey"]?.whole, let song = m["track"].flatMap(SharedSong.init) { .prepare(number: number, song, at: max(0, m["positionMs"]?.whole ?? 0), by: m["by"]?.text, why: m["why"]?.text) } else { nil }
+            if let number = m["trackKey"]?.whole, let song = m["track"].flatMap(RoomSong.init) { .prepare(number: number, song, at: max(0, m["positionMs"]?.whole ?? 0), by: m["by"]?.text, why: m["why"]?.text) } else { nil }
         case "members": m["members"]?.array == nil ? nil : .members(RoomMember.list(m["members"]))
         case "suggestions": m["suggestions"]?.array == nil ? nil : .suggestions(RoomWish.list(m["suggestions"]))
         case "queue": m["queue"]?.array == nil ? nil : .queue(RoomSong.list(m["queue"]), number: m["qv"]?.whole)

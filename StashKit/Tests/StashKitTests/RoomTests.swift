@@ -10,13 +10,13 @@ final class RoomTests: XCTestCase {
     func testWhatAPhoneSays() {
         let hello = fields(.hello(name: "Rae", hostKey: nil, token: "tok", guestsAdd: false, key: nil))
         XCTAssertEqual(hello as NSDictionary, ["t": "hello", "v": 4, "name": "Rae", "resumeToken": "tok", "guestsAdd": false])
-        let load = fields(.load(xtal, at: 12_000, then: [RoomSong(xtal, by: "m2")], why: "skip", number: 7))
+        let load = fields(.load(RoomSong(xtal), at: 12_000, then: [RoomSong(xtal, by: "m2")], why: "skip", number: 7))
         XCTAssertEqual((load["track"] as? [String: Any])?["yt"] as? String, "aaaaaaaaaaa")
         XCTAssertEqual((load["track"] as? [String: Any])?["art"] as? String, "https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg")
         XCTAssertEqual((load["queue"] as? [[String: Any]])?.first?["by"] as? String, "m2")
         XCTAssertEqual([load["positionMs"] as? Int, load["qv"] as? Int], [12_000, 7])
         XCTAssertEqual(load["why"] as? String, "skip")
-        XCTAssertNil(fields(.load(xtal, at: 0, then: [], why: nil, number: nil))["qv"])
+        XCTAssertNil(fields(.load(RoomSong(xtal), at: 0, then: [], why: nil, number: nil))["qv"])
         XCTAssertEqual(fields(.status("ready", song: 3)) as NSDictionary, ["t": "status", "status": "ready", "trackKey": 3])
         XCTAssertEqual(fields(.answerSuggestion("s1", isTaken: false)) as NSDictionary, ["t": "suggestion", "id": "s1", "action": "dismiss"])
         XCTAssertEqual(fields(.isThere(false)) as NSDictionary, ["t": "presence", "state": "away"])
@@ -36,7 +36,7 @@ final class RoomTests: XCTestCase {
         """
         guard case .welcome(let member, let token, let state)? = RoomNews(text) else { return XCTFail("It isn't read.") }
         XCTAssertEqual([member, token, state.host], ["m1", "tok", "m1"])
-        XCTAssertEqual(state.song?.title, "Xtal")
+        XCTAssertEqual(state.song?.song.title, "Xtal")
         XCTAssertEqual(state.time.position(at: 103_000), 8_000)
         XCTAssertEqual(state.queue.map(\.by), ["m2"], "a song without a name is none")
         XCTAssertEqual(state.members.map(\.status), ["ok", "buffering"])
@@ -71,6 +71,17 @@ final class RoomTests: XCTestCase {
         for text in ["", "{}", "[]", #"{"t":"dance"}"#, #"{"t":"prepare","trackKey":1}"#, #"{"t":"welcome","memberId":"m1"}"#, #"{"t":"pong","c":"5","r":1}"#, #"{"t":"queue"}"#, #"{"t":"pong","c":1e300,"r":1}"#] {
             XCTAssertNil(RoomNews(text), text)
         }
+    }
+
+    func testASongGoesBackAsItCame() throws {
+        let text = #"{"t":"queue","queue":[{"t":" Xtal ","a":"Aphex Twin","isrc":"GBAAA9200001","yt":"not a video","by":"m2","d":1}],"qv":3}"#
+        guard case .queue(let songs, let number)? = RoomNews(text) else { return XCTFail("It isn't read.") }
+        XCTAssertEqual(songs[0].song.title, "Xtal")
+        XCTAssertNil(songs[0].song.youTube)
+        let sent = try XCTUnwrap((fields(.queue(songs, number: number))["queue"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent as NSDictionary, ["t": " Xtal ", "a": "Aphex Twin", "isrc": "GBAAA9200001", "yt": "not a video", "by": "m2", "d": 1])
+        XCTAssertNil(songs[0].unsigned.fields["by"])
+        XCTAssertEqual(songs[0].unsigned.fields["isrc"] as? String, "GBAAA9200001")
     }
 
     // MARK: The clock
