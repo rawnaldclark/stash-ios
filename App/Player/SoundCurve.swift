@@ -19,7 +19,7 @@ struct SoundCurve: View {
     var body: some View {
         let eq = sound.equalizer, curve = Self.curve(eq)
         GeometryReader { g in
-            let width = g.size.width - Plot.left - Plot.right, xs = Equalizer.centres.map { Plot.left + width * log10($0 / 20) / 3 }
+            let width: Double = g.size.width - Plot.left - Plot.right, xs = Self.places(in: width)
             ZStack(alignment: .topLeading) {
                 grid(xs, g.size.width)
                 CurveShape(values: Values(curve.points), isArea: true).fill(album.accent.opacity(sound.isComparing ? 0.045 : 0.16)).frame(width: width, height: Plot.height).offset(x: Plot.left, y: Plot.top)
@@ -45,7 +45,7 @@ struct SoundCurve: View {
             .contentShape(Rectangle())
             // A finger on the curve is a band's, not the sheet's.
             .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { finger in
-                let band = active ?? xs.indices.min { abs(xs[$0] - finger.startLocation.x) < abs(xs[$1] - finger.startLocation.x) } ?? 0
+                let band = active ?? Self.nearest(to: finger.startLocation.x, in: xs)
                 active = band
                 drag(band, to: finger.location.y - Plot.top)
             }.onEnded { _ in active = nil })
@@ -59,6 +59,10 @@ struct SoundCurve: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .sensoryFeedback(.selection, trigger: ticks)
     }
+
+    /// Where the bands are across the plot, from 20 Hz to 20 kHz.
+    private static func places(in width: Double) -> [Double] { Equalizer.centres.map { Plot.left + width * log10($0 / 20) / 3 } }
+    private static func nearest(to x: Double, in xs: [Double]) -> Int { xs.indices.min { abs(xs[$0] - x) < abs(xs[$1] - x) } ?? 0 }
 
     private func drag(_ band: Int, to y: Double) {
         let eq = sound.equalizer, before = eq.bands[band]
