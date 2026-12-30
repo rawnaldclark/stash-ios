@@ -473,6 +473,12 @@ final class Player {
         if now() > 3 || !queue.goBack() { go(to: 0) } else { load(playing: isOn) }
     }
 
+    /// A swipe back is always to the song before: starting this one again would send its cover away and bring the same back.
+    func songBefore() {
+        if let room { return room.previous() }
+        if queue.goBack() { load(playing: isOn) }
+    }
+
     func jump(to id: UUID) { if room == nil, queue.jump(to: id) { misses = 0; load(playing: true, isAsked: true) } }
 
     func seek(to seconds: Double) {

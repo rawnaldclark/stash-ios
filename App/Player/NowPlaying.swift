@@ -28,7 +28,9 @@ private struct PlayerFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
     @Environment(FullArtChoice.self) private var fullArt
+    @Environment(AlbumPages.self) private var albumPages
     @Environment(PlayerButtons.self) private var buttons
+    @Environment(PlayerLook.self) private var look
     @Environment(Streams.self) private var streams
     @Environment(Tuner.self) private var tuner
     @Environment(BetterMatch.self) private var match
@@ -37,6 +39,8 @@ private struct PlayerFace: View {
     /// Where the square cover is: Full art grows from there, and back into it.
     @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
+    /// The square cover, under a finger.
+    @State private var hand = CoverInHand()
     /// The words stand where the cover was.
     @State private var isReading = PlayerFace.opensReading
     /// `-ask speed`: for the screenshots.
@@ -133,10 +137,17 @@ private struct PlayerFace: View {
                     FullArtLayer(state: art, square: square, isReading: isReading)
                 }
             }
-            .task(id: track.art) {
+            .overlay { if art.isOut, !isReading { PagesPace() } }
+            .task(id: WidePage(art: track.art, page: fullArt.isOn ? albumPages.page : 0)) {
                 guard track.art != nil else { return art.show(nil, still: true) }
+                let number = fullArt.isOn ? albumPages.page : 0
+                if number > 0, let scan = await albumPages.picture(number), let page = await FullArtState.Page.of(scan, name: "\(track.art ?? "")#\(number)") {
+                    if !Task.isCancelled { art.show(page, still: reduceMotion, isSlow: true) }
+                    return
+                }
+                let isBack = art.page?.art.hasPrefix((track.art ?? "") + "#") == true
                 let page = await FullArtState.Page.load(track, side: Int(440 * scale * fullArt.zoom))
-                if !Task.isCancelled { art.show(page, still: reduceMotion) }
+                if !Task.isCancelled { art.show(page, still: reduceMotion, isSlow: isBack) }
             }
             .task {
                 // As the player comes up, the square comes first.
@@ -221,16 +232,21 @@ private struct PlayerFace: View {
             let side = max(0, min(g.size.width - 48, g.size.height - rest))
             VStack(spacing: 0) {
                 Spacer(minLength: 8).frame(maxHeight: 20)
-                SongCover(track: track, side: side, corner: 12)
+                TurningCover(track: track, side: side, hand: hand, seeks: isMine, isLive: !art.isOut && !fullArt.isOn)
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                    .modifier(HeldCloser())
+                    .offset(x: hand.x).opacity(1 - min(1, abs(hand.x) / max(1, side)))
+                    // Where it belongs, also while a finger has it.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(NowPlaying.space)) } action: { square = $0 }
                     // Full art draws it while it is out.
                     .opacity(art.isOut ? 0 : 1)
+                    .allowsHitTesting(!art.isOut)
+                    .modifier(CoverActions(isOn: isMine))
                     .overlay(alignment: .bottom) { if let live { CoverLine(rows: live, side: side, isOnFullArt: art.isOut) { read(true) }.transition(.opacity) } }
                 Spacer(minLength: 16).frame(maxHeight: 36)
                 VStack(alignment: .leading, spacing: 0) {
                     info(track)
-                    if let pick { WhoseSong(member: pick.member, name: room?.name(of: pick.member), words: pick.words).padding(.top, 6) }
+                    if let pick { WhoseSong(member: pick.member, name: room?.name(of: pick.member), words: pick.words).padding(.top, 6).frame(maxWidth: .infinity, alignment: line) }
                     SeekBar().padding(.top, 16)
                     controls.padding(.top, 12)
                     // In a session it is in the room.
@@ -265,16 +281,24 @@ private struct PlayerFace: View {
     private static var opensReading: Bool { UserDefaults.standard.bool(forKey: "reading") }
 
     @ViewBuilder private func info(_ track: Track) -> some View {
-        HStack(spacing: 12) {
-            Text(track.title).font(.custom("Inter-SemiBold", size: 22, relativeTo: .title2)).accessibilityAddTraits(.isHeader).onTapGesture { viewArtist(track) }
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                switch buttons.title {
-                case .sleep: SleepButton()
-                case .nothing: EmptyView()
-                case .action(let action): if now(track).allows(action) { PlayerActionButton(action: action, track: track, isReading: isReading, size: 19) { act($0, on: track) }.frame(width: 40, height: 44) }
+        let title = Text(track.title).font(.custom("Inter-SemiBold", size: 22, relativeTo: .title2)).accessibilityAddTraits(.isHeader).onTapGesture { viewArtist(track) }
+        if look.isCentered {
+            ZStack {
+                title.padding(.horizontal, 48)
+                HStack(spacing: 0) {
+                    titleButton(track)
+                    Spacer(minLength: 0)
+                    LikeButton(track: track)
                 }
-                LikeButton(track: track)
+            }
+        } else {
+            HStack(spacing: 12) {
+                title
+                Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    titleButton(track)
+                    LikeButton(track: track)
+                }
             }
         }
         Text(track.album.isEmpty ? track.artist : "\(track.artist) • \(track.album)")
@@ -282,21 +306,53 @@ private struct PlayerFace: View {
             .foregroundStyle(Color(palette.text).opacity(0.7))
             .contentShape(Rectangle())
             .onTapGesture { viewArtist(track) }
+            .frame(maxWidth: .infinity, alignment: line)
         Text(track.isHere ? track.format : player.about?.line ?? "")
             .stashFont(.bodySmall)
             .foregroundStyle(Color(palette.text).opacity(0.5))
             .padding(.top, 6)
+            .frame(maxWidth: .infinity, alignment: line)
+    }
+
+    private var line: Alignment { look.isCentered ? .center : .leading }
+
+    @ViewBuilder private func titleButton(_ track: Track) -> some View {
+        switch buttons.title {
+        case .sleep: SleepButton()
+        case .nothing: EmptyView()
+        case .action(let action): if now(track).allows(action) { PlayerActionButton(action: action, track: track, isReading: isReading, size: 19) { act($0, on: track) }.frame(width: 40, height: 44) }
+        }
     }
 
     /// A tap on the title or the names under it, as on Android. VoiceOver has the same in the menu.
     private func viewArtist(_ track: Track) { if !PageSong(track.title, by: track.artist).act.isEmpty { pages.view(.artist, of: track) } }
 
+    private struct WidePage: Equatable { let art: String?, page: Int }
+
+    /// Who only listens to a session can't skip or seek its song.
+    private var isMine: Bool { sessions.now.map(\.isHost) ?? true }
+    private var hasNext: Bool { sessions.now != nil || player.queue.hasNext }
+    private var hasPrevious: Bool { sessions.now != nil || player.queue.hasPrevious }
+    private func swipes(from start: CGPoint) -> Bool { isMine && !isReading && !art.isOut && !albumPages.isTurned && player.current != nil && square.contains(start) }
+
     private var pullDown: some Gesture {
         DragGesture(minimumDistance: 16)
             .onChanged { move in
+                // Sideways on the cover, it goes to another song.
+                if hand.isHeld || (pull == 0 && swipes(from: move.startLocation) && abs(move.translation.width) > abs(move.translation.height)) {
+                    return hand.move(move.translation.width, hasNext: hasNext, hasPrevious: hasPrevious)
+                }
                 if pull > 0 || move.translation.height > abs(move.translation.width) { pull = max(0, move.translation.height) }
             }
             .onEnded { end in
+                // With the wide cover, sideways is the album's next page.
+                if art.isOut, !isReading, pull == 0, square.contains(end.startLocation), abs(end.translation.width) > 20, abs(end.translation.width) > abs(end.translation.height) {
+                    return albumPages.turn(end.translation.width < 0 ? 1 : -1, from: PagesPace.wanted(player, albumPages))
+                }
+                if hand.isHeld {
+                    let skip = CoverHand.skip(end.translation.width, speed: end.velocity.width, width: square.width, hasNext: hasNext, hasPrevious: hasPrevious)
+                    return hand.drop(skip, width: square.width, song: { player.queue.current?.id }, isStill: reduceMotion) { $0 == .next ? player.next() : player.songBefore() }
+                }
                 if pull > 0, end.predictedEndTranslation.height > 240 { close() } else { withAnimation(.spring(duration: 0.3)) { pull = 0 } }
             }
     }
@@ -441,48 +497,5 @@ private struct SeekBar: View {
                     dragged = nil
                 }
         )
-    }
-}
-
-/// Android's AmbientBackground: three soft lights in the album's colours turning slowly about the middle.
-private struct Ambient: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.ground) private var ground
-    @Environment(\.album) private var album
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turning = false
-
-    private struct Orb { let size, start, period, dark, light: Double }
-    private static let orbs = [
-        Orb(size: 1.3, start: 0, period: 12, dark: 0.525, light: 0.33),
-        Orb(size: 1.105, start: 120, period: 16, dark: 0.375, light: 0.225),
-        Orb(size: 0.91, start: 240, period: 20, dark: 0.3, light: 0.165),
-    ]
-
-    var body: some View {
-        GeometryReader { g in
-            ZStack {
-                Color(ground == .light ? ARGB(0xFFF4F1FA) : ground.palette.background)
-                light(Self.orbs[0], album.roles.dom, unit: min(g.size.width, g.size.height))
-                light(Self.orbs[1], album.roles.vib, unit: min(g.size.width, g.size.height))
-                light(Self.orbs[2], album.roles.mut, unit: min(g.size.width, g.size.height))
-            }
-            .frame(width: g.size.width, height: g.size.height)
-            .clipped()
-        }
-        .onAppear { turning = !reduceMotion }
-        .accessibilityHidden(true)
-    }
-
-    private func light(_ orb: Orb, _ colour: ARGB, unit: CGFloat) -> some View {
-        let side = unit * orb.size
-        let c = Color(colour).opacity(scheme == .light ? orb.light : orb.dark)
-        return Circle()
-            .fill(RadialGradient(stops: [.init(color: c, location: 0.3), .init(color: c.opacity(0), location: 1)],
-                                 center: .center, startRadius: 0, endRadius: side / 2))
-            .frame(width: side, height: side)
-            .offset(x: unit * 0.18)
-            .rotationEffect(.degrees(orb.start + (turning ? 360 : 0)))
-            .animation(turning ? .linear(duration: orb.period).repeatForever(autoreverses: false) : nil, value: turning)
     }
 }

@@ -53,6 +53,7 @@ mkdir -p "$DATA/Documents/Demo" && cp "$HERE"/demo/* "$DATA/Documents/Demo/"
 shot dark-library 12 -tab library -demo YES
 shot dark-player 5 -tab library -demo YES -sheet player
 shot dark-player-square 5 -tab library -demo YES -sheet player -fullArt NO
+shot dark-player-back 7 -tab library -demo YES -sheet player -fullArt NO -backs YES -ask back
 shot dark-player-blurred 5 -tab library -demo YES -sheet player -fullArtBlend blurred -fullArtZoom 1.6 -fullArtPan fast
 shot dark-queue 5 -tab library -demo YES -sheet queue
 shot dark-artists 5 -tab library -demo YES -chip artists
@@ -111,6 +112,7 @@ shot dark-community-live-none 8 -tab home -demo YES -community YES -posts live -
 shot dark-community-station 8 -tab home -demo YES -community YES -posts Station1
 shot dark-community-station-rest 8 -tab home -demo YES -community YES -posts Station6
 shot dark-community-mine 8 -tab home -demo YES -community YES -posts mine
+shot dark-community-mine-hours 8 -tab home -demo YES -community YES -posts mine -ask hours
 xcrun simctl ui "$PHONE" appearance light
 shot light-home-community 10 -tab home -demo YES -community YES
 shot light-community 8 -tab home -demo YES -community YES -posts everything
@@ -154,6 +156,8 @@ shot dark-genre 7 -tab search -moods YES -online YES -mood 'Rock'
 shot dark-settings-playback 5 -tab settings -page playback -online YES
 shot dark-settings-storage 6 -tab settings -page storage -online YES
 shot dark-audio-cellular 5 -tab settings -page audio -sheet cellular -lossless YES
+shot dark-liked-places 12 -tab library -chip liked -accounts YES -connected YES -pretend YES -likes YES -demo YES
+shot dark-player-classic 5 -tab library -demo YES -sheet player -fullArt NO -playerGlow classic -playerCentered YES
 shot dark-home-liked 12 -tab home -accounts YES -connected YES -pretend YES -likes YES
 # Liked on Spotify only: they came first in the queue at this start.
 shot dark-liked-service 12 -tab library -chip liked -accounts YES -connected YES -pretend YES

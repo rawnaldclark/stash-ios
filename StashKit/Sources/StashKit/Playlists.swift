@@ -28,6 +28,8 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public var isPinned = false
     public var firstSince: Date?
     public var isOffHome = false
+    /// Its cover is a picture of the listener's own (`OwnPictures.swift`).
+    public internal(set) var hasPicture = false
     /// An album that is saved whole, on its service or in Stash (`SavedAlbums.swift`): it keeps the album's order.
     public var isAlbum: Bool { kind == .album || isOwn && ref.hasPrefix("album:") }
 
@@ -62,18 +64,20 @@ extension LibraryStore {
     /// The list of songs picked one by one isn't a playlist to show (`Picked.swift`).
     public func playlists() throws -> [Playlist] {
         try db.query("""
-            SELECT id, service, ref, name, kind, COALESCE(art_url, (SELECT s.art_url \(Self.cover))), is_on, synced_at,
+            SELECT id, service, ref, name, kind, CASE WHEN picture IS NULL THEN COALESCE(art_url, (SELECT s.art_url \(Self.cover))) END, is_on, synced_at,
                 CASE WHEN synced_at IS NULL THEN listed_count ELSE (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = playlists.id) END,
                 (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks,
-                (SELECT t.art_name \(Self.cover)), EXISTS (SELECT 1 FROM playlist_order WHERE playlist_id = playlists.id), added_at,
-                is_pinned, home_at, is_off_home
+                COALESCE(picture, (SELECT t.art_name \(Self.cover))), EXISTS (SELECT 1 FROM playlist_order WHERE playlist_id = playlists.id), added_at,
+                is_pinned, home_at, is_off_home, picture IS NOT NULL
             FROM playlists WHERE is_gone = 0 AND service <> 'stash'
             ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 WHEN 'mix' THEN 2 ELSE 3 END, id
             """) { r in
-            Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
+            var playlist = Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
                      artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)),
                      stacks: r.int(10) == 1, artName: r.text(11), isReordered: r.int(12) == 1, addedAt: r.real(13).map(Date.init(timeIntervalSince1970:)),
                      isPinned: r.int(14) == 1, firstSince: r.real(15).map(Date.init(timeIntervalSince1970:)), isOffHome: r.int(16) == 1)
+            playlist.hasPicture = r.int(17) == 1
+            return playlist
         }
     }
 

@@ -80,6 +80,7 @@ struct SongRow: View {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.picking) private var picking
+    @Environment(\.rowsInSight) private var sight
     @State private var deleting = false
 
     var body: some View {
@@ -118,6 +119,8 @@ struct SongRow: View {
         }
         .songRow(tint: isPicked ? album.ink.opacity(0.12) : isCurrent ? album.ink.opacity(0.06) : .clear)
         .modifier(HoldForMenu(isOn: picking == nil) { actions })
+        .onAppear { sight?.came(track.id) }
+        .onDisappear { sight?.went(track.id) }
         .asksToDelete([track], isPresented: $deleting)
     }
 

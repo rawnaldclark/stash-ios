@@ -15,13 +15,17 @@ struct StashApp: App {
     @State private var match: BetterMatch
     @State private var review: Review
     @State private var fullArt: FullArtChoice
+    @State private var albumPages: AlbumPages
     @State private var buttons: PlayerButtons
+    @State private var look = PlayerLook()
     @State private var theme: ThemeChoice
     @State private var layout: HomeLayout
     @State private var stations: Stations
     @State private var community: CommunityModel
     @State private var sessions: Sessions
     @State private var onAir: OnAir
+    /// The listener's station goes on the air by itself, for as long as Stash runs.
+    private let selfLive: SelfLive
     @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
@@ -156,6 +160,12 @@ struct StashApp: App {
         }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
+        #if DEBUG
+        let albumPages = DebugLaunch.albumPages() ?? .built(library)
+        #else
+        let albumPages = AlbumPages.built(library)
+        #endif
+        _albumPages = State(initialValue: albumPages)
         let buttons = PlayerButtons()
         _buttons = State(initialValue: buttons)
         let theme = ThemeChoice()
@@ -185,7 +195,12 @@ struct StashApp: App {
             hearted(track, isOn)
             if isOn, track.id == player?.current?.id { sessions.kept() }
         }
-        _onAir = State(initialValue: OnAir(community: community, sessions: sessions, library: library, layout: layout))
+        let onAir = OnAir(community: community, sessions: sessions, library: library, layout: layout), notice = OnAirNotice(end: { sessions.session.end() })
+        _onAir = State(initialValue: onAir)
+        selfLive = SelfLive(onAir: onAir, sessions: sessions, streams: streams, layout: layout, isPlaying: { [weak player] in player?.isPlaying ?? false }) { station in
+            notice.show(station)
+            if let station { library.message = "\(station.name) is on the air" }
+        }
         community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
@@ -276,7 +291,9 @@ struct StashApp: App {
             evenness.read()
             tuner.read()
             fullArt.read()
+            albumPages.read()
             buttons.read()
+            look.read()
             theme.read()
             layout.read()
             stations.read()
@@ -354,7 +371,9 @@ struct StashApp: App {
                 .environment(match)
                 .environment(review)
                 .environment(fullArt)
+                .environment(albumPages)
                 .environment(buttons)
+                .environment(look)
                 .environment(links)
                 .environment(sharing)
                 .environment(toYouTube)
@@ -616,6 +635,14 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         let how = UserDefaults.standard.string(forKey: "lyrics") ?? "none"
         return LyricsModel(output: { (LyricsModel.Output(key: "pretend", name: "Studio headphones"), delay: 0) }) { PretendLyrics(how: how) }
+    }
+
+    /// `-backs YES`: every album has a back and three pages inside. Without it none has any: no screenshot and no test may ask the real archive.
+    static func albumPages() -> AlbumPages? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "backs") else { return AlbumPages(finder: nil) }
+        let all = AlbumBack(back: PretendService.art(50), inside: (51...53).map(PretendService.art))
+        return AlbumPages(finder: .init(known: { _ in all }, find: { _, _ in all }))
     }
 
     /// `-because YES`: a made-up YouTube Music that relates ten songs to every one. Without it there are no such rows: no screenshot and no test may ask the real one.

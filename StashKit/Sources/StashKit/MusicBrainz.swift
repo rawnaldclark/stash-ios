@@ -69,7 +69,7 @@ public actor MusicBrainz {
         return names.unique { $0 }
     }
 
-    private func ask(_ what: String, _ fields: [String: String]) async throws -> JSON? {
+    func ask(_ what: String, _ fields: [String: String]) async throws -> JSON? {
         var url = URLComponents(string: "https://musicbrainz.org/ws/2/" + what)!
         url.percentEncodedQuery = LastFm.form(fields.merging(["fmt": "json"]) { a, _ in a })
         var request = URLRequest(url: url.url!, timeoutInterval: 15)

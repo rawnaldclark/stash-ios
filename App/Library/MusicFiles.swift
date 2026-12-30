@@ -1,6 +1,8 @@
 import AVFoundation
 import CryptoKit
+import ImageIO
 import StashKit
+import UIKit
 
 /// A song's sound as it came in: files in the temporary folder, which the one who downloaded them removes.
 enum Came: Sendable {
@@ -86,6 +88,18 @@ struct MusicFiles: Sendable {
     }
 
     func deleteMusic(_ name: String) { try? FileManager.default.removeItem(at: music(name)) }
+    /// A playlist's own picture among the covers, cut to a square of 512, in a file of its own so that nothing shows an old one. Nil when it is no picture.
+    func keepPicture(_ data: Data, for playlist: Int64) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let whole = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary) else { return nil }
+        let side = min(whole.width, whole.height), square = CGSize(width: 512, height: 512), format = UIGraphicsImageRendererFormat()
+        guard let cut = whole.cropping(to: CGRect(x: (whole.width - side) / 2, y: (whole.height - side) / 2, width: side, height: side)) else { return nil }
+        (format.scale, format.opaque) = (1, true)
+        let jpeg = UIGraphicsImageRenderer(size: square, format: format).jpegData(withCompressionQuality: 0.85) { _ in UIImage(cgImage: cut).draw(in: CGRect(origin: .zero, size: square)) }
+        let name = "playlist-\(playlist)-\(UUID().uuidString).jpg"
+        do { try jpeg.write(to: cover(name), options: .atomic) } catch { return nil }
+        return name
+    }
     func deleteCover(_ name: String) { try? FileManager.default.removeItem(at: cover(name)) }
 
     /// Copies [url] in and reads its tags. Throws, leaving nothing behind, when the player couldn't play it.

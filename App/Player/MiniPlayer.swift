@@ -35,7 +35,7 @@ struct MiniPlayer: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens the player")
-                .accessibilityAction(named: "Previous song") { player.previous() }
+                .accessibilityAction(named: "Previous song") { player.songBefore() }
 
                 Group {
                     if let room { MiniFaces(room: room) }
@@ -89,7 +89,7 @@ struct MiniPlayer: View {
             .onChanged { drag = $0.translation.width * 0.6 }
             .onEnded { end in
                 let reach = end.predictedEndTranslation.width
-                if reach < -100 { player.next() } else if reach > 100 { player.previous() }
+                if reach < -100 { player.next() } else if reach > 100 { player.songBefore() }
                 withAnimation(.spring(duration: 0.25)) { drag = 0 }
             }
     }

@@ -60,6 +60,10 @@ enum PretendCommunity {
         fields["following"] = [1, 5, 6].contains(n)
         fields["heard"] = n == 2 || n == 9
         fields["mine"] = n == 9
+        if n == 9 {
+            fields["autoLive"] = "schedule"
+            fields["schedule"] = ["tz": "America/New_York", "windows": [["day": 5, "start": "21:00", "end": "01:00"]]] as [String: Any]
+        }
         if n == 6 || n == 7 {
             let start = (Date().timeIntervalSince1970 / hour).rounded(.down) * hour + hour * Double(n - 3)
             fields["next"] = ["start": start * 1000, "end": (start + 2 * hour) * 1000]
