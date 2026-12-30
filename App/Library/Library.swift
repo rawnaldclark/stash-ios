@@ -22,7 +22,9 @@ final class Library {
     @ObservationIgnored private var arrivals: [Int64: Int64] = [:]
     /// Told when a song that was streaming has a file now.
     @ObservationIgnored var onArrival: (Int64, Track) -> Void = { _, _ in }
-    /// Told when a song was deleted: it may be on a service's playlist still.
+    /// What stays out of every sync, the latest first.
+    private(set) var blocked: [BlockedSong] = []
+    /// Told when a song was deleted, blocked or unblocked: it may be on a service's playlist still.
     @ObservationIgnored var onDelete: () -> Void = {}
     @ObservationIgnored private let files: MusicFiles
     @ObservationIgnored let folder: URL
@@ -50,11 +52,11 @@ final class Library {
                 try? store.wantAgain(downloaded.subtracting(here))
                 files.leaveOutOfBackup(downloaded.intersection(here))
             }
-            return (store, try store.tracks())
+            return (store, try store.tracks(), (try? store.blocked()) ?? [])
         }
         store = try? opened.get().0
         switch opened {
-        case .success(let found): (tracks, message) = (found.1, nil)
+        case .success(let found): (tracks, blocked, message) = (found.1, found.2, nil)
         case .failure(let error): message = "Your library couldn't be opened. \(error)"
         }
         return store != nil
@@ -63,7 +65,10 @@ final class Library {
     var isOpen: Bool { store != nil }
 
     /// The library has other songs now: a backup came back.
-    func readAgain() { if let now = try? store?.tracks(), now != tracks { tracks = now } }
+    func readAgain() {
+        if let now = try? store?.tracks(), now != tracks { tracks = now }
+        if let now = try? store?.blocked(), now != blocked { blocked = now }
+    }
 
     var musicFiles: MusicFiles { files }
 
@@ -91,6 +96,8 @@ final class Library {
             } catch { unreadable += 1 }
         }
         importing = nil
+        // A file that is added isn't blocked any more.
+        if !blocked.isEmpty { readAgain() }
         var parts = ["Added \(added) \(added == 1 ? "song" : "songs")"]
         if known > 0 { parts.append("\(known) already here") }
         if unreadable > 0 { parts.append("\(unreadable) couldn't be read") }
@@ -208,9 +215,31 @@ final class Library {
         change {
             try $0.remove(track.id)
             tracks.removeAll { $0.id == track.id }
-            files.deleteMusic(track.fileName)
-            if let art = track.artName, !tracks.contains(where: { $0.artName == art }) { files.deleteCover(art) }
-            arrivals = arrivals.filter { $0.value != track.id }
+            clear(track, in: $0)
+            onDelete()
+        }
+    }
+
+    private func clear(_ track: Track, in store: LibraryStore) {
+        files.deleteMusic(track.fileName)
+        if let art = track.artName, (try? store.hasCover(art)) == false { files.deleteCover(art) }
+        arrivals = arrivals.filter { $0.value != track.id }
+    }
+
+    /// "Delete & Block" (Android's BlocklistGuard): the songs go, wherever they are, and stay out of every sync until they are unblocked.
+    func block(_ songs: [Track]) {
+        change {
+            try $0.block(songs, at: Date())
+            for song in songs where song.isHere { clear(song, in: $0) }
+            readAgain()
+            onDelete()
+        }
+    }
+
+    func unblock(_ song: BlockedSong) {
+        change {
+            try $0.unblock(song)
+            readAgain()
             onDelete()
         }
     }

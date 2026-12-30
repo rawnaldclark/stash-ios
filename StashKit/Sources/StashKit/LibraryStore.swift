@@ -52,6 +52,7 @@ public final class LibraryStore {
         genresSchema,
         loudnessSchema,
         orderSchema,
+        blockedSchema,
     ]
 
     let db: Database
@@ -70,7 +71,10 @@ public final class LibraryStore {
         }
     }
 
-    public func tracks() throws -> [Track] {
+    /// The songs on this phone, the newest first. A version of a blocked song isn't among them, though its file stays.
+    public func tracks() throws -> [Track] { try blocks().without(try everyTrack()) }
+
+    func everyTrack() throws -> [Track] {
         try db.query("""
             SELECT id, title, artist, album, duration_ms, file_name, art_name, format, added_at, liked_at, play_count
             FROM tracks ORDER BY added_at DESC, id DESC
@@ -82,6 +86,9 @@ public final class LibraryStore {
         }
     }
 
+    /// Whether a song on this phone has this cover.
+    public func hasCover(_ name: String) throws -> Bool { try !db.query("SELECT 1 FROM tracks WHERE art_name = ? LIMIT 1", [.text(name)]) { $0.int(0) }.isEmpty }
+
     /// Adds [track] and returns it with its id.
     public func add(_ track: Track) throws -> Track {
         try db.run("""
@@ -92,6 +99,8 @@ public final class LibraryStore {
                   track.likedAt.map { .real($0.timeIntervalSince1970) } ?? .null, .int(Int64(track.playCount))])
         var added = track
         added.id = db.lastInsertedID
+        // A file that the listener brings in themselves is wanted.
+        if try blocks().has(track.artist, track.title) { try db.run("DELETE FROM blocked WHERE key = ?", [.text(SongWords.key(track.artist, track.title))]) }
         return added
     }
 
@@ -107,11 +116,14 @@ public final class LibraryStore {
 
     /// A synced song whose file this was stays off the phone until it is asked for again: its playlist doesn't download it back.
     public func remove(_ id: Int64) throws {
-        try db.transaction {
-            try dropFileSong(of: id)
-            for song in try db.query("SELECT id FROM songs WHERE track_id = ?", [.int(id)], { $0.int(0) }) { try leaveOut(song, because: nil, at: Date()) }
-            try takeBack(from: id)
-            try db.run("DELETE FROM tracks WHERE id = ?", [.int(id)])
-        }
+        try db.transaction { try drop(id) }
+    }
+
+    /// Inside the caller's transaction.
+    func drop(_ id: Int64) throws {
+        try dropFileSong(of: id)
+        for song in try db.query("SELECT id FROM songs WHERE track_id = ?", [.int(id)], { $0.int(0) }) { try leaveOut(song, because: nil, at: Date()) }
+        try takeBack(from: id)
+        try db.run("DELETE FROM tracks WHERE id = ?", [.int(id)])
     }
 }

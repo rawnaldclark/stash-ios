@@ -45,8 +45,10 @@ extension LibraryStore {
     /// Inside the caller's transaction.
     func add(_ tracks: [Int64], to playlist: Int64, at date: Database.Value) throws {
         guard let isOn = try db.query("SELECT is_on FROM playlists WHERE id = ? AND service = ?", [.int(playlist), .text(Playlist.ownService)], { $0.int(0) == 1 }).first else { return }
+        let blocks = try blocks()
         for track in tracks {
             guard let song = try song(of: track) else { continue }
+            if try isBlocked(song, blocks) { continue }
             // New to the library: this is when it was added.
             try db.run("UPDATE songs SET added_at = ?1 WHERE id = ?2 AND added_at IS NULL AND NOT EXISTS (SELECT 1 FROM playlist_songs WHERE song_id = ?2)", [date, .int(song)])
             // Two services' songs can have one file: that is one song to the listener.

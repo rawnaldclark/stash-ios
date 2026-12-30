@@ -47,14 +47,14 @@ private struct Picks: ViewModifier {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var asksToDelete = false
+    @State private var asked: [Track] = []
     @State private var asksToDownload = false
 
     private var picked: [Track] {
         var seen = Set<Int64>()
         return songs.filter { picking.has($0) && seen.insert($0.id).inserted }
     }
-    /// Those with a file on this phone, and those without one.
-    private var here: [Track] { picked.filter(\.isHere) }
+    /// Those without a file on this phone.
     private var away: [Int64] { picked.compactMap(\.stream?.id) }
 
     func body(content: Content) -> some View {
@@ -65,11 +65,14 @@ private struct Picks: ViewModifier {
             .animation(.easeOut(duration: 0.2), value: picking.isOn)
             .onChange(of: picking.isOn) { _, isOn in pages.isPicking = isOn }
             .onChange(of: songs.map(\.id)) { picking.keep(songs) }
+            #if DEBUG
+            // `-select <n> -ask delete`: for the screenshots.
+            .task(id: picking.isOn) { if picking.isOn, UserDefaults.standard.string(forKey: "ask") == "delete" { asked = picked; asksToDelete = true } }
+            #endif
             .onDisappear { if picking.isOn { picking.clear(); pages.isPicking = false } }
-            .confirmationDialog(here.count == 1 ? "Delete 1 song?" : "Delete \(here.count) songs?", isPresented: $asksToDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { delete(here) }
-            } message: {
-                Text(here.count == 1 ? "The file is removed from this iPhone." : "The files are removed from this iPhone.")
+            .asksToDelete(asked, isPresented: $asksToDelete) { gone in
+                picking.clear()
+                library.message = "Deleted \(counted(gone, "song", "songs"))."
             }
             .confirmationDialog("Download \(away.count) songs?", isPresented: $asksToDownload, titleVisibility: .visible) {
                 Button("Download") { download() }
@@ -99,7 +102,7 @@ private struct Picks: ViewModifier {
             action("Add to playlist", "text.badge.plus") { sync.saving = Saving(songs: picked) { picking.clear() } }
             // On an iPhone, a download that goes and a song that is deleted are one and the same: a service's song streams again after it.
             if !away.isEmpty { action("Download", "arrow.down.circle") { if away.count > 100 { asksToDownload = true } else { download() } } }
-            if canDelete, !here.isEmpty { action("Delete", "trash") { asksToDelete = true } }
+            if canDelete { action("Delete", "trash") { asked = picked; asksToDelete = true } }
             action("Play next", "text.line.first.and.arrowtriangle.forward") { take { player.playNext($0) } }
         }
         .padding(8)
@@ -139,14 +142,6 @@ private struct Picks: ViewModifier {
         library.message = "Queued \(songs.count) \(songs.count == 1 ? "song" : "songs") for download."
     }
 
-    private func delete(_ songs: [Track]) {
-        picking.clear()
-        for song in songs {
-            player.forget(song)
-            library.delete(song)
-        }
-        library.message = "Deleted \(songs.count) \(songs.count == 1 ? "song" : "songs")."
-    }
 }
 
 /// Songs that are to be saved to a playlist, on the sheet that asks for which.

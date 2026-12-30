@@ -196,9 +196,12 @@ struct StashApp: App {
         }
         streams.aacWhenNoFlac = { downloadSettings.choice.aacWhenNoFlac }
         library.onDelete = {
+            // One that was blocked while it came in needn't.
+            downloads.letGo()
             Task {
                 await sync.load()
                 await sync.loadStreams()
+                await mixes.load()
             }
         }
         Task { await sync.loadStreams() }
@@ -676,6 +679,8 @@ enum DebugLaunch {
             for _ in 0..<50 where player.isBuffering { try? await Task.sleep(for: .milliseconds(100)) }
             player.seek(to: player.duration * 0.4)
         }
+        // `-block YES`: a few songs of the first playlist are kept out.
+        if UserDefaults.standard.bool(forKey: "block"), library.blocked.isEmpty, let first = sync.picked.first { library.block(await sync.songs(in: first.id).prefix(5).map { Track(streaming: $0) }) }
         guard UserDefaults.standard.bool(forKey: "demo") else { return }
         let demo = Bundle.main.url(forResource: "demo", withExtension: nil) ?? .documentsDirectory.appending(path: "Demo")
         let files = (try? FileManager.default.contentsOfDirectory(at: demo, includingPropertiesForKeys: nil)) ?? []

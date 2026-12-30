@@ -75,7 +75,8 @@ extension LibraryStore {
 
     /// In the listener's own order where there is one. [asListed]: in the service's all the same.
     public func songs(in playlist: Int64, asListed: Bool = false) throws -> [SyncedSong] {
-        try db.query("""
+        let blocks = try blocks()
+        let songs = try db.query("""
             SELECT s.id, s.service, s.ref, s.title, s.artists, s.album, s.art_url, s.duration_ms, s.explicit, s.added_at, s.track_id, l.added_at
             FROM playlist_songs l JOIN songs s ON s.id = l.song_id \(Self.ranked) WHERE l.playlist_id = ? ORDER BY \(asListed ? "l.position" : Self.inOrder)
             """, [.int(playlist)]) { r in
@@ -83,6 +84,7 @@ extension LibraryStore {
             song.joinedAt = r.real(11).map(Date.init(timeIntervalSince1970:))
             return song
         }
+        return blocks.isEmpty ? songs : songs.filter { !blocks.has($0.song) }
     }
 
     /// The songs here from the liked songs kept of a service, in the service's order: `Track` ids.
@@ -139,7 +141,8 @@ extension LibraryStore {
             var since: [Int64: Double?] = [:]
             for (song, at) in try db.query("SELECT song_id, added_at FROM playlist_songs WHERE playlist_id = ?", [.int(playlist.id)], { ($0.int(0), $0.real(1)) }) { since[song] = .some(at) }
             var ids: [Int64] = []
-            for s in read.items { ids.append(try file(s, of: playlist.service)) }
+            let blocks = try blocks()
+            for s in read.items where !blocks.has(s) { ids.append(try file(s, of: playlist.service)) }
             let new = Set(ids).subtracting(had).count
             if !read.isComplete || playlist.stacks {
                 var listed = had
