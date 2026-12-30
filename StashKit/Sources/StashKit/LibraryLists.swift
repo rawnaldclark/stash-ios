@@ -86,9 +86,11 @@ public extension Sequence where Element == Track {
 
     /// Sorted by keys worked out once per song: folding inside the comparison is slow on a big library.
     private func byKey(_ key: (Track) -> [String]) -> [Track] {
-        map { (key($0), $0) }.sorted { a, b in
-            a.0 == b.0 ? a.1.id < b.1.id : a.0.lexicographicallyPrecedes(b.0)
-        }.map(\.1)
+        let keyed: [(key: [String], song: Track)] = map { (key: key($0), song: $0) }
+        return keyed.sorted { (a: (key: [String], song: Track), b: (key: [String], song: Track)) -> Bool in
+            if a.key == b.key { return a.song.id < b.song.id }
+            return a.key.lexicographicallyPrecedes(b.key)
+        }.map(\.song)
     }
 }
 

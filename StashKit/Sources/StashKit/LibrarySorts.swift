@@ -243,8 +243,13 @@ public struct GenreSection: Identifiable, Equatable, Sendable {
             genres[act] = best?.name ?? ""
             return best?.name ?? ""
         }
-        return Dictionary(grouping: songs) { genre(act($0)) }.map { id, songs in
-            let sorted = songs.map { (key: [act($0), fold($0.title)], song: $0) }.sorted { $0.key == $1.key ? $0.song.id < $1.song.id : $0.key.lexicographicallyPrecedes($1.key) }.map(\.song)
+        let byGenre: [String: [Track]] = Dictionary(grouping: songs) { genre(act($0)) }
+        let sections: [GenreSection] = byGenre.map { (id: String, songs: [Track]) -> GenreSection in
+            let keyed: [(key: [String], song: Track)] = songs.map { (key: [act($0), fold($0.title)], song: $0) }
+            let sorted: [Track] = keyed.sorted { (a: (key: [String], song: Track), b: (key: [String], song: Track)) -> Bool in
+                if a.key == b.key { return a.song.id < b.song.id }
+                return a.key.lexicographicallyPrecedes(b.key)
+            }.map(\.song)
             var section = GenreSection(id: id, tracks: sorted)
             if id.isEmpty {
                 let theirs = Set(sorted.map(act)).subtracting([""])
@@ -253,6 +258,9 @@ public struct GenreSection: Identifiable, Equatable, Sendable {
             }
             return section
         }
-        .sorted { a, b in a.id.isEmpty != b.id.isEmpty ? b.id.isEmpty : (fold(a.name), a.id) < (fold(b.name), b.id) }
+        return sections.sorted { (a: GenreSection, b: GenreSection) -> Bool in
+            if a.id.isEmpty != b.id.isEmpty { return b.id.isEmpty }
+            return (fold(a.name), a.id) < (fold(b.name), b.id)
+        }
     }
 }
