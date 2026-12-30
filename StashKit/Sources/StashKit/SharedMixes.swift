@@ -79,33 +79,39 @@ struct StashSite: Sendable {
     enum Answer: Equatable { case came(Data), missing, over, forbidden, refused, busy, away }
     let send: Send
 
-    /// The old address is tried only when this never got through to the new one: some networks don't know new names for weeks. Never after that, so nothing is made twice.
-    func ask(_ path: String, _ method: String = "GET", key: String? = nil, _ fields: [String: Any]? = nil) async -> Answer {
+    /// What it said, whatever that is; nil without an answer. The old address is tried only when this never got through to the new one: some networks don't know new names for weeks. Never
+    /// after that, so nothing is made twice.
+    func reach(_ path: String, _ method: String = "GET", key: (header: String, value: String)? = nil, _ fields: [String: Any]? = nil) async -> (code: Int, data: Data)? {
         let body = fields.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .sortedKeys) }
         for site in [StashLinks.site, StashLinks.oldSite] {
-            guard let url = URL(string: site + path) else { return .refused }
+            guard let url = URL(string: site + path) else { return nil }
             var request = URLRequest(url: url, timeoutInterval: 20)
             request.httpMethod = method
             request.cachePolicy = .reloadIgnoringLocalCacheData
-            if let key { request.setValue(key, forHTTPHeaderField: "X-Stash-Edit-Key") }
+            if let key { request.setValue(key.value, forHTTPHeaderField: key.header) }
             if let body {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = body
             }
             do {
                 let (data, answer) = try await send(request)
-                switch answer.statusCode {
-                case 200..<300: return .came(data)
-                case 403: return .forbidden
-                case 404: return .missing
-                case 410: return .over
-                case 429: return .busy
-                case 400..<500: return .refused
-                default: return .away
-                }
-            } catch let error as URLError where [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .secureConnectionFailed, .serverCertificateUntrusted].contains(error.code) { continue } catch { return .away }
+                return (answer.statusCode, data)
+            } catch let error as URLError where [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .secureConnectionFailed, .serverCertificateUntrusted].contains(error.code) { continue } catch { return nil }
         }
-        return .away
+        return nil
+    }
+
+    func ask(_ path: String, _ method: String = "GET", key: String? = nil, _ fields: [String: Any]? = nil) async -> Answer {
+        guard let (code, data) = await reach(path, method, key: key.map { ("X-Stash-Edit-Key", $0) }, fields) else { return .away }
+        switch code {
+        case 200..<300: return .came(data)
+        case 403: return .forbidden
+        case 404: return .missing
+        case 410: return .over
+        case 429: return .busy
+        case 400..<500: return .refused
+        default: return .away
+        }
     }
 }
 
@@ -339,7 +345,7 @@ public actor SharedMixes {
     }
 
     /// 32 random bytes, as the server wants them.
-    private static func newKey() -> String {
+    static func newKey() -> String {
         var source = SystemRandomNumberGenerator()
         return Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &source) }).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
