@@ -134,8 +134,11 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     iOS opens the link in Safari, not in Stash (that takes a paid account's signature), so one joins with the code or pastes the link under "+". The screenshots and tests use `PretendRoom`; none of them opens a real one.
     Public ones are part of Community (`Stations.swift`, `OnAir.swift`): stations that are on the air stand in Front row and in the Live list, and anyone tunes in. The listener's own (`YourStationPage.swift`) takes requests, has co-hosts, and opens its decks to four listeners who take turns.
     It goes on the air when they say so, or by itself with their music (`AutoLive.swift`, `SelfLive.swift`): never while Offline, and never out of another session. What a public session was stays on the phone for a week (`SessionRecap.swift`).
+35. **The cover in hand** (`StashKit/CoverHand.swift`, `AlbumBack.swift`, `App/Player/CoverInHand.swift`, `AlbumPages.swift`): a swipe on the player's cover skips, two taps on a side seek ten seconds, two fingers hold it closer, and one tap turns it over to the album's back.
+    With the back up a swipe goes through what is inside: a booklet, a gatefold, an inner sleeve. The scans are the Cover Art Archive's, found through MusicBrainz while Stash is on the screen, and never on mobile data under Data saver. "Cycle album art" has the pages take turns by themselves, under Full art too.
+    Android fills what the archive lacks from Discogs. That needs a key, so it goes through a server of Stash's own; the iPhone app doesn't ask it yet.
 
-Later: the back and inside of an album, Stash Bot,
+Later: Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.
 

@@ -8,6 +8,8 @@ struct Shell: View {
     @Environment(Library.self) private var library
     @Environment(Updates.self) private var updates
     @Environment(LyricsModel.self) private var lyrics
+    @Environment(AlbumPages.self) private var albumPages
+    @Environment(Streams.self) private var streams
     @Environment(SyncModel.self) private var sync
     @Environment(Stations.self) private var stations
     @Environment(Pages.self) private var pages
@@ -69,6 +71,7 @@ struct Shell: View {
         }
         .onChange(of: Listening(song: player.current?.id, isWatched: playerOpen, isOnScreen: scene == .active), initial: true) { _, now in
             lyrics.follow(player.current, isWatched: now.isWatched, isOnScreen: now.isOnScreen)
+            albumPages.follow(player.current, isOnScreen: now.isOnScreen, next: { player.queue.following()?.track }, isSaving: { !streams.hasNetwork || streams.isSaving })
         }
         .onChange(of: player.speed, initial: true) { _, now in lyrics.speed = now }
         .sheet(isPresented: $queueOpen) { QueueSheet().followsAlbum(of: player).stashTheme() }

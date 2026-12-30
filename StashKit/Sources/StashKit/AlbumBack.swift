@@ -21,6 +21,7 @@ public struct AlbumBack: Equatable, Sendable {
     public let back: String?
     public let inside: [String]
     static let nothing = AlbumBack(back: nil, inside: [])
+    public init(back: String?, inside: [String]) { (self.back, self.inside) = (back, inside) }
 }
 
 /// Which album MusicBrainz means, and which of its scans are the back and the inside (Android's BackCoverMatching).

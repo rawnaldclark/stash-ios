@@ -28,6 +28,7 @@ private struct PlayerFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
     @Environment(FullArtChoice.self) private var fullArt
+    @Environment(AlbumPages.self) private var albumPages
     @Environment(PlayerButtons.self) private var buttons
     @Environment(Streams.self) private var streams
     @Environment(Tuner.self) private var tuner
@@ -135,10 +136,17 @@ private struct PlayerFace: View {
                     FullArtLayer(state: art, square: square, isReading: isReading)
                 }
             }
-            .task(id: track.art) {
+            .overlay { if art.isOut, !isReading { PagesPace() } }
+            .task(id: WidePage(art: track.art, page: fullArt.isOn ? albumPages.page : 0)) {
                 guard track.art != nil else { return art.show(nil, still: true) }
+                let number = fullArt.isOn ? albumPages.page : 0
+                if number > 0, let scan = await albumPages.picture(number), let page = await FullArtState.Page.of(scan, name: "\(track.art ?? "")#\(number)") {
+                    if !Task.isCancelled { art.show(page, still: reduceMotion, isSlow: true) }
+                    return
+                }
+                let isBack = art.page?.art.hasPrefix((track.art ?? "") + "#") == true
                 let page = await FullArtState.Page.load(track, side: Int(440 * scale * fullArt.zoom))
-                if !Task.isCancelled { art.show(page, still: reduceMotion) }
+                if !Task.isCancelled { art.show(page, still: reduceMotion, isSlow: isBack) }
             }
             .task {
                 // As the player comes up, the square comes first.
@@ -223,14 +231,15 @@ private struct PlayerFace: View {
             let side = max(0, min(g.size.width - 48, g.size.height - rest))
             VStack(spacing: 0) {
                 Spacer(minLength: 8).frame(maxHeight: 20)
-                SongCover(track: track, side: side, corner: 12)
+                TurningCover(track: track, side: side, hand: hand, seeks: isMine, isLive: !art.isOut && !fullArt.isOn)
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                    .modifier(HeldCloser())
                     .offset(x: hand.x).opacity(1 - min(1, abs(hand.x) / max(1, side)))
                     // Where it belongs, also while a finger has it.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(NowPlaying.space)) } action: { square = $0 }
                     // Full art draws it while it is out.
                     .opacity(art.isOut ? 0 : 1)
-                    .overlay { if !art.isOut, isMine { CoverSides(hand: hand) } }
+                    .allowsHitTesting(!art.isOut)
                     .modifier(CoverActions(isOn: isMine))
                     .overlay(alignment: .bottom) { if let live { CoverLine(rows: live, side: side, isOnFullArt: art.isOut) { read(true) }.transition(.opacity) } }
                 Spacer(minLength: 16).frame(maxHeight: 36)
@@ -297,11 +306,13 @@ private struct PlayerFace: View {
     /// A tap on the title or the names under it, as on Android. VoiceOver has the same in the menu.
     private func viewArtist(_ track: Track) { if !PageSong(track.title, by: track.artist).act.isEmpty { pages.view(.artist, of: track) } }
 
+    private struct WidePage: Equatable { let art: String?, page: Int }
+
     /// Who only listens to a session can't skip or seek its song.
     private var isMine: Bool { sessions.now.map(\.isHost) ?? true }
     private var hasNext: Bool { sessions.now != nil || player.queue.hasNext }
     private var hasPrevious: Bool { sessions.now != nil || player.queue.hasPrevious }
-    private func swipes(from start: CGPoint) -> Bool { isMine && !isReading && !art.isOut && player.current != nil && square.contains(start) }
+    private func swipes(from start: CGPoint) -> Bool { isMine && !isReading && !art.isOut && !albumPages.isTurned && player.current != nil && square.contains(start) }
 
     private var pullDown: some Gesture {
         DragGesture(minimumDistance: 16)
@@ -313,6 +324,10 @@ private struct PlayerFace: View {
                 if pull > 0 || move.translation.height > abs(move.translation.width) { pull = max(0, move.translation.height) }
             }
             .onEnded { end in
+                // With the wide cover, sideways is the album's next page.
+                if art.isOut, !isReading, pull == 0, square.contains(end.startLocation), abs(end.translation.width) > 20, abs(end.translation.width) > abs(end.translation.height) {
+                    return albumPages.turn(end.translation.width < 0 ? 1 : -1, from: PagesPace.wanted(player, albumPages))
+                }
                 if hand.isHeld {
                     let skip = CoverHand.skip(end.translation.width, speed: end.velocity.width, width: square.width, hasNext: hasNext, hasPrevious: hasPrevious)
                     return hand.drop(skip, width: square.width, song: { player.queue.current?.id }, isStill: reduceMotion) { $0 == .next ? player.next() : player.songBefore() }

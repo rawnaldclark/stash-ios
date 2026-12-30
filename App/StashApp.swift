@@ -15,6 +15,7 @@ struct StashApp: App {
     @State private var match: BetterMatch
     @State private var review: Review
     @State private var fullArt: FullArtChoice
+    @State private var albumPages: AlbumPages
     @State private var buttons: PlayerButtons
     @State private var theme: ThemeChoice
     @State private var layout: HomeLayout
@@ -158,6 +159,12 @@ struct StashApp: App {
         }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
+        #if DEBUG
+        let albumPages = DebugLaunch.albumPages() ?? .built(library)
+        #else
+        let albumPages = AlbumPages.built(library)
+        #endif
+        _albumPages = State(initialValue: albumPages)
         let buttons = PlayerButtons()
         _buttons = State(initialValue: buttons)
         let theme = ThemeChoice()
@@ -283,6 +290,7 @@ struct StashApp: App {
             evenness.read()
             tuner.read()
             fullArt.read()
+            albumPages.read()
             buttons.read()
             theme.read()
             layout.read()
@@ -361,6 +369,7 @@ struct StashApp: App {
                 .environment(match)
                 .environment(review)
                 .environment(fullArt)
+                .environment(albumPages)
                 .environment(buttons)
                 .environment(links)
                 .environment(sharing)
@@ -622,6 +631,14 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         let how = UserDefaults.standard.string(forKey: "lyrics") ?? "none"
         return LyricsModel(output: { (LyricsModel.Output(key: "pretend", name: "Studio headphones"), delay: 0) }) { PretendLyrics(how: how) }
+    }
+
+    /// `-backs YES`: every album has a back and three pages inside. Without it none has any: no screenshot and no test may ask the real archive.
+    static func albumPages() -> AlbumPages? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "backs") else { return AlbumPages(finder: nil) }
+        let all = AlbumBack(back: PretendService.art(50), inside: (51...53).map(PretendService.art))
+        return AlbumPages(finder: .init(known: { _ in all }, find: { _, _ in all }))
     }
 
     /// `-because YES`: a made-up YouTube Music that relates ten songs to every one. Without it there are no such rows: no screenshot and no test may ask the real one.

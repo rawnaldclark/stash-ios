@@ -29,7 +29,7 @@ final class Backups {
     /// The settings that a backup has. What isn't named here stays on this phone: where a sync or a download was paused, what was searched, what a day has used, and anything that has to
     /// do with a sign-in, which is in the Keychain. Nor is the order of Home's cards in it: a mix has another number in another library. A new setting belongs here too.
     static let settings = [
-        "theme", "pureBlack", "albumColours", "fullArt", "fullArtZoom", "fullArtPan", "fullArtBlend", "playerPins", "playerTitleButton", "searchMoods", "recapMuted", "homeOrder", "homeHidden", "homeLiked", "community", "communityAsked", "mixRotation", "unplayedMixesFirst", "firstTab",
+        "theme", "pureBlack", "albumColours", "fullArt", "fullArtZoom", "fullArtPan", "fullArtBlend", "cycleAlbumArt", "playerPins", "playerTitleButton", "searchMoods", "recapMuted", "homeOrder", "homeHidden", "homeLiked", "community", "communityAsked", "mixRotation", "unplayedMixesFirst", "firstTab",
         "online", "streamOnCellular", "streamLossless", "streamWifiHiRes", "streamCellularHiRes", "streamSaveData", "streamPrefersAac", "songCacheLimit",
         "downloadQuality", "downloadHiRes", "downloadTidalAac", "downloadYouTubeFallback", "schedule", "syncMode.spotify", "syncMode.youtubeMusic", "stashMixes", "historyPaused",
         "crossfade", "crossfadeSeconds", "loudness", "tuning", "equalizer", "lyricsOnCover", "lyricsOutputOffsets", "radioReach", "autoplayRadio", "radioAtOnce",

@@ -143,4 +143,16 @@ final class AlbumBackTests: XCTestCase {
         let later = await backs.find(help)
         XCTAssertEqual(later, AlbumBack(back: "https://a/c/Back", inside: []), "a back that came is an answer, whatever else didn't")
     }
+
+    /// From Android's FullArtMathTest.
+    func testASongPacesThePages() {
+        func pages(_ turns: FullArt.Turns, _ seconds: [Double]) -> [Int] { seconds.map { turns.page(turns.stretch(at: $0)) } }
+        // Three pages over three minutes: twice round, 30 seconds each.
+        XCTAssertEqual(pages(.init(length: 180, pages: 3, cycles: true), [0, 29, 31, 61, 91, 179, 500]), [0, 0, 1, 2, 0, 2, 2])
+        // Half a minute has time for three of eight.
+        XCTAssertEqual(pages(.init(length: 30, pages: 8, cycles: true), [0, 11, 29]), [0, 1, 2])
+        XCTAssertEqual(pages(.init(length: 0, pages: 2, cycles: true), [0, 21, 41]), [0, 1, 0])
+        XCTAssertEqual(pages(.init(length: 180, pages: 3, cycles: false), [0, 100, 179]), [0, 0, 0])
+        XCTAssertEqual(pages(.init(length: 100, pages: 1, cycles: true), [0, 99]), [0, 0])
+    }
 }

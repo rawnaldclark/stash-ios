@@ -53,6 +53,7 @@ mkdir -p "$DATA/Documents/Demo" && cp "$HERE"/demo/* "$DATA/Documents/Demo/"
 shot dark-library 12 -tab library -demo YES
 shot dark-player 5 -tab library -demo YES -sheet player
 shot dark-player-square 5 -tab library -demo YES -sheet player -fullArt NO
+shot dark-player-back 7 -tab library -demo YES -sheet player -fullArt NO -backs YES -ask back
 shot dark-player-blurred 5 -tab library -demo YES -sheet player -fullArtBlend blurred -fullArtZoom 1.6 -fullArtPan fast
 shot dark-queue 5 -tab library -demo YES -sheet queue
 shot dark-artists 5 -tab library -demo YES -chip artists

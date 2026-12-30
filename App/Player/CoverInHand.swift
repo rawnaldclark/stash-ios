@@ -55,17 +55,20 @@ final class CoverInHand {
     }
 }
 
-/// The cover's two sides, where two taps seek ten seconds, and what they say.
+/// The cover's two sides, where two taps seek ten seconds, and what they say. One tap turns the cover over: at once in the middle, and on a side once no second one came.
 struct CoverSides: View {
     let hand: CoverInHand
+    var seeks = true
+    /// Nil: this album has no back, or none that is here.
+    var turn: (() -> Void)?
     @Environment(Player.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            side(-1)
-            Color.clear.allowsHitTesting(false)
-            side(1)
+            if seeks { side(-1) }
+            Color.clear.contentShape(Rectangle()).onTapGesture { turn?() }.allowsHitTesting(turn != nil)
+            if seeks { side(1) }
         }
         .accessibilityHidden(true)
     }
@@ -73,6 +76,7 @@ struct CoverSides: View {
     private func side(_ side: Int) -> some View {
         Color.clear.contentShape(Rectangle())
             .onTapGesture(count: 2) { hand.tapTwice(side, player) }
+            .onTapGesture { if CoverHand.turns(after: hand.seek, at: ProcessInfo.processInfo.systemUptime) { turn?() } }
             .overlay {
                 if let seek = hand.seek, seek.side == side {
                     Text(verbatim: seek.words).stashFont(.titleSmall).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.5), in: Capsule())
@@ -91,7 +95,6 @@ struct CoverActions: ViewModifier {
     func body(content: Content) -> some View {
         if isOn {
             content
-                .accessibilityElement(children: .ignore).accessibilityLabel("Album art").accessibilityAddTraits(.isImage)
                 .accessibilityAction(named: "Previous song") { player.songBefore() }
                 .accessibilityAction(named: "Next song") { player.next() }
                 .accessibilityAction(named: "Back 10 seconds") { step(-1) }
