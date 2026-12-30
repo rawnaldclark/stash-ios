@@ -42,8 +42,10 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    Not there yet: recaps.
 7. **View Artist, View Album and Share (built).** In every song's menu, and a tap on the names in the player. The page is looked up on YouTube Music, as on Android, and is the library's own when
    nothing is found or Stash is Offline. Share gives Stash's short link, the services' links, or just the song's name.
+8. **Crossfade (built).** Settings › Playback: the last 1 to 12 seconds of a song blend into the next. Skips still cut, very short songs stay whole, and with the sleep timer set to the end of
+   the song nothing fades in. Off, songs follow each other as before, without a gap.
 
-Later: sound (crossfade, loudness, tuning), Full art and the player's pinned buttons, new releases, Stash Bot, Community and
+Later: sound (loudness, tuning), Full art and the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 

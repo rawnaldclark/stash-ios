@@ -9,6 +9,7 @@ struct StashApp: App {
     @State private var player: Player
     @State private var sleep: Sleep
     @State private var sound: Sound
+    @State private var crossfading: Crossfading
     @State private var stations: Stations
     @State private var listening: Listening
     @State private var accounts: Accounts
@@ -93,6 +94,8 @@ struct StashApp: App {
         if let look = UserDefaults.standard.string(forKey: "look") { sound.edit { $0.pick(look) } }
         #endif
         _sound = State(initialValue: sound)
+        let crossfading = Crossfading(player: player)
+        _crossfading = State(initialValue: crossfading)
         #if DEBUG
         let stations = DebugLaunch.stations(player, library, streams) ?? .built(player, library, streams)
         #else
@@ -166,6 +169,7 @@ struct StashApp: App {
             streams.read()
             search.read()
             sound.read()
+            crossfading.read()
             stations.read()
             listening.read()
             player.restore()
@@ -183,6 +187,7 @@ struct StashApp: App {
                 .environment(player)
                 .environment(sleep)
                 .environment(sound)
+                .environment(crossfading)
                 .environment(stations)
                 .environment(listening)
                 .environment(accounts)
