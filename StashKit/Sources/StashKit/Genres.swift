@@ -21,6 +21,7 @@ public enum Genres {
         public var all: [Share] = []
         /// How much of the listening has a known genre, 0 to 1.
         public var known = 0.0
+        public init() {}
         /// Less than half: a first place would be a guess.
         public var isShown: Bool { !all.isEmpty && known >= 0.5 }
 
