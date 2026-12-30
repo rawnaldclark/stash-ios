@@ -36,7 +36,8 @@ final class Pages {
     @ObservationIgnored private let isOnline: @MainActor () -> Bool
     @ObservationIgnored private let catalog: Catalog
     /// The most a lookup may take, and how long one runs before it says so.
-    @ObservationIgnored private let patience, quiet: Double
+    @ObservationIgnored private let patience: Double
+    @ObservationIgnored private let quiet: Double
 
     init(library: Library, catalog: Catalog, links: StashLinks, patience: Double = 6, quiet: Double = 0.5, isOnline: @escaping @MainActor () -> Bool) {
         self.links = links
