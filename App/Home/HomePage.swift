@@ -23,6 +23,9 @@ struct HomePage: View {
     @State private var recap: RecapPeriod?
     /// An album or an artist of YouTube Music.
     @State private var found: SearchPage.Place?
+    /// A page of Community, and the song that Home's card about it opens with while the listener wasn't asked yet.
+    @State private var community: CommunityPlace?
+    @State private var invited: Track?
     /// The mix builder's screen, on a mix or on none.
     private struct Building: Identifiable { let mix: Mix?; var id: Int64 { mix?.id ?? 0 } }
 
@@ -51,6 +54,9 @@ struct HomePage: View {
                 .padding(.trailing, 12)
                 .padding(.vertical, 12)
                 if isNew { personalize }
+                // Where Community itself comes when it is turned on.
+                let invite = layout.isCommunityUnasked ? invited : nil, isUnder = layout.shown.first == .discover
+                if let invite, !isUnder { CommunityInvite(track: invite) }
                 ForEach(layout.shown, id: \.self) { section in
                     switch section {
                     case .discover: if !isNew, !own.isEmpty { DiscoverPager(mixes: own, open: { openedMix = $0 }, edit: { building = Building(mix: $0) }) }
@@ -69,7 +75,9 @@ struct HomePage: View {
                     case .madeForYou: rail(.madeForYou, of: picked)
                     case .radios: rail(.radios, of: picked)
                     case .moodDecades: rail(.moodDecades, of: picked)
+                    case .community: CommunitySection { community = $0 }
                     }
+                    if let invite, isUnder, section == .discover { CommunityInvite(track: invite) }
                 }
                 if !isNew { EditHomeButton { isEditing = true } }
             }
@@ -81,6 +89,7 @@ struct HomePage: View {
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
         .navigationDestination(isPresented: $isEditing) { HomeLayoutPage() }
         .navigationDestination(item: $found) { $0.page }
+        .navigationDestination(item: $community) { $0.page }
         .listeningPlaces($place)
         // On a view of its own: one view shows one cover.
         .background { Color.clear.recaps($recap) }
@@ -94,11 +103,14 @@ struct HomePage: View {
         .task {
             while !Task.isCancelled {
                 await listening.load()
+                if invited == nil { invite() }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
         // `-sheet mixes`, `-sheet mix`, `-recap YES`: for the screenshots.
         #if DEBUG
+        // `-posts everything`, `yours` or a post's name: a page of Community.
+        .task { if let name = UserDefaults.standard.string(forKey: "posts") { community = CommunityList(rawValue: name).map { .all($0) } ?? .post(name) } }
         .task(id: listening.glance?.recap?.period) { if UserDefaults.standard.bool(forKey: "recap") { recap = listening.glance?.recap?.period } }
         .task(id: mixes.all.last?.state == .ready) {
             switch UserDefaults.standard.string(forKey: "sheet") {
@@ -108,6 +120,16 @@ struct HomePage: View {
             }
         }
         #endif
+    }
+
+    /// The last song that was played. Looked for once: nothing pushes into Home under a finger, and the song stays the same while the card is there.
+    private func invite() {
+        #if DEBUG
+        // `-invite YES`: no other screenshot has the card.
+        if UserDefaults.standard.string(forKey: "tab") != nil, !UserDefaults.standard.bool(forKey: "invite") { return }
+        #endif
+        guard layout.isCommunityUnasked, let id = listening.glance?.last.lazy.compactMap(\.track).first else { return }
+        invited = library.songs([id])[id]
     }
 
     @ViewBuilder private func rail(_ rail: MixRail, of playlists: [Playlist]) -> some View {

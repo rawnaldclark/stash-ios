@@ -75,10 +75,11 @@ public struct SharedSong: Hashable, Sendable {
         return fields
     }
     /// What the site is asked with.
-    var body: Data {
+    var body: Data { (try? JSONSerialization.data(withJSONObject: fieldsWithCover, options: .sortedKeys)) ?? Data() }
+    var fieldsWithCover: [String: Any] {
         var fields = fields
         fields["art"] = cover
-        return (try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)) ?? Data()
+        return fields
     }
 
     /// Where the services keep their covers. Keep in step with Android's ShareConfig.

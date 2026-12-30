@@ -464,7 +464,7 @@ final class Player {
     func addToQueue(_ track: Track) { addToQueue([track]) }
     /// Several at once, in their order.
     func playNext(_ tracks: [Track]) { current == nil ? play(tracks) : edit { for track in tracks { $0.playNext(track) } } }
-    func addToQueue(_ tracks: [Track]) { current == nil ? play(tracks) : edit { for track in tracks { $0.append(track) } } }
+    func addToQueue(_ tracks: [Track], as list: PlayedFrom = .alone) { current == nil ? play(tracks, as: list) : edit { for track in tracks { $0.append(track, from: list) } } }
     /// The song goes on, and [tracks] follow it in place of the rest of the queue.
     func lead(_ tracks: [Track], as list: PlayedFrom) {
         queueNumber += 1

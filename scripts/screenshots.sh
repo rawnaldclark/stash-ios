@@ -93,7 +93,18 @@ shot dark-diagnostics 7 -tab settings -page diagnostics -accounts YES -demo YES 
 shot dark-downloads-spent 6 -tab sync -accounts YES -connected YES -pretend slow -page downloads -lossless spent
 shot dark-signin-spotify 12 -tab settings -page accounts -signin spotify
 shot dark-signin-youtube 12 -tab settings -page accounts -signin youtubeMusic
+shot dark-community-invite 14 -tab home -demo YES -heard YES -invite YES
+shot dark-home-community 10 -tab home -demo YES -community YES
+shot dark-community 8 -tab home -demo YES -community YES -posts everything
+shot dark-community-new 8 -tab home -demo YES -community YES -posts new
+shot dark-community-yours 7 -tab home -demo YES -community YES -posts yours
+shot dark-community-post 8 -tab home -demo YES -community YES -posts Pretend1
+shot dark-community-song 8 -tab home -demo YES -community YES -posts Pretend2
+shot dark-community-gone 6 -tab home -demo YES -community YES -posts Pretend0
 xcrun simctl ui "$PHONE" appearance light
+shot light-home-community 10 -tab home -demo YES -community YES
+shot light-community 8 -tab home -demo YES -community YES -posts everything
+shot light-community-post 8 -tab home -demo YES -community YES -posts Pretend1
 shot light-home 6 -tab home -demo YES -home full
 shot light-library 5 -tab library -demo YES
 shot light-player 5 -tab library -demo YES -sheet player

@@ -8,11 +8,14 @@ final class HomeLayoutTests: XCTestCase {
 
     func testAKeptOrderNeverHidesAPartThatIsNew() {
         XCTAssertEqual(HomeSection.order(kept: []), HomeSection.allCases)
-        XCTAssertEqual(HomeSection.order(kept: ["radios", "discover"]), [.radios, .moodDecades, .discover, .yourListening, .yourPlaylists, .becauseYouLike, .newFromArtists, .madeForYou])
+        XCTAssertEqual(HomeSection.order(kept: ["radios", "discover"]), [.radios, .moodDecades, .community, .discover, .yourListening, .yourPlaylists, .becauseYouLike, .newFromArtists, .madeForYou])
         // One that Stash no longer has, and one that is in it twice.
         let kept = ["moodDecades", "gone", "yourPlaylists", "moodDecades", "discover", "yourListening", "becauseYouLike", "madeForYou", "radios"]
-        XCTAssertEqual(HomeSection.order(kept: kept), [.moodDecades, .yourPlaylists, .discover, .yourListening, .becauseYouLike, .newFromArtists, .madeForYou, .radios])
+        XCTAssertEqual(HomeSection.order(kept: kept), [.moodDecades, .community, .yourPlaylists, .discover, .yourListening, .becauseYouLike, .newFromArtists, .madeForYou, .radios])
         for section in HomeSection.allCases { XCTAssertEqual(Set(HomeSection.order(kept: [section.rawValue])), Set(HomeSection.allCases)) }
+        // Community's place when it is turned on.
+        XCTAssertEqual(HomeSection.withCommunityFirst(HomeSection.allCases).prefix(3), [.discover, .community, .yourListening])
+        XCTAssertEqual(HomeSection.withCommunityFirst([.radios, .community, .discover]), [.community, .radios, .discover])
     }
 
     func testMixesTakeTurnsAtTheFront() {
