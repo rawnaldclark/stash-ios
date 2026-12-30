@@ -2,7 +2,9 @@ import StashKit
 import SwiftUI
 
 /// A page that has to be fetched first: a spinner, then the page, or why not with a way to try again.
-private struct Fetched<Page: Sendable, Content: View>: View {
+struct Fetched<Page: Sendable, Content: View>: View {
+    /// Why there is no page now, and none is fetched.
+    var closed: String?
     let fetch: @Sendable () async throws -> Page
     @ViewBuilder let content: (Page) -> Content
     @Environment(\.palette) private var palette
@@ -20,7 +22,10 @@ private struct Fetched<Page: Sendable, Content: View>: View {
                 ModeChip()
             }
             .padding(.horizontal, 8)
-            if let page { content(page) } else if let problem {
+            if let closed {
+                Text(closed).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center).padding(32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clearsChrome()
+            } else if let page { content(page) } else if let problem {
                 VStack(spacing: 12) {
                     Text("Couldn't load this page").stashFont(.titleSmall)
                     Text(problem).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center)
@@ -35,14 +40,14 @@ private struct Fetched<Page: Sendable, Content: View>: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
-        .task(id: tries) {
-            guard page == nil else { return }
+        .task(id: closed == nil ? tries : -1) {
+            guard page == nil, closed == nil else { return }
             do { page = try await fetch() } catch { if !Task.isCancelled { problem = Search.words(for: error) } }
         }
     }
 }
 
-/// An album on YouTube Music: its songs in order, to play, and to download one by one or all at once (Android's AlbumDiscoveryScreen).
+/// An album on YouTube Music, or one of its playlists: its songs in order, to play, and to download one by one or all at once (Android's AlbumDiscoveryScreen).
 struct AlbumView: View {
     let album: FoundAlbum
     @Environment(Search.self) private var search
@@ -64,13 +69,16 @@ struct AlbumView: View {
                     }
                 }
                 .stashList()
-                .environment(\.pageAbout, .album)
+                // A playlist's songs are from many albums: each has a way to its own.
+                .environment(\.pageAbout, album.isPlaylist ? nil : .album)
             }
         }
         .navigationDestination(item: $next) { $0.page }
     }
 
-    private func list(_ page: AlbumPage) -> PlayedFrom { .album(page.album.title, page.album.artist, page: album.id) }
+    private func list(_ page: AlbumPage) -> PlayedFrom {
+        album.isPlaylist ? .playlist(page.album.title, by: page.album.artist, page: album.id) : .album(page.album.title, page.album.artist, page: album.id)
+    }
 
     private func head(_ page: AlbumPage, _ standing: [String: Standing]) -> some View {
         let wanted = page.songs.filter { standing[$0.id] != nil }.count

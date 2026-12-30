@@ -52,6 +52,8 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 11. **Theme (built).** Settings › Appearance: dark, light or as the phone is; pure black in the dark, on at first as on Android; and album colours, or a neutral app with only the player in them.
 12. **Loudness normalization (built).** Settings › Audio & Quality, on at first as on Android: every song on this phone is brought to -14 LUFS, by the same rules. Songs are measured one at a time
     while the phone charges, and a song that plays before that is measured then, for the next time. What streams plays as loud as it is, as on Android.
+13. **Moods and genres (built).** Search before anything is typed: YouTube Music's own tiles, and a page for each with its songs, playlists and albums. Read once a day, and never while
+    Offline; a tile's two covers are read only when it is looked at, and never on mobile data with Data saver. Settings › Appearance has the switch.
 
 Later: sound (tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

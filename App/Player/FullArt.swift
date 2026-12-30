@@ -231,12 +231,14 @@ struct FullArtTheme: ViewModifier {
 struct AppearancePage: View {
     @Environment(FullArtChoice.self) private var choice
     @Environment(ThemeChoice.self) private var theme
+    @Environment(Moods.self) private var moods
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
 
     var body: some View {
         @Bindable var choice = choice
         @Bindable var theme = theme
+        @Bindable var moods = moods
         let zoom = choice.zoom
         VStack(spacing: 0) {
             PageHeader(title: "Appearance")
@@ -255,6 +257,8 @@ struct AppearancePage: View {
                         }
                     }
                     .glassCard()
+                    SettingsLabel("Search")
+                    SettingsToggleRow("Moods & genres in Search", "Tiles to browse before you type", $moods.isOn).glassCard()
                     SettingsLabel("Full art")
                     VStack(spacing: 0) {
                         row("Full art zoom", "How close full art shows the album. 1.0x fits the whole cover across the screen.") {

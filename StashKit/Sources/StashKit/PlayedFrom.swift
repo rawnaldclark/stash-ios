@@ -6,10 +6,10 @@ public struct PlayedFrom: Codable, Hashable, Sendable {
     /// [alone]: a song by itself, or a list that is none of the others.
     public enum Kind: String, Codable, Sendable { case album, playlist, mix, liked, artist, radio, search, alone = "none" }
     public let kind: Kind
-    /// Which one: a playlist's number here, "stash:" and the number of a mix that Stash made, or "youtube:" and the page of an album that was looked up.
+    /// Which one: a playlist's number here, "stash:" and the number of a mix that Stash made, or "youtube:" and the page of an album or a playlist that was looked up.
     public let id: String?
     public let name: String?
-    /// An album's.
+    /// An album's, or who made a playlist that was looked up.
     public let artist: String?
 
     init(_ kind: Kind, id: String? = nil, name: String? = nil, artist: String? = nil) { self.kind = kind; self.id = id; self.name = name; self.artist = artist }
@@ -20,11 +20,13 @@ public struct PlayedFrom: Codable, Hashable, Sendable {
         name.isEmpty ? .alone : PlayedFrom(.album, id: page.map { "youtube:\($0)" }, name: name, artist: artist)
     }
     public static func playlist(_ playlist: Playlist) -> PlayedFrom { PlayedFrom(playlist.kind == .mix ? .mix : .playlist, id: String(playlist.id), name: playlist.name) }
+    /// One of YouTube Music's own playlists, by its page.
+    public static func playlist(_ name: String, by maker: String, page: String) -> PlayedFrom { PlayedFrom(.playlist, id: "youtube:\(page)", name: name, artist: maker) }
     public static func mix(_ mix: Mix) -> PlayedFrom { PlayedFrom(.mix, id: "stash:\(mix.id)", name: mix.name) }
     public static func artist(_ name: String) -> PlayedFrom { PlayedFrom(.artist, name: name) }
     public static func radio(_ name: String) -> PlayedFrom { PlayedFrom(.radio, name: name) }
 
-    /// The page of an album that was looked up.
+    /// The page of an album or a playlist that was looked up.
     public var page: String? { id.flatMap { $0.hasPrefix("youtube:") ? String($0.dropFirst(8)) : nil } }
 
     /// The same for all songs of one card; nil for songs that have a card each. The library's copy of an album and its page are one.
