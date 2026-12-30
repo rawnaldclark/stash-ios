@@ -59,7 +59,11 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     long press plays or queues it. Android's rule and numbers.
 16. **Recaps (built).** A month or a year told card by card, from 20 plays on, opened from Home and from Your listening, where all there have been are kept: the time, the genres, the artists, a
     question, the songs, when, the streak, what was new, and a last card that plays the top songs or saves them as a playlist. A song plays under each card, YouTube's when it isn't on this
-    phone, and none of it counts as listening. Every card can be shared as a picture. Android's cards, words and numbers. Not there yet: recaps from Last.fm.
+    phone, and none of it counts as listening. Every card can be shared as a picture. Android's cards, words and numbers.
+
+17. **Recaps from Last.fm (built).** For a connected account Your listening also has "On Last.fm": the last twelve months and up to ten years of everything that was scrobbled there, told by the
+    same cards and marked as Last.fm's wherever they are shown. It is kept apart from Stash's own listening. Months are read a page at a time, a few questions a second at most, and kept
+    until the account is disconnected.
 
 Later: sound (tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

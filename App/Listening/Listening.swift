@@ -41,10 +41,15 @@ final class Listening {
     typealias Make = @MainActor (_ library: String) throws -> GenreFinder
     @ObservationIgnored private let make: Make?
     @ObservationIgnored private var finder: GenreFinder?
+    /// What reads the recaps of the listener's Last.fm page. Nil in a build that can't.
+    @ObservationIgnored private let history: LastFmHistory?
+    /// The Last.fm account that is connected now.
+    @ObservationIgnored var lastFm: () -> LastFm.Session? = { nil }
 
-    init(library: Library, defaults: UserDefaults = .standard, make: Make? = nil) {
+    init(library: Library, defaults: UserDefaults = .standard, history: LastFmHistory? = nil, make: Make? = nil) {
         self.library = library
         self.defaults = defaults
+        self.history = history
         self.make = make
         isPaused = defaults.bool(forKey: "historyPaused")
         open()
@@ -59,8 +64,29 @@ final class Listening {
 
     /// The one this build can have.
     static func built(_ library: Library) -> Listening {
-        Listening(library: library, make: LastFmKeys.built().map { keys in { try GenreFinder(path: $0, keys: keys, send: Journal.shared.noting("genres", unnamed: true, Downloads.plain)) } })
+        let keys = LastFmKeys.built()
+        return Listening(library: library, history: keys.map { history(of: library, keys: $0, send: Journal.shared.noting("recaps", unnamed: true, Downloads.plain)) },
+                         make: keys.map { keys in { try GenreFinder(path: $0, keys: keys, send: Journal.shared.noting("genres", unnamed: true, Downloads.plain)) } })
     }
+    /// It keeps what it read beside the library.
+    static func history(of library: Library, keys: LastFmKeys, send: @escaping Send) -> LastFmHistory {
+        LastFmHistory(library: library.folder.appending(path: "library.db").path(percentEncoded: false), folder: library.folder.appending(path: "lastfm"), keys: keys, send: send)
+    }
+
+    // MARK: Last.fm's recaps
+
+    /// The recaps that the listener's Last.fm page has. None without an account, and none when it can't be read: the row just isn't there.
+    func lastFmRecaps() async -> [Recaps.Past] {
+        guard let history, let session = lastFm() else { return [] }
+        return (try? await history.recaps(of: session)) ?? []
+    }
+    /// Throws `LastFmTrouble`. [told] hears how far it is.
+    func lastFmRecap(_ period: RecapPeriod, _ told: @escaping @MainActor @Sendable (LastFmStep) -> Void) async throws -> LastFmRecap {
+        guard let history, let session = lastFm() else { throw LastFmTrouble.signedOut }
+        return try await history.recap(period, of: session) { await told($0) }
+    }
+    /// The account has gone, and what was read of it goes too.
+    func forgetLastFm() { Task { await history?.forget() } }
 
     // MARK: Genres
 

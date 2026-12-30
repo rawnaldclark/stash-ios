@@ -237,7 +237,7 @@ final class RecapTests: XCTestCase {
         offer = try await reader.offer([.month(year: 2026, month: 9), october], today: today)
         XCTAssertEqual(offer?.period, october)
         XCTAssertEqual(offer?.line, "1 h · #1 garden", "its latest spelling")
-        let found = try await reader.facts(october, today: today), facts = try XCTUnwrap(found)
+        let facts = try XCTUnwrap(try store.recapFacts(october, today: today))
         XCTAssertEqual(facts.all.songs.first?.plays, 11)
         XCTAssertEqual(facts.artistDays, [first + 1, first + 2])
         XCTAssertEqual(facts.busiest?.day, first + 2)

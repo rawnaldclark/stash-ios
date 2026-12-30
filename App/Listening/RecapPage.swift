@@ -5,6 +5,7 @@ import SwiftUI
 /// closes it. It is dark whatever the theme.
 struct RecapPage: View {
     let period: RecapPeriod
+    var source = RecapSource.stash
     @Environment(Listening.self) private var listening
     @Environment(Library.self) private var library
     @Environment(Streams.self) private var streams
@@ -13,6 +14,8 @@ struct RecapPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var speaks
     @State private var teller: RecapTeller?
+    /// How often Last.fm was asked again.
+    @State private var tries = 0
 
     static let ground = Color(ARGB(0xFF07_070D))
 
@@ -25,7 +28,25 @@ struct RecapPage: View {
                 }
             } else {
                 Self.ground.ignoresSafeArea()
-                if let teller, teller.isRead { nothing(teller.title) } else { ProgressView().tint(RecapInk.third) }
+                if let teller, let step = teller.step {
+                    quiet(teller.title) {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(RecapInk.third)
+                            Text(step.words).recapFont(.body).foregroundStyle(RecapInk.second)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    }
+                } else if let teller, let trouble = teller.trouble {
+                    quiet(teller.title) {
+                        Text(trouble.words).recapFont(.body).foregroundStyle(RecapInk.second)
+                        if trouble.canRetry { RecapPill("Try again") { tries += 1 }.padding(.top, 10) }
+                    }
+                } else if let teller, teller.isRead {
+                    quiet(teller.title) {
+                        Text("Not enough listening here for a recap yet. Recaps show up once a month has \(Recaps.least) listens.").recapFont(.body).foregroundStyle(RecapInk.second)
+                    }
+                } else { ProgressView().tint(RecapInk.third) }
             }
         }
         .overlay(alignment: .bottom) { if let message = library.message { Notice(message: message) { library.message = nil }.padding(.bottom, 76) } }
@@ -34,8 +55,8 @@ struct RecapPage: View {
         .environment(\.recapMoves, moves)
         .foregroundStyle(RecapInk.first)
         .presentationBackground(.clear)
-        // Before it was read, or with too few plays then: again with each play that comes.
-        .task(id: listening.changes) {
+        // Before it was read, or with too few plays then: again with each play that comes. Last.fm is asked again only when the listener says so.
+        .task(id: source == .stash ? listening.changes : tries) {
             let teller = opened()
             #if DEBUG
             // `-card 7`: a screenshot of that one, which stays.
@@ -58,7 +79,7 @@ struct RecapPage: View {
 
     private func opened() -> RecapTeller {
         if let teller { return teller }
-        let new = RecapTeller(period, listening, streams, player)
+        let new = RecapTeller(period, from: source, listening, streams, player)
         new.goesOnItself = moves
         teller = new
         return new
@@ -67,12 +88,13 @@ struct RecapPage: View {
     /// With VoiceOver, or with less motion asked for, nothing moves and no card goes away by itself, as on Android.
     private var moves: Bool { !speaks && !reduceMotion }
 
-    private func nothing(_ title: String) -> some View {
+    /// What there is to say in place of a story.
+    private func quiet(_ title: String, @ViewBuilder _ words: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack { Spacer(); IconButton("xmark", "Close", size: 18) { dismiss() } }
             Spacer()
             Text(title).recapFont(.statement)
-            Text("Not enough listening here for a recap yet. Recaps show up once a month has \(Recaps.least) listens.").recapFont(.body).foregroundStyle(RecapInk.second)
+            words()
             Spacer()
             Spacer()
         }
@@ -193,7 +215,7 @@ private struct RecapStoryView: View {
         Group {
             switch card {
             case .quiz where teller.answer == nil: RecapPill("Skip") { teller.answer(.skipped) }
-            case .summary:
+            case .summary where story.source.hasEnd:
                 VStack(spacing: 10) {
                     Button { if teller.playTop(isOnline: streams.isOnline, on: player) { close() } } label: {
                         Label("Play your top songs", systemImage: "play.fill").recapFont(.name, size: 16).foregroundStyle(RecapPage.ground)
@@ -211,7 +233,7 @@ private struct RecapStoryView: View {
         .padding(.horizontal, 24)
         .frame(height: height(card))
     }
-    private func height(_ card: RecapCard) -> CGFloat { if case .summary = card { return 132 } else { return 76 } }
+    private func height(_ card: RecapCard) -> CGFloat { if case .summary = card, story.source.hasEnd { return 132 } else { return 76 } }
 
     private func share() {
         guard !isDrawing, picture == nil else { return }
@@ -295,7 +317,7 @@ struct RecapPicture: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             RecapCardView(page: page, story: story, look: look, songs: songs, answer: answer) { _ in }.frame(maxHeight: .infinity)
-            Text("Stash · \(story.period.longName())").recapFont(.small, size: 14).foregroundStyle(RecapInk.second)
+            Text(story.source.footer(story.period)).recapFont(.small, size: 14).foregroundStyle(RecapInk.second)
         }
         .padding(.horizontal, 26)
         .padding(.top, 100)
@@ -322,7 +344,7 @@ struct RecapPicture: View {
         drawing.scale = 2.5
         drawing.isOpaque = true
         guard let data = drawing.uiImage?.pngData() else { return nil }
-        let name = "stash \(story.title) \(page.card.name).png".replacingOccurrences(of: "/", with: " "), file = URL.temporaryDirectory.appending(path: name)
+        let name = "\(story.source.file) \(story.title) \(page.card.name).png".replacingOccurrences(of: "/", with: " "), file = URL.temporaryDirectory.appending(path: name)
         return (try? data.write(to: file, options: .atomic)) == nil ? nil : file
     }
 }

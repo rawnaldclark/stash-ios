@@ -15,6 +15,9 @@ struct ListeningPage: View {
     @State private var songs: [Int64: Track] = [:]
     @State private var place: Listening.Place?
     @State private var recap: RecapPeriod?
+    /// The recaps of the listener's Last.fm page, which are kept apart from Stash's own.
+    @State private var lastFm: [Recaps.Past] = []
+    @State private var lastFmRecap: RecapPeriod?
 
     private struct Asked: Equatable { let span: Span, changes: Int }
 
@@ -38,7 +41,8 @@ struct ListeningPage: View {
                         Text(HeardWords.span(now.days, today: today)).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)).padding(.horizontal, 20).padding(.top, 8)
                         if let offer = now.recap { RecapDoor(offer: offer, cover: track(offer.song), above: "Watch your recap") { recap = offer.period }.padding(.horizontal, 20).padding(.top, 16) }
                         hero(now, today)
-                        if !now.isStart { rest(now, today) }
+                        // Little was played here yet, but Last.fm may have years of it.
+                        if now.isStart { pastRecaps([], today) } else { rest(now, today) }
                     }
                 }
                 .padding(.bottom, 24)
@@ -49,7 +53,17 @@ struct ListeningPage: View {
         .stashPage()
         .listeningPlaces($place)
         .recaps($recap)
+        .background { Color.clear.recaps($lastFmRecap, from: .lastFm) }
         .task { await listening.findGenres() }
+        .task(id: listening.lastFm()?.name) {
+            let read = await listening.lastFmRecaps()
+            guard !Task.isCancelled else { return }
+            lastFm = read
+            // `-recap lastfm`: the first of them opens, for the screenshots.
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "recap") == "lastfm" { lastFmRecap = read.dropFirst().first?.period }
+            #endif
+        }
         .task(id: Asked(span: span, changes: listening.changes)) {
             let read = await listening.numbers(span)
             guard !Task.isCancelled, let read else { return }
@@ -137,11 +151,18 @@ struct ListeningPage: View {
             title("Highlights")
             highlights(now, today)
         }
-        if !now.pastRecaps.isEmpty {
-            title("Past recaps")
-            PastRecaps(all: now.pastRecaps, today: today) { recap = $0 }
-        }
+        pastRecaps(now.pastRecaps, today)
         if now.all.isAbout { AboutNote().padding(.top, 16) }
+    }
+
+    @ViewBuilder private func pastRecaps(_ own: [Recaps.Past], _ today: Day) -> some View {
+        if !own.isEmpty || !lastFm.isEmpty { title("Past recaps") }
+        if !own.isEmpty { PastRecaps(all: own, today: today) { recap = $0 } }
+        if !lastFm.isEmpty {
+            Text("On Last.fm").stashFont(.label).foregroundStyle(Color(palette.textTertiary)).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
+            PastRecaps(all: lastFm, today: today, source: .lastFm) { lastFmRecap = $0 }
+        }
     }
 
     private func play(_ now: ListeningReader.Numbers, from row: Heard? = nil) {

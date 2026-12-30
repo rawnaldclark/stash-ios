@@ -117,13 +117,17 @@ public actor LastFm {
     /// The address of a song's cover, and how long the song is in milliseconds, as far as Last.fm knows.
     func about(_ song: Song, _ pace: Pace = .patient) async throws -> (art: String?, durationMs: Int?) {
         let track = try await shared("track.getInfo", ["artist": Self.plain(artist: song.artist), "track": Self.plain(title: song.title), "autocorrect": "1"], pace)["track"]
-        let images = track?["album"]?["image"].items ?? []
+        return (Self.picture(track?["album"]?["image"].items ?? []), track?["duration"]?.amount.map { Int($0) }.flatMap { $0 > 0 ? $0 : nil })
+    }
+
+    /// The address of the largest of an album's pictures.
+    static func picture(_ images: [JSON]) -> String? {
         // The grey star Last.fm gives where it has no cover isn't one.
         let art = ["mega", "extralarge", "large", "medium", "small"].lazy.compactMap { size in
             images.first { $0["size"]?.string == size && $0["#text"]?.text?.contains("2a96cbd8b46e442fc41c2b86b821562f") == false }?["#text"]?.text
         }.first
         // Last.fm gives a small picture, and has a sharper one that takes less data.
-        return (art?.replacing(#"(/i/u/)[^/]+/([0-9a-f]+)\.[A-Za-z]+"#, "/i/u/770x0/$2.jpg"), track?["duration"]?.amount.map { Int($0) }.flatMap { $0 > 0 ? $0 : nil })
+        return art?.replacing(#"(/i/u/)[^/]+/([0-9a-f]+)\.[A-Za-z]+"#, "/i/u/770x0/$2.jpg")
     }
 
     // MARK: One listener's
@@ -219,10 +223,13 @@ public actor LastFm {
         if wait > 0 { try await rest(wait) }
     }
 
+    /// How many seconds Last.fm itself is still left alone for.
+    func waitForLastFm() -> Double { outUntil["last.fm"].map { max(0, $0.until.timeIntervalSince(now())) } ?? 0 }
+
     private func isOut(_ source: String) -> Bool { outUntil[source].map { $0.until > now() } ?? false }
 
     /// One question, to Stash's server or, without one, to Last.fm itself.
-    private func ask(_ params: [String: String], at server: URL?) async throws -> JSON {
+    func ask(_ params: [String: String], at server: URL?) async throws -> JSON {
         let source = server == nil ? "last.fm" : "server"
         if isOut(source) { throw LastFmProblem.slowDown }
         var url = URLComponents(url: server ?? Self.api, resolvingAgainstBaseURL: false)!

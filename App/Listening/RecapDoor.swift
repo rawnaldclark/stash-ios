@@ -45,6 +45,7 @@ struct RecapDoor: View {
 struct PastRecaps: View {
     let all: [Recaps.Past]
     let today: Day
+    var source = RecapSource.stash
     let open: (RecapPeriod) -> Void
     @Environment(\.palette) private var palette
 
@@ -52,7 +53,7 @@ struct PastRecaps: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 10) {
                 ForEach(all) { one in
-                    let name = one.period.tileName(today), line = one.line(today)
+                    let name = one.period.tileName(today), line = one.line(today, from: source)
                     Button { open(one.period) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name).stashFont(.section)
@@ -66,7 +67,7 @@ struct PastRecaps: View {
                     }
                     .buttonStyle(Pressed())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Your \(name) recap, \(line)")
+                    .accessibilityLabel(source == .stash ? "Your \(name) recap, \(line)" : "Your \(name) on Last.fm, \(line)")
                     .accessibilityAddTraits(.isButton)
                 }
             }
@@ -77,5 +78,5 @@ struct PastRecaps: View {
 
 extension View {
     /// A recap covers the whole screen, the mini player and the tab bar too.
-    func recaps(_ period: Binding<RecapPeriod?>) -> some View { fullScreenCover(item: period) { RecapPage(period: $0) } }
+    func recaps(_ period: Binding<RecapPeriod?>, from source: RecapSource = .stash) -> some View { fullScreenCover(item: period) { RecapPage(period: $0, source: source) } }
 }

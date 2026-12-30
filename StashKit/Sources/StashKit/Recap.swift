@@ -92,8 +92,10 @@ public enum Recaps {
         public let period: RecapPeriod
         public let plays: Int
         public var id: RecapPeriod { period }
-        /// "so far · 82 plays".
-        public func line(_ today: Day) -> String { (period.isOn(today) ? "so far · " : "") + HeardWords.count(plays, "play") }
+        /// "so far · 82 plays", and from Last.fm "1,204 scrobbles".
+        public func line(_ today: Day, from source: RecapSource = .stash) -> String {
+            (period.isOn(today) ? "so far · " : "") + (source == .stash || plays == 1 ? HeardWords.count(plays, source == .stash ? "play" : "scrobble") : "\(HeardWords.grouped(plays)) scrobbles")
+        }
     }
     /// Every month with enough plays, this one too, the latest first; then the years that are over.
     public static func past(_ all: [DayCount], today: Day) -> [Past] {
@@ -282,6 +284,7 @@ public struct RecapStory: Equatable, Sendable {
         public let song: Heard?
     }
     public let period: RecapPeriod
+    public let source: RecapSource
     public let today: Day
     public let title: String
     public let pages: [Page]
@@ -291,7 +294,7 @@ public struct RecapStory: Equatable, Sendable {
     static let ranked = 5, playlist = 50
 
     /// Nil when there are too few plays for a story.
-    init?(_ facts: RecapFacts, _ locale: Locale = .current) {
+    init?(_ facts: RecapFacts, from source: RecapSource = .stash, _ locale: Locale = .current) {
         let all = facts.all, songs = all.songs, artists = all.artists, top = songs.first, clock = ClockName.of(all.hours), about = all.isAbout
         guard all.plays >= Recaps.least else { return nil }
         var pages: [Page] = []
@@ -337,7 +340,8 @@ public struct RecapStory: Equatable, Sendable {
         }
         add(.summary(BigTime(all.ms), isAbout: about, artists: Array(artists.prefix(Self.ranked)), songs: Array(songs.prefix(Self.ranked)),
                      genre: facts.genres.isShown ? facts.genres.all.first?.name : nil, clock), top, top)
-        (period, today, title, self.pages, self.songs) = (facts.period, facts.today, facts.period.title(facts.today, locale), pages, Array(songs.prefix(Self.playlist)))
+        (period, self.source, today, title) = (facts.period, source, facts.today, source.title(facts.period.title(facts.today, locale)))
+        (self.pages, self.songs) = (pages, Array(songs.prefix(Self.playlist)))
     }
 
     /// The most played song among three of the seven after it, none of them played as often. Nil when there aren't as many.
@@ -408,29 +412,30 @@ public extension ListeningReader {
     func pastRecaps(today: Day) throws -> [Recaps.Past] { Recaps.past(try store.dayCounts(), today: today) }
 
     /// Nil when there are too few plays for it.
-    func recap(_ period: RecapPeriod, today: Day) throws -> RecapStory? { try facts(period, today: today).flatMap { RecapStory($0) } }
-
-    internal func facts(_ period: RecapPeriod, today: Day) throws -> RecapFacts? {
-        let days = period.days(to: today)
-        var facts = RecapFacts(period: period, days: days, today: today)
-        facts.all = try store.listened(days)
-        guard facts.all.plays >= Recaps.least else { return nil }
-        facts.genres = Genres.top(facts.all.artists.map { ($0.title, $0.ms) }, try store.genres())
-        if let first = facts.all.artists.first { facts.artistDays = try store.days(of: first.id, days) }
-        let counts = try store.dayCounts(days)
-        (facts.longest, facts.busiest) = (Days.longest(counts), Days.busiest(counts))
-        if let busiest = facts.busiest { facts.busiestSongs = Array(try store.listened(busiest.day...busiest.day).songs.prefix(3)) }
-        if let most = try store.onRepeat(days) { (facts.onRepeat, facts.onRepeatDay) = (most.song, most.day) }
-        if let first = try store.firstDay(), first < days.lowerBound {
-            let known = Set(try store.listened(first...days.lowerBound - 1).songs.map(\.id)), new = facts.all.songs.filter { !known.contains($0.id) }
-            (facts.new, facts.finds) = (new.count, Array(new.prefix(5)))
-        }
-        if let top = facts.all.songs.first { facts.first = try store.firstPlay(of: top.id) }
-        return facts
-    }
+    func recap(_ period: RecapPeriod, today: Day) throws -> RecapStory? { try store.recapFacts(period, today: today).flatMap { RecapStory($0) } }
 }
 
 extension LibraryStore {
+    /// Everything a recap says, from the plays; nil when there are too few of them.
+    func recapFacts(_ period: RecapPeriod, today: Day) throws -> RecapFacts? {
+        let days = period.days(to: today)
+        var facts = RecapFacts(period: period, days: days, today: today)
+        facts.all = try listened(days)
+        guard facts.all.plays >= Recaps.least else { return nil }
+        facts.genres = Genres.top(facts.all.artists.map { ($0.title, $0.ms) }, try genres())
+        if let first = facts.all.artists.first { facts.artistDays = try self.days(of: first.id, days) }
+        let counts = try dayCounts(days)
+        (facts.longest, facts.busiest) = (Days.longest(counts), Days.busiest(counts))
+        if let busiest = facts.busiest { facts.busiestSongs = Array(try listened(busiest.day...busiest.day).songs.prefix(3)) }
+        if let most = try onRepeat(days) { (facts.onRepeat, facts.onRepeatDay) = (most.song, most.day) }
+        if let first = try firstDay(), first < days.lowerBound {
+            let known = Set(try listened(first...days.lowerBound - 1).songs.map(\.id)), new = facts.all.songs.filter { !known.contains($0.id) }
+            (facts.new, facts.finds) = (new.count, Array(new.prefix(5)))
+        }
+        if let top = facts.all.songs.first { facts.first = try firstPlay(of: top.id) }
+        return facts
+    }
+
     /// The days on which an act was heard, by its id.
     func days(of act: String, _ days: ClosedRange<Day>) throws -> Set<Day> {
         Set(try db.query("SELECT DISTINCT local_day, artist FROM plays WHERE local_day BETWEEN ? AND ?", [.int(Int64(days.lowerBound)), .int(Int64(days.upperBound))]) { (Int($0.int(0)), $0.text(1) ?? "") }

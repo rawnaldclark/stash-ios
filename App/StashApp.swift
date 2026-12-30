@@ -78,6 +78,8 @@ struct StashApp: App {
         let listening = Listening.built(library)
         #endif
         _listening = State(initialValue: listening)
+        listening.lastFm = { scrobbling.lastFmAccount }
+        scrobbling.onLastFmGone = { listening.forgetLastFm() }
         library.keepsPlays = { !listening.isPaused }
         library.onStart = { if !listening.isPaused { scrobbling.started($0, seconds: $1) } }
         library.onPlay = {
@@ -544,8 +546,9 @@ enum DebugLaunch {
     /// `-genres YES`: a made-up Last.fm that knows four genres. Without it nobody is asked: no screenshot and no test may ask the real one.
     static func listening(_ library: Library) -> Listening? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
-        guard UserDefaults.standard.bool(forKey: "genres") else { return Listening(library: library) }
-        return Listening(library: library) { path in
+        let history = UserDefaults.standard.string(forKey: "scrobbling") == "YES" ? Listening.history(of: library, keys: LastFmKeys(key: "pretend", secret: "pretend", server: "", version: "0")!, send: PretendLastFm.send) : nil
+        guard UserDefaults.standard.bool(forKey: "genres") else { return Listening(library: library, history: history) }
+        return Listening(library: library, history: history) { path in
             try GenreFinder(path: path, keys: LastFmKeys(key: "pretend", secret: "", server: "", version: "0")!) { request in
                 let artist = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "artist" }?.value ?? ""
                 let names = ["dream pop", "indie rock", "shoegaze", "ambient"], n = artist.count % 4
@@ -627,6 +630,43 @@ enum DebugLaunch {
 }
 
 /// A Last.fm and a YouTube Music that know sixteen artists, and have any song.
+/// A made-up listener's page on Last.fm, more than a year of it and the same each time. `-lastFm waits`: its second page never comes. `-lastFm fails`: it only says how much there is.
+enum PretendLastFm {
+    private static let songs = [("Paper Moon", "Ines Okoro"), ("Second Sun", "The Lanterns"), ("Low Tide", "Ines Okoro"), ("Salt Flats", "Halden Row"), ("Ferry Lights", "Vesper Line"),
+                                ("Tin Roof", "Coral Static"), ("Sundial", "Halden Row"), ("Cold Harbor", "Tomas Reyl"), ("Long Division", "Vesper Line"), ("Clear Out", "The Lanterns")]
+    private static let covers = songs.indices.map { PretendService.art($0 * 7 + 2) }
+
+    static let send: Send = { request in
+        func answer(_ object: [String: Any]) throws -> (Data, HTTPURLResponse) {
+            (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let asked = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String { asked.first { $0.name == name }?.value ?? "" }
+        func number(_ name: String) -> Int { Int(value(name)) ?? 0 }
+        switch value("method") {
+        case "user.getInfo": return try answer(["user": ["registered": ["unixtime": "\(Int(Date().timeIntervalSince1970) - 400 * 86_400)"]]])
+        case "artist.getTopTags":
+            let names = ["dream pop", "indie rock", "shoegaze", "ambient"], n = value("artist").count % 4
+            return try answer(["toptags": ["tag": [["name": names[n], "count": 100], ["name": names[(n + 1) % 4], "count": 60]]]])
+        case "user.getRecentTracks":
+            let how = UserDefaults.standard.string(forKey: "lastFm"), (from, to, page, limit) = (number("from"), number("to"), number("page"), number("limit"))
+            if how == "fails", limit > 1 { throw URLError(.notConnectedToInternet) }
+            if how == "waits", page > 1 { try await Task.sleep(for: .seconds(600)) }
+            var all: [(at: Int, song: Int)] = []
+            for day in from / 86_400...to / 86_400 {
+                for n in 0..<(6 + day * 7 % 6) { all.append((day * 86_400 + [13, 17, 22, 23, 2, 3][(day + n) % 6] * 3600 + n * 240, (day * 3 + n * n) % (n % 2 == 0 ? 3 : 10))) }
+            }
+            all = all.filter { (from...to).contains($0.at) }.sorted { $0.at > $1.at }
+            let shown = all.dropFirst((page - 1) * limit).prefix(limit).map { play -> [String: Any] in
+                let song = songs[play.song]
+                return ["name": song.0, "artist": ["#text": song.1], "album": ["#text": song.0], "date": ["uts": "\(play.at)"], "image": [["size": "large", "#text": covers[play.song]]]]
+            }
+            return try answer(["recenttracks": ["track": shown, "@attr": ["totalPages": "\((all.count + limit - 1) / limit)", "total": "\(all.count)"]] as [String: Any]])
+        default: return try answer(["error": 6])
+        }
+    }
+}
+
 enum PretendRadio {
     static let artists = ["Ines Okoro", "The Lanterns", "Halden Row", "Vesper Line", "Coral Static", "Tomas Reyl", "Mira Solberg", "Low Harbour", "Night Ferry", "Otto Lund", "Paper Atlas",
                           "June Calloway", "Fallow Fields", "Signal Hill", "Ada Voss", "Quiet Motors"]

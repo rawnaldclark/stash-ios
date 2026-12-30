@@ -196,18 +196,19 @@ struct RecapCardView: View {
                 Text("\(story.period.name()).").recapFont(.number, size: 64).lineLimit(1).minimumScaleFactor(0.6).rises()
                 gap(28)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("You pressed play").recapFont(.body, size: 22).foregroundStyle(RecapInk.second)
+                    Text(story.source.lead).recapFont(.body, size: 22).foregroundStyle(RecapInk.second)
                     Counts(to: plays, delay: 0.5).recapFont(.number).foregroundStyle(accent).lineLimit(1).minimumScaleFactor(0.4)
                     Text("times.").recapFont(.body, size: 22).foregroundStyle(RecapInk.second)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("You pressed play \(plays) times.")
+                .accessibilityLabel("\(story.source.lead) \(plays) times.")
                 .rises(0.35)
             }
             HStack(spacing: 10) {
                 ForEach(Array(Listening.covers(shown.compactMap { track($0) }, most: 5).enumerated()), id: \.element.id) { n, cover in RecapCover(track: cover, side: 54, corner: 10).rises(0.9 + Double(n) * 0.11) }
             }
-            .padding(.bottom, 8)
+            if let credit = story.source.credit { Text(credit).recapFont(.small).foregroundStyle(RecapInk.third).padding(.top, 14).rises(1.4) }
+            gap(8)
         }
     }
 
@@ -513,6 +514,7 @@ struct RecapCardView: View {
                     if let clock { fact(clock.title, "\(clock.percent)% \(clock.when)") }
                 }
             }
+            if let credit = story.source.credit { Text(credit).recapFont(.small).foregroundStyle(RecapInk.third).padding(.top, 16) }
         }
     }
 

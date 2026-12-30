@@ -5,11 +5,16 @@ import SwiftUI
 @MainActor @Observable
 final class RecapTeller {
     let period: RecapPeriod
+    let source: RecapSource
     /// "Your October so far".
     let title: String
     private(set) var story: RecapStory?
     /// The plays have been read: without a story there are too few of them.
     private(set) var isRead = false
+    /// While Last.fm is read: how far that is.
+    private(set) var step: LastFmStep?
+    /// Why Last.fm couldn't be read.
+    private(set) var trouble: LastFmTrouble?
     /// The songs that the cards are about, by their ids, and the colours of the covers that dress them.
     private(set) var songs: [Int64: Track] = [:]
     private(set) var looks: [Int64: AlbumRoles] = [:]
@@ -37,11 +42,12 @@ final class RecapTeller {
     @ObservationIgnored private var place: RecapPlace?
     @ObservationIgnored private var isOver = false
 
-    init(_ period: RecapPeriod, _ listening: Listening, _ streams: Streams, _ player: Player, defaults: UserDefaults = .standard) {
+    init(_ period: RecapPeriod, from source: RecapSource = .stash, _ listening: Listening, _ streams: Streams, _ player: Player, defaults: UserDefaults = .standard) {
         self.period = period
+        self.source = source
         self.listening = listening
         self.defaults = defaults
-        title = period.title(listening.today)
+        title = source.title(period.title(listening.today))
         isMuted = defaults.bool(forKey: "recapMuted")
         music = RecapMusic(library: listening.library, streams: streams, player: player)
     }
@@ -49,10 +55,29 @@ final class RecapTeller {
     /// Reads the plays, once there are enough of them.
     func read() async {
         guard story == nil else { return }
+        if source == .lastFm { return await readLastFm() }
         guard let found = await listening.recap(period), !isOver else { return isRead = true }
         var ids = found.songs.compactMap(\.track)
         for page in found.pages { ids += ([page.tint, page.song].compactMap { $0 } + page.card.shown).compactMap(\.track) }
-        songs = listening.library.songs(ids)
+        await tell(found, listening.library.songs(ids))
+    }
+
+    private func readLastFm() async {
+        (step, trouble) = (.reading(0, of: 0), nil)
+        do {
+            let found = try await listening.lastFmRecap(period) { [weak self] step in if self?.story == nil { self?.step = step } }
+            guard !Task.isCancelled, !isOver else { return }
+            step = nil
+            await tell(found.story, found.songs)
+        } catch {
+            // Nobody waits for it any more.
+            guard !Task.isCancelled else { return }
+            (step, trouble) = (nil, error as? LastFmTrouble ?? .failed)
+        }
+    }
+
+    private func tell(_ found: RecapStory, _ its: [Int64: Track]) async {
+        songs = its
         (place, story, isRead) = (RecapPlace(found), found, true)
         sound()
         for heard in found.pages.compactMap(\.tint) {

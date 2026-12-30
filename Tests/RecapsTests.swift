@@ -212,4 +212,68 @@ final class RecapsTests: XCTestCase {
             try? FileManager.default.removeItem(at: file)
         }
     }
+
+    // MARK: From Last.fm
+
+    /// A page with thirty scrobbles in whatever is asked for: every second one of a song that is here too.
+    private final class Page: @unchecked Sendable {
+        private let lock = NSLock()
+        private var gone = true
+        var isGone: Bool {
+            get { lock.withLock { gone } }
+            set { lock.withLock { gone = newValue } }
+        }
+        func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+            if isGone { throw URLError(.notConnectedToInternet) }
+            let asked = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func value(_ name: String) -> String { asked.first { $0.name == name }?.value ?? "" }
+            let from = Int(value("from")) ?? 0
+            let object: [String: Any] = switch value("method") {
+            case "user.getInfo": ["user": ["registered": ["unixtime": "\(Int(Date().timeIntervalSince1970))"]]]
+            case "user.getRecentTracks":
+                ["recenttracks": ["track": (0..<30).map { n -> [String: Any] in
+                    ["name": n % 2 == 0 ? "SONG 1" : "Elsewhere \(n % 3)", "artist": ["#text": n % 2 == 0 ? "Artist 1" : "Someone \(n % 3)"], "date": ["uts": "\(from + n * 7200)"]]
+                }, "@attr": ["totalPages": "1", "total": "30"]] as [String: Any]]
+            default: ["error": 6]
+            }
+            return (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    func testARecapFromLastFm() async throws {
+        let page = Page(), kept = folder.appending(path: "lastfm"), month = Calendar.current.dateComponents([.year, .month], from: Calendar.current.date(byAdding: .month, value: -1, to: Date())!)
+        let before = RecapPeriod.month(year: month.year!, month: month.month!)
+        listening = Listening(library: library, defaults: defaults, history: Listening.history(of: library, keys: LastFmKeys(key: "k", secret: "s", server: "", version: "0")!, send: { try page.answer($0) }))
+        let teller = RecapTeller(before, from: .lastFm, listening, streams, player, defaults: defaults)
+        XCTAssertEqual(teller.title, "Your \(before.name()) on Last.fm")
+        await teller.read()
+        XCTAssertEqual(teller.trouble, .signedOut)
+        var recaps = await listening.lastFmRecaps()
+        XCTAssertEqual(recaps, [])
+        listening.lastFm = { LastFm.Session(name: "ann", key: "x") }
+        await teller.read()
+        XCTAssertEqual(teller.trouble, .offline)
+        XCTAssertNil(teller.step)
+        page.isGone = false
+        await teller.read()
+        XCTAssertNil(teller.trouble)
+        let story = try XCTUnwrap(teller.story)
+        XCTAssertEqual(story.title, teller.title)
+        XCTAssertFalse(story.source.hasEnd)
+        // The song that is here sounds from here, the others are looked up when their card comes.
+        XCTAssertEqual(teller.track(story.songs[0])?.id, try song(1).id)
+        XCTAssertEqual(teller.track(story.songs[1])?.isHere, false)
+        teller.go(to: try card("top song", teller))
+        try await wait(for: "the first song of all") { teller.music.isSounding }
+        teller.end()
+        let picture = await RecapPicture.file(of: 0, in: story, teller), file = try XCTUnwrap(picture)
+        XCTAssertEqual(file.lastPathComponent, "stash lastfm \(story.title) intro.png")
+        try? FileManager.default.removeItem(at: file)
+
+        recaps = await listening.lastFmRecaps()
+        XCTAssertEqual(recaps.last?.plays, 30)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path(percentEncoded: false)))
+        listening.forgetLastFm()
+        try await wait(for: "what was read to be gone") { !FileManager.default.fileExists(atPath: kept.path(percentEncoded: false)) }
+    }
 }
