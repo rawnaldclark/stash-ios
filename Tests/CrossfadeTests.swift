@@ -22,7 +22,8 @@ final class CrossfadeTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func play(_ titles: String...) throws {
+    private func play(_ titles: String...) throws { try play(titles) }
+    private func play(_ titles: [String]) throws {
         player.play(try titles.map { title in try XCTUnwrap(library.tracks.first { $0.title == title }, title) })
         XCTAssertTrue(player.isPlaying, library.message ?? "")
     }
@@ -33,6 +34,22 @@ final class CrossfadeTests: XCTestCase {
             guard Date() < end else { return XCTFail("Waited \(seconds) s for: \(what)") }
             try await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    /// Plays them until the second one comes up under the first. A Mac that stood still for the whole fade, and saw only its end, plays them again.
+    private func playToTheFade(_ titles: String...) async throws {
+        for _ in 0..<4 {
+            try play(titles)
+            var last = ProcessInfo.processInfo.systemUptime, longest = 0.0
+            try await wait(for: "the fade") {
+                let now = ProcessInfo.processInfo.systemUptime
+                (longest, last) = (max(longest, now - last), now)
+                return player.levels != nil || player.current?.title != titles[0]
+            }
+            print("TEST up to the fade the app stood still for \(Int(longest * 1000)) ms at most")
+            if player.levels != nil, player.current?.title == titles[0] { return }
+        }
+        XCTFail("Four fades went by unseen")
     }
 
     func testTheNextSongComesUpUnderTheLast() async throws {
@@ -77,8 +94,7 @@ final class CrossfadeTests: XCTestCase {
     }
 
     func testASkipCutsAndAPauseStays() async throws {
-        try play("Flac Song", "ALAC Song", "Untagged")
-        try await wait(for: "the fade") { player.levels != nil }
+        try await playToTheFade("Flac Song", "ALAC Song", "Untagged")
         player.pause()
         XCTAssertNil(player.levels)
         XCTAssertEqual(player.current?.title, "Flac Song")
@@ -95,8 +111,7 @@ final class CrossfadeTests: XCTestCase {
     }
 
     func testBackToTheStartDuringTheFade() async throws {
-        try play("Flac Song", "ALAC Song")
-        try await wait(for: "the fade") { player.levels != nil }
+        try await playToTheFade("Flac Song", "ALAC Song")
         player.seek(to: 0.2)
         XCTAssertNil(player.levels)
         try await Task.sleep(for: .milliseconds(400))
@@ -107,8 +122,7 @@ final class CrossfadeTests: XCTestCase {
     }
 
     func testAnotherSongPutNextDuringTheFade() async throws {
-        try play("Flac Song", "ALAC Song")
-        try await wait(for: "the fade") { player.levels != nil }
+        try await playToTheFade("Flac Song", "ALAC Song")
         player.playNext(try XCTUnwrap(library.tracks.first { $0.title == "Untagged" }))
         XCTAssertNil(player.levels)
         try await wait(for: "the next song") { player.current?.title != "Flac Song" }
