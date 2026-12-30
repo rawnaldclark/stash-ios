@@ -288,6 +288,8 @@ public extension LibraryStore {
     /// Takes one play out of the history. What was sent to Last.fm or ListenBrainz stays there.
     func removePlay(_ id: Int64) throws { try db.run("DELETE FROM plays WHERE id = ?", [.int(id)]) }
 
+    func removeAllPlays() throws { try db.run("DELETE FROM plays") }
+
     /// Takes a whole day out, and says how many plays that were.
     func removePlays(on day: Day) throws -> Int {
         try db.transaction {

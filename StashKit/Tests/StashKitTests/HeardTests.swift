@@ -177,4 +177,65 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(try store.history().map(\.id), [ids[1], ids[5], ids[4], ids[6]])
         XCTAssertEqual(try store.tracks().map(\.playCount).reduce(0, +), 7, "how often a song was played stays")
     }
+
+    func testTheWords() {
+        XCTAssertEqual([0, 1, 29_999, 90_000, 3_600_000, 7_500_000, 4_442_700_000].map(HeardWords.time), ["0 min", "1 min", "1 min", "2 min", "1 h", "2 h 5 min", "1,234 h 5 min"])
+        XCTAssertEqual([1, 12].map { HeardWords.count($0, "play") }, ["1 play", "12 plays"])
+        XCTAssertEqual([999, 9999, 10_000, 12_345, 123_456, 2_500_000].map(HeardWords.short), ["999", "9,999", "10K", "12.3K", "123K", "2.5M"])
+        calendar.locale = Locale(identifier: "en_US")
+        XCTAssertEqual([0, 1, 4, 400].map { HeardWords.day(today - $0, today: today, calendar) }, ["Today", "Yesterday", "Sat, Dec 26", "Tue, Nov 25, 2025"])
+        XCTAssertEqual(HeardWords.span(today - 6...today, today: today, calendar), "Dec 24 – Dec 30")
+        XCTAssertEqual(HeardWords.span(today - 364...today, today: today, calendar), "Dec 31, 2025 – Dec 30, 2026")
+        XCTAssertEqual(HeardWords.span(today...today, today: today, calendar), "Dec 30")
+        XCTAssertEqual(HeardWords.month(today, calendar), "December 2026")
+        XCTAssertEqual(HeardWords.bar(Days.Bar(days: today - 29...today, ms: 1), .month, today: today, calendar), "Dec")
+        XCTAssertEqual(HeardWords.bar(Days.Bar(days: today - 400...today - 396, ms: 1), .month, today: today, calendar), "Nov 2025")
+        XCTAssertEqual(HeardWords.bar(Days.Bar(days: today - 3...today, ms: 1), .week, today: today, calendar), "Dec 27")
+        XCTAssertEqual(HeardWords.summary(DayCount(1, plays: 12, ms: 2_820_000)), "12 plays · 47 min")
+        let now = calendar.noon(of: today)
+        XCTAssertEqual([10.0, 300, 7200, 80_000, 345_600, 777_600].map { HeardWords.ago(now.addingTimeInterval(-$0), now: now, calendar) },
+                       ["just now", "5 min ago", "2 h ago", "yesterday", "4 days ago", "Dec 21"])
+    }
+
+    func testWhatThePagesRead() async throws {
+        let path = NSTemporaryDirectory() + "stash-\(UUID().uuidString).db"
+        store = try LibraryStore(path: path)
+        let reader = try ListeningReader(path: path)
+        let none = try await reader.glance(today: today, calendar)
+        XCTAssertNil(none, "no section on Home before the first play")
+        let a = try own("A"), b = try own("B", "Ben", "Two"), c = try own("C")
+        try play(c, today - 20)
+        for n in 0..<8 { try play(a, today - n) }
+        for n in 0..<4 { try play(b, today, Double(n)) }
+        let home = try await reader.glance(today: today, calendar), glance = try XCTUnwrap(home)
+        XCTAssertEqual(glance.recent, [a.id, b.id, c.id])
+        XCTAssertEqual([glance.today, glance.plays, glance.songs, glance.streak], [5, 11, 2, 8])
+        XCTAssertEqual(glance.ms, 11 * 120_000)
+        XCTAssertFalse(glance.isAbout)
+        XCTAssertEqual(glance.bars.map(\.ms), [120_000, 120_000, 120_000, 120_000, 120_000, 120_000, 600_000])
+        XCTAssertEqual(glance.top?.title, "A")
+
+        let week = try await reader.numbers(.week, today: today, calendar)
+        XCTAssertEqual([week.new, week.streak, week.longest, week.daysHeard], [1, 8, 7, 7], "the streak goes back past the week")
+        XCTAssertEqual(week.bestNew?.title, "B")
+        XCTAssertFalse(week.isAll || week.isStart)
+        XCTAssertEqual(week.onRepeat?.title, "B")
+        XCTAssertEqual(week.onRepeatDay, today)
+        XCTAssertEqual(week.busiest?.day, today)
+        XCTAssertTrue(week.calendar.isEmpty)
+        let all = try await reader.numbers(.all, today: today, calendar)
+        XCTAssertEqual(all.days, today - 20...today)
+        XCTAssertTrue(all.isAll)
+        XCTAssertEqual(all.new, 0, "everything would be new")
+        let quarter = try await reader.numbers(.quarter, today: today, calendar)
+        XCTAssertEqual(quarter.calendar.count, 14)
+
+        let from = try await reader.history(from: today - 5, "")
+        XCTAssertEqual(from.map(\.day), [today - 5, today - 6, today - 7, today - 20])
+        let nothing = try await reader.history(from: today - 30, "")
+        XCTAssertTrue(nothing.isEmpty)
+        try await reader.removeAll()
+        let gone = try await reader.glance(today: today, calendar)
+        XCTAssertNil(gone)
+    }
 }
