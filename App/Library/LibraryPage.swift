@@ -25,9 +25,22 @@ struct LibraryPage: View {
     @Environment(Mixes.self) private var mixes
     @Environment(Accounts.self) private var accounts
     @Environment(Streams.self) private var streams
+    @Environment(Listening.self) private var listening
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
-    @AppStorage("library.sort") private var sort = SongSort.recentlyAdded
+    @AppStorage(LibraryList.songs.key) private var songSort = LibraryList.songs.standard
+    @AppStorage(LibraryList.liked.key) private var likedSort = LibraryList.liked.standard
+    @AppStorage(LibraryList.playlists.key) private var playlistSort = LibraryList.playlists.standard
+    @AppStorage(LibraryList.artists.key) private var artistSort = LibraryList.artists.standard
+    @AppStorage(LibraryList.albums.key) private var albumSort = LibraryList.albums.standard
+    /// Which songs the Songs list has. "Downloaded" and "Not downloaded" count only while Online.
+    @AppStorage("library.filter") private var pickedFilter = SongFilter.all
+    @AppStorage("library.flacRate") private var rate: Int?
+    // `-sheet sort`: for the screenshots.
+    @State private var isSorting = UserDefaults.standard.string(forKey: "sheet") == "sort"
+    /// The sample rates that were read of files so far.
+    @State private var knownRates: [String: Int] = [:]
+    @State private var showsSingles = false
     @State private var chip = UserDefaults.standard.string(forKey: "chip").flatMap(Chip.init) ?? .songs
     @State private var searching = false
     @State private var query = UserDefaults.standard.string(forKey: "query") ?? ""
@@ -46,45 +59,89 @@ struct LibraryPage: View {
     @State private var openedMix: Mix?
     @FocusState private var typing: Bool
 
-    /// Worked out when the songs, the search or the order change, not each time the page is drawn.
+    private var filter: SongFilter { SongFilter.offered(isOnline: streams.isOnline).contains(pickedFilter) ? pickedFilter : .all }
+
+    /// Worked out when the songs, the search or an order change, not each time the page is drawn.
     private struct Lists: Sendable {
         var songs: [Track] = [], liked: [Track] = [], recent: [Track] = []
+        /// The same songs by genre, when that is their order.
+        var genres: [GenreSection] = []
         var artists: [SongGroup] = [], albums: [SongGroup] = []
+        /// The artists with one song, who are folded away.
+        var singles: [SongGroup] = []
+        /// The sample rates to pick from under FLAC.
+        var rates: [Int] = []
 
-        init(_ want: Wanted) {
+        init(_ want: Wanted, _ facts: SongFacts) {
             let found = want.tracks.matching(want.query)
-            songs = found.sorted(by: want.sort)
+            // The newest first, which also settles what an order by a number leaves open.
+            songs = found.only(want.filter, facts, rate: want.rate).sorted(by: .recentlyAdded)
+            if want.sorts.songs == .genre {
+                genres = GenreSection.of(songs, facts)
+                songs = genres.flatMap(\.tracks)
+            } else if want.sorts.songs != .recentlyAdded { songs = songs.sorted(by: want.sorts.songs, facts) }
             liked = found.liked(and: want.serviceLikes)
-            recent = want.query.isEmpty ? Array(want.tracks.sorted(by: .recentlyAdded).prefix(12)) : []
-            artists = found.byArtist()
-            albums = found.byAlbum()
+            if want.sorts.liked != .recentlyAdded { liked = liked.sorted(by: want.sorts.liked, facts) }
+            recent = want.query.isEmpty && want.filter == .all ? Array(want.tracks.sorted(by: .recentlyAdded).prefix(12)) : []
+            let everyone = found.byArtist().sorted(by: want.sorts.artists, facts)
+            artists = everyone.filter { $0.tracks.count > 1 }
+            singles = everyone.filter { $0.tracks.count == 1 }
+            albums = found.byAlbum().sorted(by: want.sorts.albums, facts)
+            if want.filter == .flac { rates = want.tracks.rates(facts) }
         }
     }
 
-    private struct Wanted: Equatable, Sendable { let tracks: [Track]; let serviceLikes: [Int64]; let query: String; let sort: SongSort }
+    private struct Sorts: Equatable, Sendable {
+        let songs, liked, artists, albums: SongSort
+        func has(_ sort: SongSort) -> Bool { [songs, liked, artists, albums].contains(sort) }
+    }
+    private struct Wanted: Equatable, Sendable {
+        let tracks: [Track], serviceLikes: [Int64], query: String, sorts: Sorts, filter: SongFilter, rate: Int?
+        /// Counts the plays and the genres that came in, while an order goes by them.
+        let changes: Int
+    }
+    private var wanted: Wanted {
+        let sorts = Sorts(songs: songSort, liked: likedSort, artists: artistSort, albums: albumSort)
+        return Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sorts: sorts, filter: filter, rate: rate,
+                      changes: sorts.has(.recentlyPlayed) || songSort == .genre ? listening.changes : 0)
+    }
+
+    private func facts(for want: Wanted) async -> SongFacts {
+        let byPlays = want.sorts.has(.recentlyPlayed), byService = want.filter == .spotify || want.filter == .youTube, byGenre = want.sorts.songs == .genre
+        var facts = byPlays || byService || byGenre ? await listening.facts(plays: byPlays, services: byService, genres: byGenre) : SongFacts()
+        if want.sorts.has(.fileSize) { facts.sizes = await library.musicFiles.sizes() }
+        if want.filter == .flac {
+            facts.rates = await library.musicFiles.rates(of: want.tracks.filter { $0.isHere && $0.isLossless }.map(\.fileName), known: knownRates)
+            knownRates = facts.rates
+        }
+        return facts
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             actions
             if let importing = library.importing { progress(importing.done, of: importing.total) }
             if searching { searchBar }
+            if chip == .songs, let said = filter.said(rate: rate) { narrowed(said) }
             chips
             if let lists { list(lists) } else { Spacer() }
         }
-        .task(id: Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sort: sort)) {
+        .task(id: wanted) {
             // Off the main thread: a library of tens of thousands takes long enough to make typing stutter.
-            let want = Wanted(tracks: library.songs, serviceLikes: sync.serviceLikes, query: query, sort: sort)
-            let made = await Task.detached(priority: .userInitiated) { Lists(want) }.value
+            let want = wanted, facts = await facts(for: want)
+            let made = await Task.detached(priority: .userInitiated) { Lists(want, facts) }.value
             guard !Task.isCancelled else { return }
             lists = made
             #if DEBUG
             if let name = UserDefaults.standard.string(forKey: "group"), opened == nil {
-                opened = (made.artists + made.albums).first { $0.name == name }
+                opened = (made.artists + made.singles + made.albums).first { $0.name == name }
             }
             // `-select 3`: so many songs are picked, for the screenshots.
             if !selection.isOn { for song in made.songs.prefix(UserDefaults.standard.integer(forKey: "select")) { selection.toggle(song) } }
             #endif
         }
+        // The genres of artists that Last.fm hasn't been asked about come in while the listener reads on.
+        .task(id: songSort == .genre && chip == .songs) { if songSort == .genre, chip == .songs { await listening.findGenres(library: true) } }
         .picks((chip == .songs ? lists?.songs : chip == .liked ? lists?.liked : nil) ?? [], with: selection)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
@@ -104,6 +161,7 @@ struct LibraryPage: View {
         .navigationDestination(item: $openedPlaylist) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
         .navigationDestination(item: $source) { LinkPage(source: $0) }
+        .sheet(isPresented: $isSorting) { sortSheet }
         .sheet(isPresented: $isPasting) { PasteLinkSheet { source = .link($0) }.stashTheme() }
         .onChange(of: library.show, initial: true) { _, wanted in
             if let wanted { chip = wanted; library.show = nil }
@@ -139,26 +197,52 @@ struct LibraryPage: View {
                 searching.toggle()
                 typing = searching
             }
-            Menu {
-                Picker("Sort", selection: $sort) {
-                    Text("Recently added").tag(SongSort.recentlyAdded)
-                    Text("Title").tag(SongSort.title)
-                    Text("Artist").tag(SongSort.artist)
-                    Text("Album").tag(SongSort.album)
-                    Text("Most played").tag(SongSort.mostPlayed)
-                    Text("Duration").tag(SongSort.duration)
-                }
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 19, weight: .medium))
-                    .frame(width: 48, height: 48)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Sort")
+            IconButton("slider.horizontal.3", "Sort and filter", size: 19) { isSorting = true }
         }
         .foregroundStyle(Color(palette.text))
         .padding(.trailing, 8)
         .padding(.top, 8)
+    }
+
+    /// Each list has its own sorts; only Songs has the filters.
+    private var sortSheet: some View {
+        let list: LibraryList = switch chip {
+        case .songs: .songs
+        case .liked: .liked
+        case .playlists: .playlists
+        case .artists: .artists
+        case .albums: .albums
+        }
+        let sort = switch chip {
+        case .songs: $songSort
+        case .liked: $likedSort
+        case .playlists: $playlistSort
+        case .artists: $artistSort
+        case .albums: $albumSort
+        }
+        let filters = chip == .songs ? SortSheet.Filters(filter: Binding { filter } set: { (pickedFilter, rate) = ($0, nil) }, rate: $rate, rates: lists?.rates ?? [], isOnline: streams.isOnline) : nil
+        return SortSheet(list: list, sort: sort, filters: filters).stashTheme()
+    }
+
+    /// The filter is kept, so the page says that it is on: a tap takes it off (Android's ActiveFilterChip).
+    private func narrowed(_ said: String) -> some View {
+        Button { (pickedFilter, rate) = (.all, nil) } label: {
+            HStack(spacing: 8) {
+                Text(said).stashFont(.bodyStrong).lineLimit(1)
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(album.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(album.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressed())
+        .accessibilityLabel(said)
+        .accessibilityHint("Clears the filter")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
     }
 
     private func progress(_ done: Int, of total: Int) -> some View {
@@ -220,10 +304,10 @@ struct LibraryPage: View {
     @ViewBuilder private func list(_ lists: Lists) -> some View {
         switch chip {
         case .songs:
-            if lists.songs.isEmpty { empty } else {
+            if lists.songs.isEmpty { if let nothing = filter.nothing(rate: rate, matching: query) { noneOfThem(nothing) } else { empty } } else {
                 List {
                     if !lists.recent.isEmpty { recentRail(lists.recent) }
-                    songRows(lists.songs)
+                    if lists.genres.isEmpty { songRows(lists.songs) } else { byGenre(lists) }
                 }
                 .stashList()
             }
@@ -236,14 +320,14 @@ struct LibraryPage: View {
                 List { songRows(lists.liked, as: .liked) }.stashList()
             }
         case .playlists: playlists
-        case .artists: groups(lists.artists, none: "No artists yet")
+        case .artists: groups(lists.artists, none: "No artists yet", singles: lists.singles)
         case .albums: groups(lists.albums, none: "No albums yet")
         }
     }
 
     /// Stash's own mixes, the listener's own playlists, then those kept on this phone, and all of them while Online. The others are on the Sync tab.
     @ViewBuilder private var playlists: some View {
-        let shown = sync.shown.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        let shown = sync.shown.filter { query.isEmpty || $0.name.localizedStandardContains(query) }.sorted(by: playlistSort)
         let own = mixes.listed.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
         if shown.isEmpty, own.isEmpty {
             if query.isEmpty {
@@ -260,16 +344,69 @@ struct LibraryPage: View {
         }
     }
 
-    @ViewBuilder private func groups(_ groups: [SongGroup], none: LocalizedStringKey) -> some View {
-        if groups.isEmpty, !query.isEmpty { empty } else if groups.isEmpty { nothing(none, "They come from the songs in your library.") } else {
-            List(groups) { group in Button { opened = group } label: { GroupRow(group: group) }.songRow() }.stashList()
+    @ViewBuilder private func groups(_ groups: [SongGroup], none: LocalizedStringKey, singles: [SongGroup] = []) -> some View {
+        if groups.isEmpty, singles.isEmpty { if query.isEmpty { nothing(none, "They come from the songs in your library.") } else { empty } } else {
+            // With nobody else to show, they aren't folded away.
+            let isOpen = showsSingles || groups.isEmpty
+            List {
+                rows(groups)
+                if !singles.isEmpty {
+                    if !groups.isEmpty { singlesRow(singles.count, isOpen: isOpen).songRow() }
+                    if isOpen { rows(singles) }
+                }
+            }
+            .stashList()
         }
     }
 
-    private func songRows(_ songs: [Track], as list: PlayedFrom = .alone) -> some View {
+    private func rows(_ groups: [SongGroup]) -> some View {
+        ForEach(groups) { group in Button { opened = group } label: { GroupRow(group: group) }.songRow() }
+    }
+
+    /// Artists with one song stand behind a row of their own: playlists bring many of them.
+    private func singlesRow(_ count: Int, isOpen: Bool) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { showsSingles.toggle() } } label: {
+            HStack {
+                Text(isOpen ? "Hide single-track artists" : "\(counted(count, "artist", "artists")) with 1 track").stashFont(.body).foregroundStyle(Color(palette.textSecondary))
+                Spacer(minLength: 8)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(palette.textSecondary)).accessibilityHidden(true)
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressed())
+        .glassCard()
+    }
+
+    /// Android's genre sections: the name stays at the top while its songs go by.
+    private func byGenre(_ lists: Lists) -> some View {
+        ForEach(lists.genres) { section in
+            Section {
+                ForEach(section.notes, id: \.self) { Text($0).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).padding(.vertical, 2).songRow() }
+                songRows(section.tracks, among: lists.songs)
+            } header: {
+                HStack(spacing: 8) {
+                    Text(section.name).stashFont(.titleSmall).foregroundStyle(Color(palette.text))
+                    Text(section.tracks.count.formatted()).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .background(Color(palette.background))
+                .listRowInsets(EdgeInsets())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(section.name), \(counted(section.tracks.count, "song", "songs"))")
+                .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
+    /// [among]: what plays on after one of them, when that is more than these.
+    private func songRows(_ songs: [Track], among all: [Track]? = nil, as list: PlayedFrom = .alone) -> some View {
         ForEach(songs) { track in
             SongRow(track: track) {
-                if let i = songs.firstIndex(where: { $0.id == track.id }) { player.play(songs, from: i, as: list) }
+                let all = all ?? songs
+                if let i = all.firstIndex(where: { $0.id == track.id }) { player.play(all, from: i, as: list) }
             }
         }
     }
@@ -341,6 +478,17 @@ struct LibraryPage: View {
             }
             .clearsChrome()
         }
+    }
+
+    /// The filter has none: it can be taken off right here.
+    private func noneOfThem(_ said: String) -> some View {
+        VStack(spacing: 8) {
+            Text(said).stashFont(.title).multilineTextAlignment(.center)
+            Button("Show all songs") { (pickedFilter, rate, query) = (.all, nil, "") }.stashFont(.bodyStrong).foregroundStyle(album.ink).buttonStyle(Pressed()).frame(minHeight: 44)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clearsChrome()
     }
 
     private func nothing(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {

@@ -169,8 +169,11 @@ public actor GenreFinder {
 
     /// Looks until every artist has been asked about, or Last.fm won't answer. [found] is told now and then when there is something new. True when there was.
     @discardableResult
-    public func look(_ found: @escaping @Sendable () async -> Void = {}) async -> Bool {
-        guard !isLooking, let acts = try? store.actsWithoutGenres(at: now()), !acts.isEmpty else { return false }
+    /// [library]: the artists of the library too, for its songs by genre.
+    public func look(library: Bool = false, _ found: @escaping @Sendable () async -> Void = {}) async -> Bool {
+        guard !isLooking, var acts = try? store.actsWithoutGenres(at: now()) else { return false }
+        if library, let more = try? store.libraryActsWithoutGenres(at: now()) { acts = (acts + more).unique { fold($0) } }
+        guard !acts.isEmpty else { return false }
         isLooking = true
         defer { isLooking = false }
         var failures = 0, new = 0, all = 0

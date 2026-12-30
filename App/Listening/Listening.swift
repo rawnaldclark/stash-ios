@@ -91,15 +91,18 @@ final class Listening {
     // MARK: Genres
 
     /// Asks for the genres of artists that were heard since. A page that shows them has it at once; [unasked], nobody waits for it: once a day, and on Wi-Fi.
-    func findGenres(unasked: Bool = false, isOnWifi: @escaping @Sendable () async -> Bool = { await AutoSync.isOnWifi() }) async {
+    /// [library]: also those of the library that were never heard, for its songs by genre.
+    func findGenres(unasked: Bool = false, library: Bool = false, isOnWifi: @escaping @Sendable () async -> Bool = { await AutoSync.isOnWifi() }) async {
         guard let finder else { return }
         if unasked {
             guard defaults.integer(forKey: "genresDay") != today, await isOnWifi() else { return }
             defaults.set(today, forKey: "genresDay")
         }
-        await finder.look { [weak self] in await self?.foundGenres() }
+        await finder.look(library: library) { [weak self] in await self?.foundGenres() }
     }
     private func foundGenres() { changes += 1 }
+    /// What the Library's sorts and filters ask of the library.
+    func facts(plays: Bool, services: Bool, genres: Bool) async -> SongFacts { await ask { reader, _ in try await reader.facts(plays: plays, services: services, genres: genres) } ?? SongFacts() }
     /// Reads the choices again: see `StashApp.openAgain`.
     func read() { isPaused = defaults.bool(forKey: "historyPaused") }
 
