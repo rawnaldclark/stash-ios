@@ -41,7 +41,7 @@ struct PasteLinkSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.font(StashFont.bodyStrong.font).foregroundStyle(Color(palette.textSecondary)).frame(minHeight: 44).buttonStyle(Pressed())
             }
-            Text("A Spotify, YouTube, Deezer or ListenBrainz link.").stashFont(.body).foregroundStyle(Color(palette.textSecondary))
+            Text("A Stash, Spotify, YouTube, Deezer or ListenBrainz link.").stashFont(.body).foregroundStyle(Color(palette.textSecondary))
             HStack(spacing: 10) {
                 TextField("Paste a link", text: $text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.go).focused($isTyping).onSubmit { go(link) }
@@ -79,8 +79,15 @@ struct PasteLinkSheet: View {
     }
 }
 
-/// What a link or a playlist file has, and Add to library (Android's LinkImportScreen).
+/// What a link or a playlist file has. A mix that somebody shared has a page of its own.
 struct LinkPage: View {
+    let source: LinkSource
+
+    var body: some View { if case .link(.stashMix(let id)) = source { SharedMixPage(id: id) } else { FoundPage(source: source) } }
+}
+
+/// The songs of it, and Add to library (Android's LinkImportScreen).
+private struct FoundPage: View {
     @State var source: LinkSource
     @Environment(Links.self) private var links
     @Environment(SyncModel.self) private var sync

@@ -7,11 +7,14 @@ extension Playlist {
     /// The longest name, as on Android.
     public static let longestName = 100
     public var isOwn: Bool { service == Self.ownService }
+    /// Somebody else's mix that is followed (`SharedMixes.swift`): it is as they have it.
+    static let sharedService = "shared"
+    public var isFollowed: Bool { service == Self.sharedService }
 }
 
 extension LibraryStore {
     /// What isn't a service's doing, for SQL: the listener's own playlists, and the songs picked one by one.
-    static let ours = "('\(pickedService)', '\(Playlist.ownService)')"
+    static let ours = "('\(pickedService)', '\(Playlist.ownService)', '\(Playlist.sharedService)')"
     /// Where a song is filed that is only an audio file on this phone.
     static let fileService = "file"
 
@@ -30,6 +33,8 @@ extension LibraryStore {
 
     func rename(_ playlist: Int64, to name: String) throws {
         guard let name = Self.playlistName(name) else { return }
+        // Where it is shared under its own name, the link goes by the new one too.
+        try db.run("UPDATE shared_mixes SET name = ?1 WHERE is_mine = 1 AND name = (SELECT name FROM playlists WHERE id = ?2) AND playlist_id = ?2", [.text(name), .int(playlist)])
         try db.run("UPDATE playlists SET name = ? WHERE id = ? AND service = ?", [.text(name), .int(playlist), .text(Playlist.ownService)])
     }
 

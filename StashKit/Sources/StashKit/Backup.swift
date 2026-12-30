@@ -68,6 +68,8 @@ public enum Backup {
                             """,
                             "DELETE FROM tracks WHERE liked_at IS NULL AND id NOT IN (SELECT track_id FROM songs WHERE track_id IS NOT NULL)"] { try db.run(sql) }
             }
+            // Links to take down are this phone's to do. Those of what is left out just now aren't even that: they stay up.
+            try db.run("DELETE FROM unshares")
             try db.run("CREATE TABLE backup (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID")
             var about = ["part": part.rawValue, "madeAt": String(date.timeIntervalSince1970)]
             if part.hasSettings { about["settings"] = settings.map { String(decoding: $0, as: UTF8.self) } }
@@ -150,6 +152,8 @@ extension LibraryStore {
         var brought = Backup.Brought()
         try db.transaction {
             if replacing {
+                // Their links stay up: the backup may well have the same ones.
+                try db.run("UPDATE shared_mixes SET is_mine = 0")
                 for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "songs", "blocked"] { try db.run("DELETE FROM \(table)") }
                 try db.run("UPDATE tracks SET liked_at = NULL, play_count = 0")
             }
@@ -211,6 +215,7 @@ extension LibraryStore {
             for row in rows where row.isOff { if let here = songs[row.id]?.here, here < 0, new.contains(-here) { try leaveOut(-here, because: nil, at: Date()) } }
 
             // MARK: Playlists
+            let links = Dictionary(try other.shares().map { ($0.what, $0) }, uniquingKeysWith: { a, _ in a })
             for (id, service, ref, isOn) in try other.db.query("SELECT id, service, ref, is_on FROM playlists WHERE is_gone = 0 ORDER BY id", [], { ($0.int(0), $0.text(1) ?? "", $0.text(2) ?? "", $0.int(3) == 1) }) {
                 let before = try db.query("SELECT id FROM playlists WHERE service = ? AND ref = ?", [.text(service), .text(ref)]) { $0.int(0) }.first
                 // A service's own list is as the service has it: the next sync says.
@@ -229,6 +234,7 @@ extension LibraryStore {
                     list = db.lastInsertedID
                     if service != Self.pickedService { brought.playlists += 1 }
                 }
+                if let link = links[.playlist(id)] { try bring(link, to: .playlist(list)) }
                 var there = Set(try db.query("SELECT COALESCE(s.track_id, -s.id) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = ?", [.int(list)]) { $0.int(0) })
                 var place = try db.query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id = ?", [.int(list)]) { $0.int(0) }.first ?? 0
                 // A list that is new here keeps the listener's own order beside the service's. What one has more than the list here comes after that, as it stood there.
@@ -278,6 +284,7 @@ extension LibraryStore {
             var forms = Set(here.filter { !$0.isDaily }.map(\.form))
             for mix in try other.mixes() where mix.isDaily ? !here.contains(where: \.isDaily) : forms.insert(mix.form).inserted {
                 let id = try addMix(mix.form, isDaily: mix.isDaily, at: Date())
+                if let link = links[.mix(mix.id)] { try bring(link, to: .mix(id)) }
                 if mix.isHidden { try db.run("UPDATE mixes SET is_hidden = 1 WHERE id = ?", [.int(id)]) }
                 if !mix.isDaily { brought.mixes += 1 }
             }

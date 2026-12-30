@@ -29,6 +29,7 @@ struct StashApp: App {
     @State private var lyrics: LyricsModel
     @State private var scrobbling: Scrobbling
     @State private var links: Links
+    @State private var sharing: Sharing
     @State private var backups: Backups
     @State private var autoBackups: AutoBackups
     @State private var search: Search
@@ -85,6 +86,14 @@ struct StashApp: App {
         #else
         _links = State(initialValue: Links.built(accounts, scrobbling))
         #endif
+        #if DEBUG
+        let sharing = DebugLaunch.sharing(library) ?? .built(library)
+        #else
+        let sharing = Sharing.built(library)
+        #endif
+        _sharing = State(initialValue: sharing)
+        sharing.onChange = { [weak sync] in await sync?.followedChanged() }
+        mixes.onChange = { [weak sharing] in sharing?.changed() }
         #if DEBUG
         let listening = DebugLaunch.listening(library) ?? .built(library)
         #else
@@ -198,8 +207,11 @@ struct StashApp: App {
         _downloads = State(initialValue: downloads)
         sync.onChange = {
             downloads.start()
+            sharing.changed()
             Task { await mixes.catchUp() }
         }
+        sync.onReorder = { sharing.changed() }
+        sync.onSynced = { Task { await sharing.catchUp(all: true) } }
         sync.onLeave = { downloads.letGo() }
         sync.onRefreshed = { library.clearLeft(sparing: Set(player.queue.entries.map(\.track.id))) }
         sync.isOnline = { streams.isOnline }
@@ -222,6 +234,7 @@ struct StashApp: App {
                 await sync.loadStreams()
                 await mixes.load()
             }
+            sharing.changed()
         }
         Task { await sync.loadStreams() }
         downloads.onArrival = { Task { await sync.load() } }
@@ -257,6 +270,7 @@ struct StashApp: App {
             await sync.load()
             await sync.loadStreams()
             await mixes.load()
+            await sharing.load()
             await because.forget()
             await releases.forget()
             listening.changed()
@@ -274,6 +288,7 @@ struct StashApp: App {
             mixes.open()
             lyrics.open()
             scrobbling.open()
+            sharing.open()
             stations.open()
             listening.open()
             because.open()
@@ -312,6 +327,7 @@ struct StashApp: App {
                 .environment(fullArt)
                 .environment(buttons)
                 .environment(links)
+                .environment(sharing)
                 .environment(backups)
                 .environment(autoBackups)
                 .environment(theme)
@@ -342,6 +358,7 @@ struct StashApp: App {
                         downloads.start()
                         Task { await sync.comeBack() }
                         Task { await mixes.catchUp() }
+                        Task { await sharing.catchUp() }
                         Task { await scrobbling.comeBack() }
                         Task { await listening.findGenres(unasked: true) }
                         evenness.catchUp()
@@ -362,6 +379,7 @@ struct StashApp: App {
                     await DebugLaunch.run(library, player, sync)
                     await DebugLaunch.heard(library, listening, sync)
                     await DebugLaunch.backUp(autoBackups)
+                    await DebugLaunch.shareMix(sharing, sync)
                     // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
@@ -519,6 +537,20 @@ enum DebugLaunch {
     static func links() -> Links? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         return Links(LinkReader(send: PretendLinks.send, youTube: YouTubeSound(send: PretendLinks.send)))
+    }
+
+    /// A made-up server for shared mixes: no screenshot and no test may ask the real one, or make a link there.
+    static func sharing(_ library: Library) -> Sharing? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return Sharing(library: library) { try SharedMixes(path: $0, send: PretendLinks.mixes) }
+    }
+
+    /// `-sharemix new`: Share mix is open for the first of the listener's own playlists. `-sharemix YES`: it has its link already.
+    static func shareMix(_ sharing: Sharing, _ sync: SyncModel) async {
+        guard let how = UserDefaults.standard.string(forKey: "sharemix"), let playlist = sync.own.first(where: { $0.count > 0 }) else { return }
+        let opening = Sharing.Opening(playlist)
+        if how == "YES" { _ = await sharing.share(opening, as: playlist.name, by: "", keepsUpdated: true) }
+        sharing.opening = opening
     }
 
     /// `-lyrics words`, `lines`, `plain`, `none` or `fails`: the same made-up words for every song. No screenshot and no test may ask the real sites.
@@ -828,6 +860,7 @@ enum PretendLinks {
             return (try JSONSerialization.data(withJSONObject: song), response)
         }
         let id = url.lastPathComponent
+        if url.host == "stashfm.app" { return (try JSONSerialization.data(withJSONObject: ["track": song(4)]), response) }
         guard url.host == "open.spotify.com", !id.hasPrefix("B") else { throw URLError(.notConnectedToInternet) }
         let isAlbum = url.path.contains("/album/"), count = isAlbum ? 9 : id.hasPrefix("A") ? 100 : 14
         let rows: [[String: Any]] = (0..<count).map { row($0, isAlbum) }, picture: [String: Any] = ["url": PretendService.art(63), "width": 640]
@@ -836,6 +869,24 @@ enum PretendLinks {
         let data: [String: Any] = ["entity": entity], state: [String: Any] = ["data": data], page: [String: Any] = ["state": state], props: [String: Any] = ["pageProps": page], all: [String: Any] = ["props": props]
         let words = String(decoding: try JSONSerialization.data(withJSONObject: all), as: UTF8.self)
         return (Data("<script id=\"__NEXT_DATA__\" type=\"application/json\">\(words)</script>".utf8), response)
+    }
+
+    /// Stash's server for shared mixes, with one mix that somebody else shares. One whose id ends in 0 isn't shared any more.
+    static let mixes: Send = { request in try mix(request) }
+
+    private static func mix(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        var fields: [String: Any] = ["version": 1], code = 200
+        if url.lastPathComponent.hasSuffix("0") { code = 410 } else if request.httpMethod == "POST" { fields["id"] = "Pretend3" } else if request.httpMethod == "GET", url.lastPathComponent != "version" {
+            let covers: [String] = (0..<4).map { PretendService.art($0 * 5 + 60) }, songs: [[String: Any]] = (0..<14).map(song)
+            fields = ["v": 1, "version": 1, "name": "Slow Sunday Morning", "sharedBy": "Ines", "covers": covers, "tracks": songs, "updatedAt": Date().timeIntervalSince1970 - 7_300]
+        }
+        return (try JSONSerialization.data(withJSONObject: fields), HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!)
+    }
+
+    private static func song(_ n: Int) -> [String: Any] {
+        let title = n < 9 ? titles[n] : "\(titles[n % 9]) \(n / 9 + 1)", artist = PretendRadio.artists[(n * 3) % PretendRadio.artists.count], ms = 171_000 + (n * 9_000) % 100_000
+        return ["t": title, "a": artist, "d": ms, "sp": String(format: "%022d", n + 700)]
     }
 
     private static let titles = ["Paper Moon", "Second Sun", "Low Tide", "Salt Flats", "Ferry Lights", "Tin Roof", "Sundial", "Cold Harbor", "Long Division"]

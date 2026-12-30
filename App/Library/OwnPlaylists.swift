@@ -181,7 +181,7 @@ struct PlaylistCover: View {
     var corner: CGFloat = 8
 
     var body: some View {
-        if playlist.isOwn, playlist.artURL == nil { Cover(name: playlist.artName, side: side, corner: corner) } else {
+        if playlist.isOwn || playlist.isFollowed, playlist.artURL == nil { Cover(name: playlist.artName, side: side, corner: corner) } else {
             RemoteCover(url: playlist.artURL, corner: corner, size: side).frame(width: side, height: side)
         }
     }
@@ -199,6 +199,7 @@ struct PlaylistActions: View {
     @Environment(Listening.self) private var listening
     @Environment(Streams.self) private var streams
     @Environment(Player.self) private var player
+    @Environment(Sharing.self) private var sharing
 
     private var isMix: Bool { playlist.kind == .mix }
     private var isFirst: Bool { playlist.firstSince != nil }
@@ -222,6 +223,7 @@ struct PlaylistActions: View {
             Button("Play All", systemImage: "play") { songs { listening.play($0, isOnline: streams.isOnline, as: .playlist(playlist), on: player) } }
         }
         if open == nil { Button("Add to Queue", systemImage: "text.append") { songs { player.addToQueue($0) } } }
+        if playlist.count > 0 { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(playlist) } }
     }
 
     private func place(_ place: HomePlace) { Task { await sync.place(playlist.id, place) } }
@@ -238,7 +240,10 @@ struct PlaylistActions: View {
 struct PlaylistRow: View {
     let playlist: Playlist
     let open: () -> Void
+    @Environment(Sharing.self) private var sharing
+    @Environment(Library.self) private var library
     @State private var asked: OwnPlaylistActions.Ask?
+    @State private var isLeaving = false
 
     var body: some View {
         Button(action: open) { PlaylistText(playlist: playlist, showsPin: true) }
@@ -246,7 +251,11 @@ struct PlaylistRow: View {
             .contextMenu {
                 PlaylistActions(playlist: playlist)
                 if playlist.isOwn { OwnPlaylistActions(asked: $asked) }
+                if playlist.isFollowed { Button("Unfollow", systemImage: "person.badge.minus", role: .destructive) { isLeaving = true } }
             }
+            .confirmationDialog("Unfollow “\(playlist.name)”?", isPresented: $isLeaving, titleVisibility: .visible) {
+                Button("Unfollow", role: .destructive) { Task { if !(await sharing.unfollow(playlist.id)) { library.message = "Couldn't unfollow this mix. Try again." } } }
+            } message: { Text("The playlist leaves your library. Its songs that are on this phone stay.") }
             .managesOwn(playlist, $asked)
     }
 }

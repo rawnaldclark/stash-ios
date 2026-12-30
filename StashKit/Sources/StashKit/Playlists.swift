@@ -18,7 +18,7 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public let syncedAt: Date?
     /// A mix that keeps every song it brings (`Stacking.swift`).
     public var stacks = false
-    /// One the listener made wears the cover of its first song that has one: this file, or `artURL`.
+    /// One the listener made, or follows, wears the cover of its first song that has one: this file, or `artURL`.
     public var artName: String?
     /// The listener put its songs into an order of their own (`PlaylistOrder.swift`).
     public var isReordered = false
@@ -80,7 +80,7 @@ extension LibraryStore {
     /// The first song with a picture in a playlist the listener made.
     private static let cover = """
         FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id AND t.art_name IS NOT NULL \(ranked)
-        WHERE l.playlist_id = playlists.id AND playlists.service = '\(Playlist.ownService)' AND (s.art_url IS NOT NULL OR t.id IS NOT NULL) ORDER BY \(inOrder) LIMIT 1
+        WHERE l.playlist_id = playlists.id AND playlists.service IN ('\(Playlist.ownService)', '\(Playlist.sharedService)') AND (s.art_url IS NOT NULL OR t.id IS NOT NULL) ORDER BY \(inOrder) LIMIT 1
         """
 
     /// In the listener's own order where there is one. [asListed]: in the service's all the same.
