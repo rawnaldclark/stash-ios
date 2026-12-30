@@ -519,6 +519,8 @@ final class Player {
         return count
     }
     func removeFromQueue(_ id: UUID) { edit { $0.remove(id) } }
+    /// Undo, right after it was taken out.
+    func putBack(_ entry: PlayQueue.Entry, at place: Int) { edit { $0.putBack(entry, at: place) } }
     func moveUpNext(from: Int, to: Int) { edit { $0.moveUpNext(from: from, to: to) } }
 
     /// Takes a deleted song out of the queue; when it's the one playing, the next one plays.

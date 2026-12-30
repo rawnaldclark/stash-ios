@@ -7,12 +7,20 @@ struct QueueSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
+    /// The song that was taken out last, and where it was.
+    @State private var removed: Removed?
+
+    private struct Removed: Equatable { let entry: PlayQueue.Entry, place: Int }
 
     var body: some View {
         let next = Array(player.queue.upNext)
         VStack(spacing: 0) {
             HStack {
-                Text("Queue").stashFont(.title).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Queue").stashFont(.title).accessibilityAddTraits(.isHeader)
+                    if let source = player.queue.current?.from.source { small("Playing from \(source)") }
+                    if !player.queue.entries.isEmpty { small("\(player.queue.index + 1) of \(player.queue.entries.count) tracks") }
+                }
                 Spacer()
                 IconButton("xmark", "Close", size: 16) { dismiss() }
             }
@@ -31,7 +39,7 @@ struct QueueSheet: View {
                     ForEach(next) { entry in
                         Button { player.jump(to: entry.id) } label: { SongText(track: entry.track, isCurrent: false) }
                             .songRow()
-                            .swipeActions { Button("Remove", role: .destructive) { player.removeFromQueue(entry.id) } }
+                            .swipeActions { Button("Remove", role: .destructive) { remove(entry) } }
                     }
                     .onMove { from, to in
                         // A list counts the place before the row is taken out.
@@ -48,8 +56,22 @@ struct QueueSheet: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
+        .overlay(alignment: .bottom) {
+            if let removed {
+                Notice(message: "Removed \(removed.entry.track.title)", undo: { player.putBack(removed.entry, at: removed.place) }) { self.removed = nil }.id(removed.entry.id)
+            }
+        }
         .background(Color(palette.surface).ignoresSafeArea())
         .presentationDetents([.large, .medium])
         .presentationDragIndicator(.visible)
+    }
+
+    private func small(_ line: String) -> some View { Text(verbatim: line).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).lineLimit(1) }
+
+    /// One offer to undo at a time.
+    private func remove(_ entry: PlayQueue.Entry) {
+        guard let place = player.queue.place(of: entry.id) else { return }
+        player.removeFromQueue(entry.id)
+        removed = Removed(entry: entry, place: place)
     }
 }

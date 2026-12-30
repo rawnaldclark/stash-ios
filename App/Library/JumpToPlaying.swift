@@ -95,13 +95,14 @@ extension View {
 struct FilterField: View {
     @Binding var query: String
     let isTyping: FocusState<Bool>.Binding
+    var words = "Filter tracks"
     @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
-            TextField("", text: $query, prompt: Text("Filter tracks").foregroundStyle(Color(palette.textTertiary)))
-                .stashFont(.body).focused(isTyping).autocorrectionDisabled().submitLabel(.done).accessibilityLabel("Filter tracks")
+            TextField("", text: $query, prompt: Text(verbatim: words).foregroundStyle(Color(palette.textTertiary)))
+                .stashFont(.body).focused(isTyping).autocorrectionDisabled().submitLabel(.done).accessibilityLabel(Text(verbatim: words))
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark").frame(width: 32, height: 32) }.buttonStyle(.plain).foregroundStyle(Color(palette.textTertiary)).accessibilityLabel("Clear search")
             }

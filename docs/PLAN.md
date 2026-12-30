@@ -140,6 +140,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 36. **Long lists** (`App/Library/JumpToPlaying.swift`): while the playing song is out of sight in a list that has it, a small pill at the top points to it and goes there. An artist's page can be searched, as a playlist's can, and holding an artist or an album in the Library plays it, queues it, or takes it away.
 37. **A picture of one's own, and likes by place** (`OwnPictures.swift`): a playlist made in Stash takes a picture from Photos as its cover, which is kept as a square of 512 among the covers, and gives it back on Remove Image. The Liked list has All, Stash, Spotify and YouTube to choose from, once there are likes from more than one of them.
 38. **The player's look** (`PlayerLook.swift`): Appearance has Ambient motion with its two glows, and the title in the middle or at the left. The glow stands still in Low Power Mode, as with Reduce Motion.
+39. **Search in Settings, and the queue's own words** (`SettingsSearch.swift`): every setting is found by its name and by other words for it, and its page opens. The queue says what it plays from and how far it is, and a song that is swiped out of it can be put back.
 
 Later: Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
