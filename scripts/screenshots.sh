@@ -104,10 +104,16 @@ shot dark-community-pick 8 -tab home -demo YES -community YES -offer pick
 shot dark-community-offer 8 -tab home -demo YES -community YES -offer mix
 shot dark-community-offer-song 8 -tab home -demo YES -community YES -offer song -shareName Rae
 shot dark-community-gone 6 -tab home -demo YES -community YES -posts Pretend0
+# Who is on the air, a station's page, and one that rests.
+shot dark-community-live 8 -tab home -demo YES -community YES -posts live
+shot dark-community-live-none 8 -tab home -demo YES -community YES -posts live -stations none
+shot dark-community-station 8 -tab home -demo YES -community YES -posts Station1
+shot dark-community-station-rest 8 -tab home -demo YES -community YES -posts Station6
 xcrun simctl ui "$PHONE" appearance light
 shot light-home-community 10 -tab home -demo YES -community YES
 shot light-community 8 -tab home -demo YES -community YES -posts everything
 shot light-community-offer 8 -tab home -demo YES -community YES -offer mix
+shot light-community-live 8 -tab home -demo YES -community YES -posts live
 shot light-community-post 8 -tab home -demo YES -community YES -posts Pretend1
 shot light-home 6 -tab home -demo YES -home full
 shot light-library 5 -tab library -demo YES
@@ -276,6 +282,10 @@ shot dark-session-guests 9 -tab library -demo YES -sheet player -session host -a
 shot dark-session-everyone 9 -tab library -demo YES -sheet player -session host -ask everyone
 shot dark-session-next 9 -tab library -demo YES -sheet player -session host -ask upNext
 shot dark-session-add 9 -tab library -demo YES -sheet player -session guest -ask add
+shot dark-session-public 9 -tab library -demo YES -community YES -sheet player -session public
+shot dark-session-public-up 10 -tab library -demo YES -community YES -sheet player -session public -ask up
+shot dark-session-public-add 9 -tab library -demo YES -community YES -sheet player -session public -ask add
+shot dark-session-public-about 9 -tab library -demo YES -community YES -sheet player -session public -ask about
 shot dark-session-leave 9 -tab library -demo YES -sheet player -session host -ask leave
 shot dark-session-mini 9 -tab library -demo YES -session host
 shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
