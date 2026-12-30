@@ -60,6 +60,8 @@ final class Library {
         return store != nil
     }
 
+    var isOpen: Bool { store != nil }
+
     /// The library has other songs now: a backup came back.
     func readAgain() { if let now = try? store?.tracks(), now != tracks { tracks = now } }
 

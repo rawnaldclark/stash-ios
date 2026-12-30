@@ -29,6 +29,7 @@ struct SettingsLine: View {
 struct SettingsValueRow: View {
     let title, now: String
     var isOn = true
+    var note = ""
     let open: () -> Void
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
@@ -36,7 +37,10 @@ struct SettingsValueRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Text(title).stashFont(.body).foregroundStyle(Color(palette.text))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).stashFont(.body).foregroundStyle(Color(palette.text))
+                    if !note.isEmpty { Text(note).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.leading) }
+                }
                 Spacer(minLength: 0)
                 Text(now).stashFont(.body).foregroundStyle(isOn ? album.ink : Color(palette.textSecondary)).lineLimit(1)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
