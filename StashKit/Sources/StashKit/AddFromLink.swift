@@ -50,6 +50,7 @@ extension LibraryStore {
         if link.kind == .album, let before { return LinkAdded(playlist: before, songs: 0) }
         var known = SongsHere(try tracks())
         for song in try streams() { known.add(song) }
+        let blocks = try blocks()
         return try db.transaction {
             let playlist: Int64
             if let before { playlist = before } else {
@@ -61,7 +62,7 @@ extension LibraryStore {
             // A song stands there once, whichever service it came from.
             var there = Set(try db.query("SELECT COALESCE(s.track_id, -s.id) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = ?", [.int(playlist)]) { $0.int(0) })
             var new: [Int64] = []
-            for song in link.songs {
+            for song in link.songs where !blocks.has(song) {
                 let row: Int64, (service, song) = link.filed(song)
                 if let same = try db.query("SELECT COALESCE(track_id, -id) FROM songs WHERE service = ? AND ref = ?", [.text(service), .text(song.id)], { $0.int(0) }).first ?? known.find(song) {
                     row = same

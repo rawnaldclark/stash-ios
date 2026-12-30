@@ -9,7 +9,7 @@ struct SyncPage: View {
     @State private var accountsOpen = false
     @State private var choosing: Service? = UserDefaults.standard.string(forKey: "choose").flatMap(Service.init)
     @State private var opened: Playlist?
-    @State private var historyOpen = UserDefaults.standard.string(forKey: "page") == "history"
+    @State private var historyOpen = ["history", "blocked"].contains(UserDefaults.standard.string(forKey: "page") ?? "")
     @State private var downloadsOpen = UserDefaults.standard.string(forKey: "page") == "downloads"
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
@@ -33,7 +33,7 @@ struct SyncPage: View {
                     VStack(spacing: 0) {
                         downloadsRow
                         linkRow("Auto-sync", sync.schedule.summary) { scheduleOpen = true }
-                        linkRow("History", nil) { historyOpen = true }
+                        linkRow("History, blocked songs, undo", nil) { historyOpen = true }
                     }
                     .padding(.top, 14)
                 }

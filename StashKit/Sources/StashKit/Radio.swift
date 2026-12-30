@@ -179,7 +179,7 @@ public actor Radio {
         let at = now(), names = station.weights.map(\.name), songs = station.seed.songs.prefix(5)
         station.heard = try store.played(since: at.addingTimeInterval(-14 * 86_400)).mapValues(\.latest)
         for words in try store.skipped(since: at.addingTimeInterval(-14 * 86_400), early: false).keys where station.heard[words] == nil { station.heard[words] = at.timeIntervalSince1970 }
-        station.banned = Set(try store.skipped(since: at.addingTimeInterval(-90 * 86_400), early: true).filter { $0.value >= 3 }.keys)
+        station.banned = Set(try store.skipped(since: at.addingTimeInterval(-90 * 86_400), early: true).filter { $0.value >= 3 }.keys).union(try store.blocked().map(\.id))
 
         // All at once: who is like the artists, which songs are like the songs, and which names are the same people.
         async let family = families(of: names)

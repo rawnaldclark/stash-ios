@@ -118,14 +118,7 @@ struct SongRow: View {
         }
         .songRow(tint: isPicked ? album.ink.opacity(0.12) : isCurrent ? album.ink.opacity(0.06) : .clear)
         .modifier(HoldForMenu(isOn: picking == nil) { actions })
-        .confirmationDialog("Delete \(track.title)?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                player.forget(track)
-                library.delete(track)
-            }
-        } message: {
-            Text("The file is removed from this iPhone.")
-        }
+        .asksToDelete([track], isPresented: $deleting)
     }
 
     @ViewBuilder private var actions: some View {
@@ -140,7 +133,7 @@ struct SongRow: View {
         PageButtons(song: PageSong(track.title, by: track.artist, album: track.album)) { track }
         if let take { TakeButton(action: take) }
         if let forget { ForgetButton(action: forget) }
-        if track.isHere { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
     }
 }
 

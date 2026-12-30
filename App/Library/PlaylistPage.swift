@@ -73,7 +73,7 @@ struct PlaylistPage: View {
         _sort = State(initialValue: .kept(for: playlist))
     }
 
-    private struct Showing: Equatable { let playlist: Playlist, changes: Int }
+    private struct Showing: Equatable { let playlist: Playlist, changes: Int, blocked: [BlockedSong] }
     private struct Wanted: Equatable, Sendable {
         let songs: [SyncedSong]?, library: [Track], isOnline: Bool, sort: PlaylistSort, isLiked: Bool, query: String
         var rows: [ListedSong]? { songs.map { ListedSong.of($0, in: library, isOnline: isOnline, by: sort, isLiked: isLiked, matching: query) } }
@@ -141,7 +141,7 @@ struct PlaylistPage: View {
         .confirmationDialog("\(now.itsOrder)?", isPresented: $isResetting, titleVisibility: .visible) {
             Button("Replace", role: .destructive) { reset(now) }
         } message: { Text("Your order for this playlist is replaced. Songs keep downloading and playing as before.") }
-        .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0)) {
+        .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0, blocked: library.blocked)) {
             songs = await sync.songs(in: now.id)
             if streams.isOnline, now.syncedAt == nil { await sync.read(now) }
         }

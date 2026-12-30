@@ -83,6 +83,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 
 22. **A playlist's own order (built).** A playlist's page has a sort of its own, "Edit order" with a handle on each song, and "Filter tracks". The listener's order stays through every sync: songs that
     come later stand last, and "Use Spotify order" goes back. Not there: sorting by the last play and by file size, and an order for mixes.
+23. **Blocked songs (built).** Deleting a song, or several, also offers "Delete & Block": the song goes with its file and stays out of every sync, mix, radio station, row on Home, link and playlist file
+    until it is unblocked, in the Sync tab under History. A song that streams can go this way too. As on Android a block is for the song, whichever service brings it and whatever stands in
+    brackets behind its name; another version that the listener holds keeps its file and is hidden until then. A file that is added by hand unblocks its song. Backups carry the list.
 
 Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
