@@ -42,11 +42,12 @@ jobs:
         run: |
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
-          grep -E "error:|Executed|TEST|crash|Fatal|Restarting|' (failed|started)" tests.log | grep -v ProcessSuspension | awk "/' started/ {last = \$0; next} /Restarting/ {print last} {print}" | tail -80
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never -only-testing:StashTests/CrossfadeTests test-without-building > tests.log || failed=1
+          grep -E "error:|Executed|TEST|TRACE|crash|Fatal|Restarting|' (failed|started)" tests.log | grep -v ProcessSuspension | awk "/' started/ {last = \$0; next} /Restarting/ {print last} {print}" | tail -400
           exit ${failed:-0}
 
   screens:
+    if: false
     name: Every screen
     runs-on: macos-15-intel
     timeout-minutes: 90
@@ -79,6 +80,7 @@ jobs:
           path: shots
 
   pack:
+    if: false
     name: Pack
     runs-on: macos-15-intel
     timeout-minutes: 60

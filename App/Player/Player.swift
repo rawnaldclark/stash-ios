@@ -243,8 +243,8 @@ final class Player {
         if fade != nil { dropIncoming() }
         position = now()
         hear()
-        node.pause()
-        engine.pause()
+        Self.timed("node.pause") { node.pause() }
+        Self.timed("engine.pause") { engine.pause() }
         isPlaying = false
         isBuffering = false
         soundsSince = nil
@@ -398,7 +398,7 @@ final class Player {
         handedOver?.end()
         (sounding, handedOver, about) = (nil, nil, nil)
         isBuffering = false
-        node.stop()
+        Self.timed("node.stop") { node.stop() }
         dropIncoming()
     }
 
@@ -410,7 +410,7 @@ final class Player {
         if let incoming {
             self.incoming = nil
             incoming.end()
-            incoming.node.stop()
+            Self.timed("incoming.stop") { incoming.node.stop() }
         }
         node.volume = sounding?.gain ?? 1
         spare.volume = 1
@@ -461,32 +461,32 @@ final class Player {
         // The way behind the blend stays as it is: only this song comes in by another format.
         if way == wantedWay, way.isBlended { return join(node, format) }
         way = wantedWay
-        for unit in units { engine.disconnectNodeOutput(unit) }
+        Self.timed("disconnect all") { for unit in units { engine.disconnectNodeOutput(unit) } }
         let shaping: [AVAudioNode] = (way.isStretched ? [stretch] : []) + (way.isShaped ? [shaper.filters, shaper.limiter] : [])
         // What two songs of any two formats meet in is what the phone plays.
         let output = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let common = way.isBlended ? AVAudioFormat(standardFormatWithSampleRate: output > 0 ? output : 48_000, channels: 2) ?? format : format
         let stops = [front] + shaping
         if way.isBlended { join(node, format) }
-        for (from, to) in zip(stops, stops.dropFirst() + [engine.mainMixerNode]) { engine.connect(from, to: to, format: common) }
+        for (from, to) in zip(stops, stops.dropFirst() + [engine.mainMixerNode]) { Self.timed("connect") { engine.connect(from, to: to, format: common) } }
         shape()
     }
 
     private func join(_ node: AVAudioPlayerNode, _ format: AVAudioFormat) {
         if !engine.outputConnectionPoints(for: node, outputBus: 0).isEmpty {
             guard node.outputFormat(forBus: 0) != format else { return }
-            engine.disconnectNodeOutput(node)
+            Self.timed("part") { engine.disconnectNodeOutput(node) }
         }
-        engine.connect(node, to: meeting, fromBus: 0, toBus: node === nodes[0] ? 0 : 1, format: format)
+        Self.timed("join") { engine.connect(node, to: meeting, fromBus: 0, toBus: node === nodes[0] ? 0 : 1, format: format) }
     }
 
     /// The audio session and the engine, ready to play. In the background they also keep Stash going while a stream is fetched.
     private func wake() -> Bool {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default)
-            try session.setActive(true)
-            if !engine.isRunning { try engine.start() }
+            try Self.timed("setCategory") { try session.setCategory(.playback, mode: .default) }
+            try Self.timed("setActive") { try session.setActive(true) }
+            if !engine.isRunning { try Self.timed("engine.start") { try engine.start() } }
             return true
         } catch {
             isPlaying = false
@@ -502,7 +502,7 @@ final class Player {
         if wake() {
             isPlaying = true
             isBuffering = !hasEnough
-            if !isBuffering { node.play() }
+            if !isBuffering { Self.timed("node.play") { node.play() } }
             hear(begins: true)
             startTicking()
         }
@@ -513,9 +513,9 @@ final class Player {
         let generation = generation
         voice.given = file.length - voice.start
         voice.isWhole = true
-        voice.node.scheduleSegment(file, startingFrame: voice.start, frameCount: AVAudioFrameCount(voice.given), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
+        Self.timed("schedule") { voice.node.scheduleSegment(file, startingFrame: voice.start, frameCount: AVAudioFrameCount(voice.given), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
             Task { @MainActor in self?.ended(voice, generation) }
-        }
+        } }
     }
 
     private func ended(_ done: Voice, _ generation: Int) {
@@ -597,7 +597,7 @@ final class Player {
         let fade = Fade(seconds)
         self.fade = fade
         spare.volume = 0
-        spare.play()
+        Self.timed("spare.play") { spare.play() }
         fade.work = Task { [weak self] in
             while !Task.isCancelled, let self, self.fade === fade {
                 let t = fade.past / fade.seconds, (out, into) = Crossfade.levels(t)
@@ -624,7 +624,7 @@ final class Player {
         sounding = next
         node = next.node
         // What it had to say about its end no longer counts: it isn't the one that is on.
-        done.node.stop()
+        Self.timed("done.stop") { done.node.stop() }
         done.node.volume = 1
         done.end()
         about = next.reader?.about
@@ -641,7 +641,7 @@ final class Player {
             node.volume = next.gain
             position = 0
             isBuffering = isPlaying && !hasEnough
-            if isPlaying, !isBuffering, wake() { node.play() }
+            if isPlaying, !isBuffering, wake() { Self.timed("node.play") { node.play() } }
             hear(begins: true)
         }
         publish()
@@ -777,7 +777,7 @@ final class Player {
     private func goOn() {
         guard isPlaying, isBuffering, hasEnough else { return }
         guard wake() else { return publish() }
-        node.play()
+        Self.timed("node.play") { node.play() }
         isBuffering = false
         hear(begins: true)
         misses = 0
@@ -793,7 +793,7 @@ final class Player {
         }
         position = now()
         hear()
-        node.pause()
+        Self.timed("node.pause") { node.pause() }
         isBuffering = true
         soundsSince = nil
         enough = Self.toGoOn
@@ -882,6 +882,8 @@ final class Player {
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isPlaying else { return }
+                let from = ProcessInfo.processInfo.systemUptime
+                defer { let ms = Int((ProcessInfo.processInfo.systemUptime - from) * 1000); if ms >= 15 { print("TRACE a tick took \(ms) ms") } }
                 self.position = self.now()
                 self.hear(begins: true)
                 self.watch()
@@ -898,6 +900,12 @@ final class Player {
         ticker = nil
     }
 
+    /// For testing alone: which call holds the app up.
+    static func timed<T>(_ what: String, _ work: () throws -> T) rethrows -> T {
+        let from = ProcessInfo.processInfo.systemUptime
+        defer { let ms = Int((ProcessInfo.processInfo.systemUptime - from) * 1000); if ms >= 15 { print("TRACE \(what) took \(ms) ms") } }
+        return try work()
+    }
     private static func note(_ what: String) { Journal.shared.note("player", what) }
 
     // MARK: Calls, headphones, the lock screen
@@ -965,9 +973,8 @@ final class Player {
 
     /// Tells the lock screen and Control Center what's playing. They run the clock themselves between calls.
     private func publish() {
-        keepQueue()
-        keepPosition()
-        onChange()
+        Self.timed("keep") { keepQueue(); keepPosition() }
+        Self.timed("onChange") { onChange() }
         let center = MPNowPlayingInfoCenter.default()
         guard let track = current else { center.nowPlayingInfo = nil; return }
         var info: [String: Any] = [
@@ -984,7 +991,7 @@ final class Player {
                 Task { if await RemoteCovers.shared.load(url, side: 600) != nil, current?.id == track.id { publish() } }
             }
         }
-        center.nowPlayingInfo = info
+        Self.timed("nowPlayingInfo") { center.nowPlayingInfo = info }
     }
 
     /// The system asks for the picture off the main thread, so this closure can't belong to the player.

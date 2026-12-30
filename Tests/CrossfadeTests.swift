@@ -10,6 +10,7 @@ final class CrossfadeTests: XCTestCase {
     private var player: Player!
 
     override func setUp() async throws {
+        print("TRACE begins \(name)")
         folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         library = Library(folder: folder)
         player = Player(library: library, rule: PlaybackTests.rule)
@@ -30,7 +31,11 @@ final class CrossfadeTests: XCTestCase {
 
     private func wait(_ seconds: Double = 12, for what: String, _ met: () -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
+        var last = ProcessInfo.processInfo.systemUptime
         while !met() {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - last > 0.05 { print("TRACE stood still for \(Int((now - last) * 1000)) ms, waiting for \(what)") }
+            last = now
             guard Date() < end else { return XCTFail("Waited \(seconds) s for: \(what)") }
             try await Task.sleep(for: .milliseconds(5))
         }
