@@ -35,8 +35,10 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 3. **Playback speed (built).** In the player's menu: from 0.1 to 4 times, at the same pitch, until Stash is closed. At the normal speed the sound goes through the same engine as before.
 4. **The equalizer (built).** Android's Sound sheet, from the player's menu and Settings › Audio & Quality: ten bands on a curve you drag, Bass, Treble, looks of your own, Hold to compare.
    The same settings and math as in Stash's other apps, played by iOS's own filters with Android's limiter behind them. Off, the sound doesn't pass through any of it.
+5. **Radio (built).** "Start radio" from a song, an artist or a playlist, or from up to eight things together, on Android's sheet: Close, Mixed or Far out, with the first songs shown
+   before it starts. Autoplay radio goes on where a queue ends. Stash's own radio only: not Stash Classic, nor YouTube Music's.
 
-Later: sound (crossfade, loudness, tuning), Full art and the song menu, radio, new releases, Stash Bot, History and stats, Community and
+Later: sound (crossfade, loudness, tuning), Full art and the song menu, new releases, Stash Bot, History and stats, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 

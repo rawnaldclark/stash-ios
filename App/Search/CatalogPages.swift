@@ -131,7 +131,9 @@ struct ArtistView: View {
                         RemoteCover(url: page.artist.picture ?? artist.picture, corner: 80, size: 160).frame(width: 160, height: 160).padding(.bottom, 10)
                         Text(page.artist.name).stashFont(.headline).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                         if let audience = page.artist.audience { Text(audience).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
-                        if streams.isOnline, !page.songs.isEmpty { PlayButtons(found: { library.file(page.songs) }) }
+                        if streams.isOnline, !page.songs.isEmpty {
+                            PlayButtons(found: { library.file(page.songs) }) { .artist(page.artist.name, picture: page.artist.picture ?? artist.picture) }
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 8, trailing: 20))

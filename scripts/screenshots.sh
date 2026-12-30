@@ -133,6 +133,11 @@ shot dark-lyrics-none 6 -tab library -demo YES -sheet player -lyrics none -readi
 shot dark-lyrics-fails 6 -tab library -demo YES -sheet player -lyrics fails -reading YES
 shot dark-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics words -lyricsOnCover YES
 shot dark-lyrics-offset 6 -tab library -demo YES -sheet player -lyrics words -reading YES -ask offset
+# Radio.
+shot dark-radio 9 -tab library -demo YES -online YES -radio sheet
+shot dark-radio-adding 9 -tab library -demo YES -online YES -radio sheet -ask adding
+shot dark-radio-player 9 -tab library -demo YES -online YES -radio YES -sheet player
+shot dark-settings-radio 5 -tab settings -page playback -online YES -radio none
 # Scrobbling.
 shot dark-accounts-scrobbling-new 5 -tab settings -page accounts -scrobbling new
 shot dark-accounts-scrobbling-approve 5 -tab settings -page accounts -scrobbling approve

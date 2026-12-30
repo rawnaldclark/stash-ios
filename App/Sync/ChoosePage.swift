@@ -291,7 +291,7 @@ struct PlaylistPage: View {
             PlaylistCover(playlist: now, side: 200, corner: 12)
             Text(now.name).stashFont(.headline).multilineTextAlignment(.center).padding(.top, 10).accessibilityAddTraits(.isHeader)
             Text(now.keptLine).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            if !here.isEmpty { PlayButtons(tracks: here) }
+            if !here.isEmpty { PlayButtons(tracks: here) { await library.pick(now, sync) } }
         }
         .frame(maxWidth: .infinity)
     }

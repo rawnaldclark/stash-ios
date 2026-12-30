@@ -468,7 +468,7 @@ private struct AllGenres: View {
 }
 
 /// Chips one after another, on as many rows as they need.
-private struct Flow: Layout {
+struct Flow: Layout {
     private static let gap: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { place(subviews, in: proposal.width ?? .infinity).size }

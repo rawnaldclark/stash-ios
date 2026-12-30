@@ -13,6 +13,22 @@ public struct RadioSeed: Equatable, Sendable {
     public init(songs: [Song] = [], artists: [String] = []) { self.songs = songs; self.artists = artists }
     public var isEmpty: Bool { songs.isEmpty && artists.isEmpty }
 
+    /// The songs of a playlist that a station goes by, the same ones for the same [words] (Android's PlaylistSeeds): those the listener likes or plays most, the latest additions, and
+    /// then some of every part of what is left.
+    public static func cut(_ tracks: [Track], for words: String, _ most: Int = 25) -> [Track] {
+        let all = tracks.filter { !$0.title.isEmpty && !$0.artist.isEmpty }.unique { SongWords.key($0.artist, $0.title) }
+        if all.count <= most { return all }
+        var chance = SameChance(words), picked = Array(MixPool.best(all.filter { $0.isLiked || $0.playCount > 0 }) { ($0.isLiked ? 1e9 : 0) + Double($0.playCount) }.prefix(most * 2 / 5))
+        func rest() -> [Track] { all.filter { t in !picked.contains { $0.id == t.id } } }
+        picked += MixPool.best(rest()) { $0.addedAt.timeIntervalSince1970 }.prefix(most * 8 / 25)
+        let left = rest(), step = Double(left.count) / Double(most - picked.count)
+        for n in 0..<(most - picked.count) {
+            let from = Int(Double(n) * step), to = min(max(Int(Double(n + 1) * step), from + 1), left.count)
+            picked.append(left[Int.random(in: from..<to, using: &chance)])
+        }
+        return picked
+    }
+
     /// One name for the same start, in whatever order it was put together.
     var words: String { (artists + songs.map { "\($0.artist)\u{2}\($0.title)" }).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.sorted().joined(separator: "\u{1}") }
 }
@@ -54,6 +70,12 @@ public actor Radio {
         store = try LibraryStore(path: path)
         self.lastFm = lastFm; self.youTube = youTube; self.now = now; self.zone = zone
         families = ArtistFamilies(musicBrainz)
+    }
+
+    /// With what the app has: the library at [path], and what Last.fm said kept next to it.
+    public init(path: String, keys: LastFmKeys, send: @escaping Send, youTube: @escaping Send) throws {
+        try self.init(path: path, lastFm: LastFm(keys, path: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("lastfm.db").path, send: send),
+                      youTube: YouTubeSound(send: youTube), musicBrainz: MusicBrainz(send: send))
     }
 
     private var today: Int { Int(((now().timeIntervalSince1970 + Double(zone.secondsFromGMT(for: now()))) / 86_400).rounded(.down)) }

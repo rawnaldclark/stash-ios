@@ -74,3 +74,45 @@ final class StationPlanTests: XCTestCase {
         XCTAssertFalse(ArtistFamily("Simon").has("Simon & Garfunkel"))
     }
 }
+
+/// Android's checks of its PlaylistSeeds, and what a station does to the queue.
+final class StationQueueTests: XCTestCase {
+    private func track(_ n: Int64, liked: Bool = false, plays: Int = 0) -> Track {
+        var t = Track(id: n, title: "Song \(n)", artist: "Artist \(n)", durationMs: 1000, fileName: "\(n)", addedAt: Date(timeIntervalSince1970: Double(n)))
+        if liked { t.likedAt = Date(timeIntervalSince1970: 1) }
+        t.playCount = plays
+        return t
+    }
+
+    func testAPlaylistsSongsForAStation() {
+        let few = (1...20).map { track($0) }
+        XCTAssertEqual(RadioSeed.cut(few + few, for: "a").map(\.id), few.map(\.id))
+        let many = (1...200).map { track($0, liked: [50, 60].contains($0), plays: $0 == 70 ? 9 : $0 == 80 ? 12 : 0) }, cut = RadioSeed.cut(many, for: "a").map(\.id)
+        XCTAssertEqual(cut.count, 25)
+        XCTAssertEqual(Set(cut).count, 25)
+        XCTAssertEqual(cut.prefix(4), [50, 60, 80, 70])
+        XCTAssertEqual(cut[4..<12], [200, 199, 198, 197, 196, 195, 194, 193])
+        // Some of every part of the rest.
+        let rest = cut[12...]
+        XCTAssertTrue(rest.contains { $0 < 20 } && rest.contains { $0 > 170 } && rest.contains { (90...110).contains($0) }, "\(rest)")
+        XCTAssertEqual(cut, RadioSeed.cut(many, for: "a").map(\.id))
+        XCTAssertNotEqual(cut, RadioSeed.cut(many, for: "b").map(\.id))
+    }
+
+    func testAStationLeadsOnFromTheSongThatPlays() {
+        var queue = PlayQueue(), rng = SystemRandomNumberGenerator()
+        queue.play((1...5).map { track($0) }, from: 2, using: &rng)
+        let playing = queue.current?.id
+        queue.lead([track(3), track(8), track(9), track(9)])
+        XCTAssertEqual(queue.current?.id, playing)
+        XCTAssertEqual(queue.entries.map(\.track.id), [3, 8, 9])
+        XCTAssertEqual(queue.join([track(8), track(10)]), 1)
+        XCTAssertEqual(queue.entries.map(\.track.id), [3, 8, 9, 10])
+        // Shuffled or not, a station's next songs come last.
+        queue.setShuffled(true, using: &rng)
+        XCTAssertEqual(queue.join([track(11), track(12)]), 2)
+        XCTAssertEqual(queue.entries.suffix(2).map(\.track.id), [11, 12])
+        queue.setShuffled(false, using: &rng)
+        XCTAssertEqual(queue.entries.map(\.track.id), [3, 8, 9, 10, 11, 12])
+    }
+}

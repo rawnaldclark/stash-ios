@@ -104,15 +104,20 @@ final class Streams {
         return DownloadChoice(quality: .lossless, hiRes: isMetered ? cellularHiRes : wifiHiRes, aacWhenNoFlac: aacWhenNoFlac())
     }
 
-    /// A song's sound, opened. One that is all in the cache needs no network.
-    func open(_ track: Track) async throws -> StreamReader {
-        guard let song = track.asked else { throw SoundProblem.noMatch }
-        guard isOnline else { throw Refusal.offline }
-        let refusal: Refusal? = switch reach {
+    /// Why nothing streams on the network the phone is on.
+    private var refusal: Refusal? {
+        switch reach {
         case .none: .connection
         case .metered: onCellular ? nil : .cellular
         case .free: nil
         }
+    }
+    var canStream: Bool { isOnline && refusal == nil }
+
+    /// A song's sound, opened. One that is all in the cache needs no network.
+    func open(_ track: Track) async throws -> StreamReader {
+        guard let song = track.asked else { throw SoundProblem.noMatch }
+        guard isOnline else { throw Refusal.offline }
         guard let refusal else { return try await StreamReader(finder.stream(song, choice)) }
         guard let kept = try await finder.kept(song) else { throw refusal }
         return try await StreamReader(kept)

@@ -120,6 +120,7 @@ struct SongRow: View {
         Button(track.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs", systemImage: track.isLiked ? "checkmark.circle.fill" : "plus.circle") {
             library.toggleLike(track)
         }
+        StartRadioButton { .song(track) }
         SaveButton { sync.saving = track }
         if let take { TakeButton(action: take) }
         if let song = track.stream?.id {

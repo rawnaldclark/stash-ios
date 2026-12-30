@@ -345,6 +345,7 @@ struct FoundSongRow: View {
                 Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
                 Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
             }
+            StartRadioButton { .song(song) }
             SaveButton { sync.saving = library.file([song]).first }
         }
     }
