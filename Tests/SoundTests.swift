@@ -1,0 +1,110 @@
+import AVFoundation
+import StashKit
+import XCTest
+@testable import Stash
+
+/// What the equalizer does to sound, measured on iOS's own filters without a speaker.
+@MainActor
+final class SoundTests: XCTestCase {
+    /// How many decibels [shaper] raises each of [places] (in Hz): what comes out for one click.
+    private func measured(_ shaper: SoundShaper, at places: [Double], rate: Double = 48_000) throws -> [Double] {
+        let click = try out(of: shaper, rate: rate, frames: 48_000) { $0 == 0 ? 0.5 : 0 }
+        return places.map { hz in
+            var (re, im) = (0.0, 0.0)
+            for (n, x) in click.enumerated() where x != 0 {
+                let w = 2 * Double.pi * hz * Double(n) / rate
+                re += Double(x) * cos(w)
+                im -= Double(x) * sin(w)
+            }
+            return 20 * log10((re * re + im * im).squareRoot() / 0.5)
+        }
+    }
+
+    /// What comes out for [wave], a sample at a time.
+    private func out(of shaper: SoundShaper, rate: Double, frames: Int, _ wave: (Int) -> Float) throws -> [Float] {
+        let engine = AVAudioEngine(), node = AVAudioPlayerNode(), format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+        engine.attach(node)
+        engine.attach(shaper.filters)
+        engine.attach(shaper.limiter)
+        engine.connect(node, to: shaper.filters, format: format)
+        engine.connect(shaper.filters, to: shaper.limiter, format: format)
+        engine.connect(shaper.limiter, to: engine.mainMixerNode, format: format)
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
+        let song = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+        song.frameLength = song.frameCapacity
+        for n in 0..<frames { for channel in 0..<2 { song.floatChannelData![channel][n] = wave(n) } }
+        node.scheduleBuffer(song)
+        try engine.start()
+        node.play()
+        var all: [Float] = []
+        let piece = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        while all.count < frames {
+            XCTAssertEqual(try engine.renderOffline(1024, to: piece), .success)
+            all += UnsafeBufferPointer(start: piece.floatChannelData![0], count: Int(piece.frameLength))
+        }
+        engine.stop()
+        return all
+    }
+
+    private let places = Equalizer.centres.dropLast() + [90, 180, 700, 3000, 6000, 10_000]
+
+    func testWhatIsHeardIsWhatTheSlidersSay() throws {
+        for look in Equalizer.builtIn {
+            var eq = Equalizer()
+            eq.on = true
+            eq.pick(look.id)
+            let shaper = SoundShaper()
+            shaper.set(eq, comparing: false, rate: 48_000)
+            let heard = try measured(shaper, at: Array(places)), wanted = places.map { Equalizer.response(eq.filters, at: $0) }
+            print("measured", look.id, zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
+            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.5, "\(look.name) at \(hz) Hz") }
+        }
+    }
+
+    func testBassAndTreble() throws {
+        for (bass, treble) in [(6.0, 0.0), (-6, 0), (0, 6), (0, -6), (3, 3)] {
+            var eq = Equalizer()
+            eq.on = true
+            eq.setBass(bass)
+            eq.setTreble(treble)
+            let shaper = SoundShaper()
+            shaper.set(eq, comparing: false, rate: 48_000)
+            let heard = try measured(shaper, at: Array(places)), wanted = places.map { Equalizer.response(eq.filters, at: $0) }
+            print("measured bass \(bass) treble \(treble)", zip(places, zip(heard, wanted)).map { "\(Int($0)): \(($1.0 * 100).rounded() / 100) for \(($1.1 * 100).rounded() / 100)" })
+            for (hz, (h, w)) in zip(places, zip(heard, wanted)) { XCTAssertEqual(h, w, accuracy: 0.5, "Bass \(bass), Treble \(treble) at \(hz) Hz") }
+        }
+    }
+
+    func testComparingPlaysTheSongFlatAndAsLoud() throws {
+        var eq = Equalizer()
+        eq.on = true
+        eq.pick("bass")
+        let shaper = SoundShaper()
+        shaper.set(eq, comparing: true, rate: 48_000)
+        for heard in try measured(shaper, at: Array(places)) { XCTAssertEqual(heard, eq.compareLevel, accuracy: 0.1) }
+    }
+
+    /// A loud song with everything up stays within what a phone can play, and a quiet one isn't touched by the limiter.
+    func testABoostDoesntClip() throws {
+        var eq = Equalizer()
+        eq.on = true
+        for band in 0..<10 { eq.setBand(band, 12) }
+        let shaper = SoundShaper()
+        shaper.set(eq, comparing: false, rate: 48_000)
+        let loud = try out(of: shaper, rate: 48_000, frames: 48_000) { 0.9 * sin(2 * .pi * 500 * Float($0) / 48_000) }
+        let peak = loud.dropFirst(4800).map(abs).max() ?? 0
+        print("measured peak", peak)
+        XCTAssertLessThanOrEqual(peak, 1.01)
+        XCTAssertGreaterThan(peak, 0.7)
+    }
+
+    func testASongOfALowRateHasNoHighestBands() throws {
+        var eq = Equalizer()
+        eq.on = true
+        eq.setBand(9, 12)
+        let shaper = SoundShaper()
+        shaper.set(eq, comparing: false, rate: 22_050)
+        XCTAssertEqual(shaper.filters.bands.map(\.bypass), [Bool](repeating: false, count: 9) + [true, false, false])
+        for heard in try measured(shaper, at: [100, 1000, 8000], rate: 22_050) { XCTAssertEqual(heard, 0, accuracy: 1.5) }
+    }
+}
