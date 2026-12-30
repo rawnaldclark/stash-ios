@@ -40,6 +40,17 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(Span.allCases.map(\.before), ["vs the week before", "vs the 30 days before", "vs the 3 months before", "vs the year before", "vs the all time before"])
     }
 
+    func testASongWithAGuestCountsForItsMainAct() throws {
+        let alone = try own("A", "Drake"), guest = try own("B", "Drake, Future"), other = try own("C", "Future"), band = try own("D", "Earth, Wind & Fire")
+        for (track, plays) in [(alone, 1), (guest, 2), (other, 1), (band, 1)] { for n in 0..<plays { try play(track, today, 9 + Double(n)) } }
+        let all = try store.listened()
+        XCTAssertEqual(all.artists.map(\.title).sorted(), ["Drake", "Earth, Wind & Fire", "Future"])
+        XCTAssertEqual(all.artists.first?.title, "Drake")
+        XCTAssertEqual(all.artists.first?.plays, 3)
+        XCTAssertEqual(all.artists.first?.track, guest.id, "the credit that was played most")
+        XCTAssertEqual(all.songs.count, 4)
+    }
+
     func testWhatWasPlayedAddsUp() throws {
         XCTAssertNil(try store.firstDay())
         XCTAssertEqual(try store.listened(), Listened())

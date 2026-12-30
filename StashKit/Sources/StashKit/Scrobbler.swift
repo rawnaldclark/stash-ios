@@ -298,6 +298,18 @@ extension String {
         let first = whole.components(separatedBy: ", ")[0].trimmingCharacters(in: .whitespaces)
         return first.isEmpty ? whole : first
     }
+
+    /// Everyone a credit names, in its order (Android's splitArtistCredits).
+    var artistCredits: [String] {
+        var rest = trimmingCharacters(in: .whitespaces), names: [String] = []
+        while !rest.isEmpty {
+            let name = rest.firstArtist
+            names.append(name)
+            guard let cut = rest.range(of: ", ", range: rest.index(rest.startIndex, offsetBy: name.count)..<rest.endIndex) else { break }
+            rest = String(rest[cut.upperBound...]).trimmingCharacters(in: .whitespaces)
+        }
+        return names
+    }
 }
 
 // MARK: In the library
