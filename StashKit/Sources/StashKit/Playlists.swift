@@ -2,7 +2,7 @@ import Foundation
 
 /// A playlist synced from a service, or one the listener made (`OwnPlaylists.swift`).
 public struct Playlist: Identifiable, Hashable, Sendable {
-    public enum Kind: String, Sendable { case playlist, mix, liked }
+    public enum Kind: String, Sendable { case playlist, mix, liked, album }
     public let id: Int64
     /// The service it is from, as the app names it, and the service's own id for it.
     public let service, ref: String
@@ -24,8 +24,8 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public var isReordered = false
     /// When it came into the library.
     public var addedAt: Date?
-    /// An album that was added from a link: it keeps the album's order.
-    public var isAlbum: Bool { isOwn && ref.hasPrefix("album:") }
+    /// An album that is saved whole, on its service or in Stash (`SavedAlbums.swift`): it keeps the album's order.
+    public var isAlbum: Bool { kind == .album || isOwn && ref.hasPrefix("album:") }
 
     public init(id: Int64, service: String, ref: String, name: String, kind: Kind, artURL: String? = nil, count: Int = 0, onPhone: Int = 0, isOn: Bool = false, syncedAt: Date? = nil,
                 stacks: Bool = false, artName: String? = nil, isReordered: Bool = false, addedAt: Date? = nil) {
@@ -61,7 +61,7 @@ extension LibraryStore {
                 (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks,
                 (SELECT t.art_name \(Self.cover)), EXISTS (SELECT 1 FROM playlist_order WHERE playlist_id = playlists.id), added_at
             FROM playlists WHERE is_gone = 0 AND service <> 'stash'
-            ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 ELSE 2 END, id
+            ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 WHEN 'mix' THEN 2 ELSE 3 END, id
             """) { r in
             Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
                      artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)),
@@ -120,7 +120,7 @@ extension LibraryStore {
                 try db.run("""
                     INSERT INTO playlists (service, ref, name, kind, art_url, listed_count, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (service, ref) DO UPDATE SET name = excluded.name, kind = CASE kind WHEN 'mix' THEN kind ELSE excluded.kind END, listed_count = excluded.listed_count,
-                        art_url = COALESCE(excluded.art_url, art_url), is_gone = 0
+                        art_url = COALESCE(excluded.art_url, art_url), is_gone = CASE is_gone WHEN \(Self.putAside) THEN is_gone ELSE 0 END
                     """, [.text(service), .text(p.id), .text(p.name), .text(kind.rawValue), p.artURL.map { .text($0) } ?? .null, .int(Int64(p.count)),
                           .real(date.timeIntervalSince1970)])
             }

@@ -149,6 +149,7 @@ final class YouTubeLibraryTests: XCTestCase {
         }
         func home(_ cards: [String]) -> String { column(#"{"musicCarouselShelfRenderer":{"contents":[\#(cards.joined(separator: ","))]}}"#) }
         let mine = ["FEmusic_liked_playlists": column(#"{"gridRenderer":{"items":[\#(Self.card("VLPL1", "Mine"))]}}"#),
+                    "FEmusic_liked_albums": column(#"{"gridRenderer":{"items":[\#(Self.card("MPREb_1", "Album"))]}}"#),
                     "FEmusic_home": home([Self.card("VLRDTMAK1", "Discover Mix"), Self.card("VLRDTMAK2", "My Mix 1")]),
                     "VLRDTMAK1": Self.first([Self.song(1), button])].mapValues { answer(loggedIn: 1, $0) }
         let visitors = ["FEmusic_liked_playlists": column(#"{"itemSectionRenderer":{"contents":[{"messageRenderer":{"button":\#(button)}}]}}"#),
@@ -171,6 +172,23 @@ final class YouTubeLibraryTests: XCTestCase {
         XCTAssertEqual(report.problem, .signedOut)
         XCTAssertEqual(try store.playlists(), before)
         XCTAssertEqual(try store.waitingCount(), 1, "a visitor's songs aren't downloaded")
+    }
+
+    func testTheLibrarysAlbums() async throws {
+        let grid = #"{"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"gridRenderer":{"items":[\#(Self.card("MPREb_1", "Album")),\#(Self.card("VLPL1", "Mine")),\#(Self.card("MPREb_1", "Album"))]}}]}}}}]}}}"#
+        let page = try String(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "catalog_album", withExtension: "json", subdirectory: "Fixtures")), encoding: .utf8)
+        let (client, _) = youtube { what, _ in what == "FEmusic_liked_albums" ? grid : page }
+        let read = try await client.albums()
+        XCTAssertEqual(read.items, [RemotePlaylist(id: "MPREb_1", name: "Album", revision: "album")])
+        XCTAssertTrue(read.isComplete)
+        let songs = try await client.tracks(of: "MPREb_1")
+        XCTAssertTrue(songs.isComplete)
+        XCTAssertGreaterThan(songs.items.count, 3)
+        XCTAssertFalse(songs.items.contains { $0.album.isEmpty || $0.artists.isEmpty })
+        // No albums at all: a message stands where they would be.
+        let (none, _) = youtube { _, _ in #"{"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[]}}}}]}}}"# }
+        let nothing = try await none.albums()
+        XCTAssertEqual(nothing, Remote([], isComplete: false))
     }
 
     func testOnlyMixesAreTakenFromHome() async throws {

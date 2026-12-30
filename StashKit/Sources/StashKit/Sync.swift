@@ -11,6 +11,8 @@ public protocol MusicService: Sendable {
     func playlists() async throws -> Remote<RemotePlaylist>
     func mixes() async throws -> Remote<RemotePlaylist>
     func likedSongs() async throws -> Remote<RemoteTrack>
+    /// The albums that the listener has saved there. `tracks(of:)` reads their songs too.
+    func albums() async throws -> Remote<RemotePlaylist>
     func tracks(of playlist: String) async throws -> Remote<RemoteTrack>
     /// The same, from where a read that was cut off got to (see `ReadPlace`).
     func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack>
@@ -22,6 +24,8 @@ public protocol MusicService: Sendable {
 }
 
 extension MusicService {
+    /// Nothing is known of them.
+    public func albums() async throws -> Remote<RemotePlaylist> { Remote([], isComplete: false) }
     /// Most say so only by answering.
     public var isSignedIn: Bool { get async { false } }
     public func likedSongs(from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> { try await likedSongs() }
@@ -100,6 +104,11 @@ public actor Syncer {
                 if let failure { throw failure }
                 report.troubled.append("Mixes")
             }
+            var albums = Remote<RemotePlaylist>([], isComplete: false)
+            do { albums = try await service.albums() } catch {
+                try Self.stop(on: error)
+                report.troubled.append("Albums")
+            }
             try Task.checkCancellation()
             // A mix the listener has saved is listed twice: it stays a mix.
             let mixIDs = Set(mixes.items.map(\.id))
@@ -111,7 +120,8 @@ public actor Syncer {
             try store.list(Remote([RemotePlaylist(id: "liked", name: "Liked Songs")], isComplete: true), kind: .liked, of: name, at: date)
             report.newPlaylists += try store.list(own, kind: .playlist, of: name, at: date)
             report.newPlaylists += try store.list(mixes, kind: .mix, of: name, at: date)
-            let revisions = Dictionary((playlists.items + mixes.items).compactMap { p in p.revision.map { (p.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            _ = try store.list(albums, kind: .album, of: name, at: date)
+            let revisions = Dictionary((playlists.items + mixes.items + albums.items).compactMap { p in p.revision.map { (p.id, $0) } }, uniquingKeysWith: { a, _ in a })
             try await readSongs(of: service, named: name, revisions: revisions, all: all, mode: mode, report: &report, progress: progress)
         } catch { try Self.file(error, in: &report) }
         return report
@@ -128,15 +138,17 @@ public actor Syncer {
     /// Asks the library again after each playlist, so one switched on meanwhile is read too. No [revisions]: only those never read.
     private func readSongs(of service: any MusicService, named name: String, revisions: [String: String]?, all: Bool, only: Int64? = nil, mode: SyncMode, report: inout SyncReport,
                            progress: @Sendable (Progress) async -> Void) async throws {
-        var done = Set<Int64>()
+        var done = Set<Int64>(), albums = 0
         while true {
             let left = try store.playlists().filter { $0.service == name && (only == nil ? $0.isOn || all : $0.id == only) && !done.contains($0.id) && (revisions != nil || $0.syncedAt == nil) }
-            guard let playlist = left.first else { return }
+            // Albums come last. A listener may have saved thousands: so many a sync, and the next one goes on (Android's MAX_READS_PER_SYNC).
+            guard let playlist = left.first(where: { $0.kind != .album }) ?? left.first(where: { $0.isOn }) ?? left.first, playlist.kind != .album || playlist.isOn || albums < Self.albumsPerSync else { return }
             await progress(.reading(name: playlist.name, done: done.count, total: done.count + left.count))
             try Task.checkCancellation()
             done.insert(playlist.id)
             // Unchanged since it was last read whole.
             if let revision = revisions?[playlist.ref], try store.revision(of: playlist.id) == revision { continue }
+            if playlist.kind == .album { albums += 1 }
             do {
                 let place = try store.place(in: playlist.id, at: now()), keep: KeepPlace = { await self.keep($0, in: playlist.id) }
                 var read = playlist.kind == .liked ? try await service.likedSongs(from: place, keep: keep)
@@ -144,7 +156,10 @@ public actor Syncer {
                 try Task.checkCancellation()
                 // Liked Songs in an order that holds still from one sync to the next.
                 if playlist.kind == .liked { read.items = likedOrder(read.items, before: try store.songs(in: playlist.id, asListed: true).map(\.song.id)) }
-                report.newSongs += try store.fill(playlist, with: read, keeping: mode == .accumulate, at: now())
+                // An album stands as it is listed: its songs don't change, but for one that is saved anew.
+                if playlist.kind == .album { read.revision = revisions?[playlist.ref] }
+                let new = try store.fill(playlist, with: read, keeping: mode == .accumulate && playlist.kind != .album, at: now())
+                if playlist.kind != .album { report.newSongs += new }
                 if !read.isComplete { report.troubled.append(playlist.name) }
             } catch let error where !(error is DatabaseError) {
                 try Self.stop(on: error)
@@ -152,6 +167,8 @@ public actor Syncer {
             }
         }
     }
+
+    private static let albumsPerSync = 200
 
     /// Without it the next read starts over: no reason to stop this one.
     private func keep(_ place: ReadPlace, in playlist: Int64) { try? store.keep(place, in: playlist, at: now()) }
