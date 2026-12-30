@@ -79,6 +79,8 @@ final class Evenness {
         catchUp()
         guard let work else { return }
         await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        // Cut off, it makes room for the next time.
+        if work.isCancelled, self.work == work { self.work = nil }
     }
 
     private func stop() {
