@@ -24,6 +24,12 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public var isReordered = false
     /// An album that was added from a link: it keeps the album's order.
     public var isAlbum: Bool { isOwn && ref.hasPrefix("album:") }
+
+    public init(id: Int64, service: String, ref: String, name: String, kind: Kind, artURL: String? = nil, count: Int = 0, onPhone: Int = 0, isOn: Bool = false, syncedAt: Date? = nil,
+                stacks: Bool = false, artName: String? = nil, isReordered: Bool = false) {
+        self.id = id; self.service = service; self.ref = ref; self.name = name; self.kind = kind; self.artURL = artURL; self.count = count; self.onPhone = onPhone
+        self.isOn = isOn; self.syncedAt = syncedAt; self.stacks = stacks; self.artName = artName; self.isReordered = isReordered
+    }
 }
 
 /// A song in a synced playlist, whether or not it is on the phone yet.
