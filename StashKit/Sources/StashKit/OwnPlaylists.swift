@@ -23,7 +23,7 @@ extension LibraryStore {
             try db.run("INSERT INTO playlists (service, ref, name, kind, added_at, synced_at) VALUES (?, ?, ?, 'playlist', ?, ?)",
                        [.text(Playlist.ownService), .text(UUID().uuidString), .text(name), at, at])
             let id = db.lastInsertedID
-            try add(tracks, to: id)
+            try add(tracks, to: id, at: at)
             return id
         }
     }
@@ -40,13 +40,15 @@ extension LibraryStore {
 
     /// Puts songs (`Track` ids) at the end of one of the listener's playlists. One that is in it already moves there, as on Android. In a playlist
     /// that is kept on this phone they are wanted here, also when they were taken off before.
-    func save(_ tracks: [Int64], to playlist: Int64) throws { try db.transaction { try add(tracks, to: playlist) } }
+    func save(_ tracks: [Int64], to playlist: Int64, at date: Date) throws { try db.transaction { try add(tracks, to: playlist, at: .real(date.timeIntervalSince1970)) } }
 
     /// Inside the caller's transaction.
-    private func add(_ tracks: [Int64], to playlist: Int64) throws {
+    private func add(_ tracks: [Int64], to playlist: Int64, at date: Database.Value) throws {
         guard let isOn = try db.query("SELECT is_on FROM playlists WHERE id = ? AND service = ?", [.int(playlist), .text(Playlist.ownService)], { $0.int(0) == 1 }).first else { return }
         for track in tracks {
             guard let song = try song(of: track) else { continue }
+            // New to the library: this is when it was added.
+            try db.run("UPDATE songs SET added_at = ?1 WHERE id = ?2 AND added_at IS NULL AND NOT EXISTS (SELECT 1 FROM playlist_songs WHERE song_id = ?2)", [date, .int(song)])
             // Two services' songs can have one file: that is one song to the listener.
             try db.run("""
                 DELETE FROM playlist_songs WHERE playlist_id = ?1 AND (song_id = ?2 OR song_id IN (SELECT o.id FROM songs o JOIN songs s ON s.track_id = o.track_id WHERE s.id = ?2))
@@ -96,7 +98,7 @@ extension LibraryStore {
 extension Syncer {
     public func makePlaylist(_ name: String, with tracks: [Int64]) throws -> Int64? { try store.makePlaylist(name, with: tracks, at: now()) }
     public func rename(_ playlist: Int64, to name: String) throws { try store.rename(playlist, to: name) }
-    public func save(_ tracks: [Int64], to playlist: Int64) throws { try store.save(tracks, to: playlist) }
+    public func save(_ tracks: [Int64], to playlist: Int64) throws { try store.save(tracks, to: playlist, at: now()) }
     public func take(_ song: Int64, from playlist: Int64) throws { try store.take(song, from: playlist) }
     public func removePlaylist(_ playlist: Int64) throws { try store.removePlaylist(playlist) }
 }

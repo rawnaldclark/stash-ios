@@ -131,6 +131,20 @@ final class OwnPlaylistsTests: XCTestCase {
         XCTAssertEqual(try store.streams([find]), [])
     }
 
+    /// "Recently added" goes by when a song came into the library, not by when a playlist was made.
+    func testASongIsAsOldAsItsPlaceInTheLibrary() async throws {
+        let id = try await made()
+        let new = try streaming("new")
+        try store.save([new], to: id, at: later)
+        try store.list(Remote([RemotePlaylist(id: "p", name: "Theirs", count: 1)], isComplete: true), kind: .playlist, of: "youtubeMusic", at: Date(timeIntervalSince1970: 500))
+        let theirs = try XCTUnwrap(try store.playlists().first { !$0.isOwn })
+        _ = try store.fill(theirs, with: Remote([remote("old")], isComplete: true), at: Date(timeIntervalSince1970: 500))
+        let old = try streaming("old")
+        try store.save([old], to: id, at: later)
+        let dates = Dictionary(uniqueKeysWithValues: try store.streams().map { ($0.id, $0.addedAt) })
+        XCTAssertEqual(dates, [new: later, old: Date(timeIntervalSince1970: 500)])
+    }
+
     func testItWearsTheCoverOfItsFirstSongThatHasOne() async throws {
         let plain = try here("Plain"), covered = try here("Covered", art: "abc.jpg"), streamed = try streaming("a", art: "https://example.com/a.jpg")
         let id = try await made(with: [plain])

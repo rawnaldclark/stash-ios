@@ -27,7 +27,12 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 4. **Lyrics (built).** Word by word and line by line, from the sites Android asks (not Spicy Lyrics, which needs a key of its own); "Adjust sync"; the live line on the cover.
 5. **Scrobbling (built).** Last.fm (plays, now playing, hearts) and ListenBrainz (plays, now playing). Last.fm needs the values below. *Still to prove: a real account.*
 
-Later: sound (equalizer, crossfade, loudness, sleep timer, speed), Full art and the song menu, radio, playlists made in Stash, new releases, Stash Bot, History and stats, Community and
+## After 0.2.0
+
+1. **Playlists made in Stash (built).** Make, rename and remove one; "Save to Playlist" in every song's menu, in Search and in the player. Unlike on Android, taking a song out of one
+   never deletes its file, and songs can't be saved to a service's playlist: the next sync would take them out again.
+
+Later: sound (equalizer, crossfade, loudness, sleep timer, speed), Full art and the song menu, radio, new releases, Stash Bot, History and stats, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 

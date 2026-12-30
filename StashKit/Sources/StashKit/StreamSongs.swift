@@ -53,12 +53,12 @@ extension LibraryStore {
     /// Every song without a file: those of the services' playlists, and those the listener likes.
     func streams() throws -> [Track] {
         try db.query("""
-            SELECT \(Self.columns), MAX(p.added_at) FROM songs s
+            SELECT \(Self.columns), COALESCE(MAX(CASE WHEN p.service <> '\(Playlist.ownService)' THEN p.added_at END), MAX(p.added_at)) FROM songs s
             LEFT JOIN playlist_songs l ON l.song_id = s.id LEFT JOIN playlists p ON p.id = l.playlist_id AND p.is_gone = 0 AND p.service <> 'stash'
             WHERE s.track_id IS NULL AND (p.id IS NOT NULL OR s.liked_at IS NOT NULL) GROUP BY s.id
             """) { r in
             var track = Self.track(r)
-            // A service that doesn't say when a song was added: when its playlist came in.
+            // A service that doesn't say when a song was added: when its playlist came in, not when the listener made one with it.
             if track.addedAt == .distantPast, let at = r.real(13) { track.addedAt = Date(timeIntervalSince1970: at) }
             return track
         }

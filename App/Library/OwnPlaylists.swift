@@ -111,7 +111,10 @@ private struct AsksForName: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isPresented) { _, now in if now { name = before } }
+            // Ready before the dialog opens, which shows the name it finds then.
+            .onAppear { name = before }
+            .onChange(of: before) { _, now in name = now }
+            .onChange(of: isPresented) { _, now in if !now { name = before } }
             .alert(title, isPresented: $isPresented) {
                 TextField("Playlist name", text: Binding { name } set: { name = String($0.prefix(Playlist.longestName)) }).textInputAutocapitalization(.sentences)
                 Button("Cancel", role: .cancel) {}
