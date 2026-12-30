@@ -288,7 +288,8 @@ final class AccountsTests: XCTestCase {
                                     store: store, isFresh: false)
         let library = Library(folder: .temporaryDirectory.appending(path: UUID().uuidString))
         let pages = Pages(library: library, catalog: .youTube { _ in throw URLError(.notConnectedToInternet) }, links: StashLinks { _ in throw URLError(.notConnectedToInternet) }) { false }
-        window.rootViewController = UIHostingController(rootView: AccountsPage().stashTheme().environment(a).environment(sync).environment(scrobbling).environment(pages))
+        let hearts = HeartsElsewhere(path: library.folder.appending(path: "library.db").path(percentEncoded: false), defaults: try XCTUnwrap(UserDefaults(suiteName: "accounts-tests")), taker: { _ in nil })
+        window.rootViewController = UIHostingController(rootView: AccountsPage().stashTheme().environment(a).environment(sync).environment(scrobbling).environment(pages).environment(hearts))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         func said() -> String? { (window.rootViewController?.presentedViewController as? UIAlertController)?.title }
