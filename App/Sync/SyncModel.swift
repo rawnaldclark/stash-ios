@@ -306,6 +306,17 @@ final class SyncModel {
         await load()
     }
 
+    /// At the top of the Library's playlists, or among the others again.
+    func setPinned(_ playlist: Int64, _ on: Bool) async {
+        do { try await syncer?.setPinned(playlist, on) } catch { trouble = "That couldn't be saved. \(error)" }
+        await load()
+    }
+    /// First in its row on Home, where it comes by itself, or not there at all.
+    func place(_ playlist: Int64, _ place: HomePlace) async {
+        do { try await syncer?.place(playlist, place) } catch { trouble = "That couldn't be saved. \(error)" }
+        await load()
+    }
+
     /// Puts the playlists back as they were before the last sync, and returns how many that was. Nil when it couldn't.
     func undo() async -> Int? {
         guard let syncer, !isSyncing else { return nil }

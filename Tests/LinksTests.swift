@@ -61,6 +61,24 @@ final class LinksTests: XCTestCase {
         XCTAssertEqual(sync.own, [])
     }
 
+    /// A playlist goes to the top of the Library, first on Home, and off it.
+    func testAPlaylistStandsWhereTheListenerPutsIt() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(folder: folder)
+        let sync = SyncModel(folder: library.folder, accounts: Accounts(store: NoSignIns(), isFresh: false) { _, _ in fatalError("nobody signs in here") },
+                             defaults: try XCTUnwrap(UserDefaults(suiteName: "links-tests")), client: { _ in nil })
+        for name in ["One", "Two", "Three"] { _ = await sync.make(name) }
+        let two = try XCTUnwrap(sync.own.first { $0.name == "Two" })
+        await sync.setPinned(two.id, true)
+        XCTAssertEqual(sync.shown.sorted(by: .title).map(\.name), ["Two", "One", "Three"])
+        await sync.place(two.id, .first)
+        XCTAssertEqual(sync.shown.onHome().first?.name, "Two")
+        await sync.place(two.id, .off)
+        XCTAssertEqual(Set(sync.shown.onHome().map(\.name)), ["One", "Three"])
+        XCTAssertEqual(sync.shown.count, 3, "the Library still has it")
+    }
+
     func testAPrivatePlaylistSaysSo() async throws {
         let links = try XCTUnwrap(DebugLaunch.links())
         do {

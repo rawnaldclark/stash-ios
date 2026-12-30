@@ -743,6 +743,11 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "home") == "full" else { return }
         await sync.load()
         await sync.pick(sync.playlists.filter { $0.kind == .mix && !$0.isOn }.map(\.id), true)
+        // `-favorite YES`: the last mix of each rail is one, and the last playlist is pinned.
+        if UserDefaults.standard.bool(forKey: "favorite") {
+            for rail in MixRail.allCases { if let mix = sync.playlists.last(where: { $0.rail == rail }) { await sync.place(mix.id, .first) } }
+            if let last = sync.shown.last(where: { $0.kind == .playlist }) { await sync.setPinned(last.id, true) }
+        }
         if !library.tracks.contains(where: \.isLiked) { for t in library.tracks.prefix(2) { library.toggleLike(t) } }
     }
 }

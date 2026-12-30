@@ -80,9 +80,11 @@ extension Sequence where Element == Playlist {
                 return x == y ? (a.0, a.1.id) < (b.0, b.1.id) : x > y
             }.map(\.1)
         }
-        let all = Array(self)
-        guard unplayedFirst, rail != .radios else { return ordered(all) }
-        return ordered(all.filter { facts[$0.id]?.isBarelyPlayed == true }) + ordered(all.filter { facts[$0.id]?.isBarelyPlayed != true })
+        // A favorite keeps its place whoever's turn it is.
+        return onHome { all in
+            guard unplayedFirst, rail != .radios else { return ordered(all) }
+            return ordered(all.filter { facts[$0.id]?.isBarelyPlayed == true }) + ordered(all.filter { facts[$0.id]?.isBarelyPlayed != true })
+        }
     }
 }
 
