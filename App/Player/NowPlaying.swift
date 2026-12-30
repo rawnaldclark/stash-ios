@@ -193,6 +193,7 @@ private struct PlayerFace: View {
             if action == .radio { radioOptions(track) }
         }
         if !rows.contains(.radio), sessions.now == nil { radioOptions(track) }
+        if sessions.now == nil { EditButton { library.editing = track } }
         if isDownload { Button("Flag as Wrong Match", systemImage: "flag") { asksWhatIsWrong = true } }
     }
 

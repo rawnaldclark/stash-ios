@@ -9,7 +9,7 @@ public struct BackAlbum: Hashable, Sendable {
     /// Every song of the album has this one.
     public var key: String { artist.lowercased() + "\u{1F}" + title.lowercased() }
     /// Nil for a song without an album.
-    public init?(_ track: Track) { self.init(artist: track.artist.firstArtist, title: track.album) }
+    public init?(_ track: Track) { self.init(artist: track.came.artist.firstArtist, title: track.came.album) }
     init?(artist: String, title: String) {
         (self.artist, self.title) = (artist.trimmingCharacters(in: .whitespacesAndNewlines), title.trimmingCharacters(in: .whitespacesAndNewlines))
         if self.artist.isEmpty || self.title.isEmpty { return nil }

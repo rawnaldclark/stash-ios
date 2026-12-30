@@ -89,6 +89,10 @@ struct Shell: View {
             Color.clear.sheet(item: $stations.opening) { RadioSheet(opening: $0).followsAlbum(of: player).stashTheme() }
         }
         .background {
+            @Bindable var library = library
+            Color.clear.sheet(item: $library.editing) { EditSongSheet(track: library.current($0)).followsAlbum(of: player).stashTheme() }
+        }
+        .background {
             @Bindable var pages = pages
             Color.clear.sheet(item: $pages.sharing) { ShareSheet(track: $0).followsAlbum(of: player).stashTheme() }
         }
