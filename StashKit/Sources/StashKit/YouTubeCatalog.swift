@@ -120,7 +120,34 @@ extension YouTubeSound {
         return text.isEmpty ? nil : text
     }
 
+    /// What YouTube Music's own radio plays after a video.
+    public func radio(after video: String) async throws -> [RemoteTrack] {
+        let answer = try await ask(Self.web, "next", ["videoId": video, "playlistId": "RDAMVM" + video])
+        let tab = answer["contents"]?["singleColumnMusicWatchNextResultsRenderer"]?["tabbedRenderer"]?["watchNextTabbedResultsRenderer"]?["tabs"]?.array?.first
+        let rows = tab?["tabRenderer"]?["content"]?["musicQueueRenderer"]?["content"]?["playlistPanelRenderer"]?["contents"]?.array ?? []
+        return rows.compactMap(Self.queued).filter { $0.id != video }.unique(\.id)
+    }
+
+    /// The song YouTube Music has for these words, when it is surely that one.
+    func song(_ artist: String, _ title: String) async throws -> RemoteTrack? {
+        let wanted = RemoteTrack(id: "", title: title, artists: [artist])
+        return SongMatch.pick(wanted, from: Self.songs(try await ask(Self.web, "search", ["query": SongMatch.query(wanted), "params": Self.songsFilter])))
+    }
+
     // MARK: Reading the answers
+
+    /// A row of the player's queue. One whose video has a song beside it is wrapped once more.
+    static func queued(_ item: JSON) -> RemoteTrack? {
+        guard let row = item["playlistPanelVideoRenderer"] ?? item["playlistPanelVideoWrapperRenderer"]?["primaryRenderer"]?["playlistPanelVideoRenderer"],
+              let id = row["videoId"]?.text, isVideo(id), let title = row["title"]?["runs"]?.array?.first?["text"]?.text else { return nil }
+        let runs = row["longBylineText"]?["runs"]?.array ?? []
+        // Up to the first dot: who it is by. An upload names its channel there without a link.
+        let artists = runs.prefix { $0["text"]?.string != " • " }.compactMap { $0["text"]?.text }.filter { !["&", ",", "x"].contains($0) }
+        guard !artists.isEmpty else { return nil }
+        let length = row["lengthText"]?["runs"]?.array?.first?["text"]?.text
+        return RemoteTrack(id: id, title: title, artists: artists, album: runs.first { page($0).hasPrefix("MPREb_") }?["text"]?.text ?? "",
+                           artURL: YouTubeMusicClient.cover(row["thumbnail"].map { .object(["musicThumbnailRenderer": .object(["thumbnail": $0])]) }), durationMs: length.flatMap(YouTubeMusicClient.milliseconds) ?? 0)
+    }
 
     private static func rows(_ answer: JSON?) -> [JSON] {
         let tab = answer?["contents"]?["tabbedSearchResultsRenderer"]?["tabs"]?.array?.first

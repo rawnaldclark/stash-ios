@@ -81,8 +81,12 @@ public actor LastFm {
 
     // MARK: What everybody asks
 
-    func artists(like artist: String, _ limit: Int, _ pace: Pace = .now) async throws -> [String] {
-        try await shared("artist.getSimilar", ["artist": artist, "autocorrect": "1", "limit": "\(limit)"], pace)["similarartists"]?["artist"].items.compactMap { $0["name"]?.text } ?? []
+    func artists(like artist: String, _ limit: Int, _ pace: Pace = .now) async throws -> [String] { try await near(artist, limit, pace).map(\.name) }
+
+    /// Who is like an artist, the nearest first, and how near, 0 to 1.
+    func near(_ artist: String, _ limit: Int, _ pace: Pace = .now) async throws -> [(name: String, match: Double)] {
+        try await shared("artist.getSimilar", ["artist": artist, "autocorrect": "1", "limit": "\(limit)"], pace)["similarartists"]?["artist"].items
+            .compactMap { row in row["name"]?.text.map { ($0, row["match"]?.amount ?? 0) } } ?? []
     }
 
     func songs(like song: Song, _ limit: Int, _ pace: Pace = .now) async throws -> [Song] {
