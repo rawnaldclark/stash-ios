@@ -281,6 +281,7 @@ struct AppearancePage: View {
                     SettingsToggleRow("Moods & genres in Search", "Tiles to browse before you type", $moods.isOn).glassCard()
                     SettingsLabel("Now Playing")
                     VStack(spacing: 0) {
+                        PlayerLookRows()
                         SettingsToggleRow("Cycle album art", "Slowly show the back and inside of the album, when it has them", $pages.cycles)
                         SettingsLine()
                         SettingsValueRow(title: "Button beside the title", now: buttons.title.name) { isChoosing = true }

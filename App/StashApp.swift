@@ -17,6 +17,7 @@ struct StashApp: App {
     @State private var fullArt: FullArtChoice
     @State private var albumPages: AlbumPages
     @State private var buttons: PlayerButtons
+    @State private var look = PlayerLook()
     @State private var theme: ThemeChoice
     @State private var layout: HomeLayout
     @State private var stations: Stations
@@ -292,6 +293,7 @@ struct StashApp: App {
             fullArt.read()
             albumPages.read()
             buttons.read()
+            look.read()
             theme.read()
             layout.read()
             stations.read()
@@ -371,6 +373,7 @@ struct StashApp: App {
                 .environment(fullArt)
                 .environment(albumPages)
                 .environment(buttons)
+                .environment(look)
                 .environment(links)
                 .environment(sharing)
                 .environment(toYouTube)
