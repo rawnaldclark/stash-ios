@@ -3,7 +3,7 @@ import Foundation
 /// The order a playlist's page shows, and plays (Android's PLAYLIST_PAGE sorts). Each playlist keeps one of its own.
 public enum PlaylistSort: String, CaseIterable, Sendable {
     /// The playlist's: the listener's own, or else the service's.
-    case listed, recentlyAdded, title, artist, album, mostPlayed, duration
+    case listed, recentlyAdded, title, artist, album, mostPlayed, recentlyPlayed, duration, fileSize
 }
 
 /// The listener's own order for a playlist (Android's Edit order). Which songs are in it, and the service's order, stay in `playlist_songs`: a sync goes on as before, and this only says
@@ -63,7 +63,8 @@ public struct ListedSong: Identifiable, Equatable, Sendable {
     public init(id: Int, song: SyncedSong, track: Track?) { self.id = id; self.song = song; self.track = track }
 
     /// The rows of [songs], as far as they match [query]. [library]: everything there is to play.
-    public static func of(_ songs: [SyncedSong], in library: [Track], isOnline: Bool, by sort: PlaylistSort = .listed, isLiked: Bool = false, matching query: String = "") -> [Self] {
+    public static func of(_ songs: [SyncedSong], in library: [Track], isOnline: Bool, by sort: PlaylistSort = .listed, isLiked: Bool = false, matching query: String = "",
+                          _ facts: SongFacts = SongFacts()) -> [Self] {
         let tracks = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let rows = songs.enumerated().map { n, song in
             Self(id: n, song: song, track: song.trackID.flatMap { tracks[$0] } ?? (isOnline ? tracks[-song.id] ?? Track(streaming: song) : nil))
@@ -83,7 +84,9 @@ public struct ListedSong: Identifiable, Equatable, Sendable {
         case .artist: stand = stand.sorted(by: SongSort.artist)
         case .album: stand = stand.sorted(by: SongSort.album)
         case .mostPlayed: stand = stand.sorted(by: SongSort.mostPlayed)
+        case .recentlyPlayed: stand.sort { (facts.lastPlayed[rows[Int($0.id)].shown.id] ?? .distantPast) > (facts.lastPlayed[rows[Int($1.id)].shown.id] ?? .distantPast) }
         case .duration: stand = stand.sorted(by: SongSort.duration)
+        case .fileSize: stand = stand.sorted(by: SongSort.fileSize, facts)
         }
         return stand.map { rows[Int($0.id)] }
     }

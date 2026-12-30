@@ -55,6 +55,12 @@ shot dark-artists 5 -tab library -demo YES -chip artists
 shot dark-artist 5 -tab library -demo YES -chip artists -group 'Marlow Vane'
 shot dark-album 5 -tab library -demo YES -chip albums -group Switchboard
 shot dark-liked 5 -tab library -demo YES -chip liked
+shot dark-sort 6 -tab library -demo YES -sheet sort
+shot dark-sort-flac 6 -tab library -demo YES -sheet sort -library.filter flac -library.sort fileSize
+shot dark-sort-artists 6 -tab library -demo YES -chip artists -sheet sort
+shot dark-library-genres 7 -tab library -demo YES -genres YES -library.sort genre
+shot dark-library-filter 6 -tab library -demo YES -library.filter flac -library.sort recentlyPlayed
+shot dark-library-filter-none 6 -tab library -demo YES -library.filter notDownloaded -online YES
 shot dark-liked-nothing 5 -tab library -demo YES -chip liked -query zzz
 shot dark-artists-nothing 5 -tab library -demo YES -chip artists -query zzz
 shot dark-home 6 -tab home -demo YES

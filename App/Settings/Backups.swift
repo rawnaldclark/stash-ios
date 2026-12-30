@@ -33,7 +33,8 @@ final class Backups {
         "online", "streamOnCellular", "streamLossless", "streamWifiHiRes", "streamCellularHiRes", "streamSaveData", "streamPrefersAac", "songCacheLimit",
         "downloadQuality", "downloadHiRes", "downloadTidalAac", "downloadYouTubeFallback", "schedule", "stashMixes", "historyPaused",
         "crossfade", "crossfadeSeconds", "loudness", "equalizer", "lyricsOnCover", "lyricsOutputOffsets", "radioReach", "autoplayRadio", "radioAtOnce",
-        "playlistSorts", "lastFmFirstArtist", "lastFmLoves", "listenBrainzNow",
+        "playlistSorts", "library.sort", "library.sort.liked", "library.sort.playlists", "library.sort.artists", "library.sort.albums", "library.sort.artistPage", "library.filter", "library.flacRate",
+        "lastFmFirstArtist", "lastFmLoves", "listenBrainzNow",
     ]
 
     /// Those that are here now.

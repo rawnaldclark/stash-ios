@@ -46,6 +46,32 @@ struct MusicFiles: Sendable {
     func cover(_ name: String) -> URL { root.appending(path: "Covers").appending(path: name) }
     func musicHere() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Music").path(percentEncoded: false))) }
 
+    /// How many bytes each file has. Off the main thread: a library can have thousands.
+    func sizes() async -> [String: Int] {
+        await Task.detached(priority: .userInitiated) {
+            let files = (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Music"), includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return Dictionary(files.map { ($0.lastPathComponent, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }, uniquingKeysWith: { a, _ in a })
+        }.value
+    }
+
+    /// The samples a second of lossless files, by name. A file never changes, so [known] ones aren't read again; one that can't be read isn't in it.
+    func rates(of names: [String], known: [String: Int]) async -> [String: Int] {
+        let new = names.filter { known[$0] == nil }
+        if new.isEmpty { return known }
+        return await Task.detached(priority: .userInitiated) {
+            var rates = known
+            for name in new { if let rate = Self.rate(of: music(name)) { rates[name] = rate } }
+            return rates
+        }.value
+    }
+    private static func rate(of file: URL) -> Int? {
+        if let handle = try? FileHandle(forReadingFrom: file) {
+            defer { try? handle.close() }
+            if let head = try? handle.read(upToCount: SoundRate.bytes), let rate = SoundRate.flac(head) { return rate }
+        }
+        return (try? AVAudioFile(forReading: file)).map { Int($0.fileFormat.sampleRate) }
+    }
+
     /// Downloaded songs would fill the listener's iCloud, or their computer, and can come in again. New ones are marked as they come in
     /// (`keep`); this is for those from before.
     func leaveOutOfBackup(_ names: Set<String>) {

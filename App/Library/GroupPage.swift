@@ -34,11 +34,14 @@ struct GroupPage: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var selection = Picking()
+    /// One choice for every artist's page.
+    @AppStorage(LibraryList.artistPage.key) private var sort = LibraryList.artistPage.standard
+    @State private var isSorting = false
 
     /// As the library has them now: one may have been liked or deleted since the page opened.
     private var tracks: [Track] {
         let ids = Set(group.tracks.map(\.id))
-        return library.songs.filter { ids.contains($0.id) }.sorted(by: group.artist == nil ? .album : .title)
+        return library.songs.filter { ids.contains($0.id) }.sorted(by: .recentlyAdded).sorted(by: group.artist == nil ? sort : .title)
     }
 
     var body: some View {
@@ -47,6 +50,7 @@ struct GroupPage: View {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
                 Spacer()
+                if group.artist == nil { IconButton("slider.horizontal.3", "Sort songs", size: 19) { isSorting = true } }
             }
             .padding(.horizontal, 8)
             List {
@@ -61,6 +65,7 @@ struct GroupPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .picks(tracks, with: selection, canDelete: false)
         .stashPage()
+        .sheet(isPresented: $isSorting) { SortSheet(list: .artistPage, sort: $sort).stashTheme() }
         .onChange(of: tracks.isEmpty) { _, gone in if gone { dismiss() } }
     }
 
