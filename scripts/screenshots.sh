@@ -69,6 +69,8 @@ shot dark-liked-nothing 5 -tab library -demo YES -chip liked -query zzz
 shot dark-artists-nothing 5 -tab library -demo YES -chip artists -query zzz
 shot dark-home 6 -tab home -demo YES
 shot dark-home-full 7 -tab home -demo YES -home full
+shot dark-home-favorites 8 -tab home -demo YES -home full -favorite YES
+shot dark-library-pinned 8 -tab library -chip playlists -demo YES -home full -favorite YES
 shot dark-search 5 -tab search
 shot dark-search-results 6 -tab search -search 'marlow vane'
 shot dark-search-picked 8 -tab search -search 'marlow vane' -pick YES -pretend YES

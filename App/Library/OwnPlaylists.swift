@@ -187,16 +187,66 @@ struct PlaylistCover: View {
     }
 }
 
-/// A playlist in the Library's list. Holding one that the listener made opens what can be done with it.
+/// What a press and hold on a playlist or a service's mix offers, on Home and in the Library (Android's sheets there).
+struct PlaylistActions: View {
+    let playlist: Playlist
+    /// On Home; nil in the Library, whose list can be pinned.
+    var open: (() -> Void)?
+    @Environment(SyncModel.self) private var sync
+    @Environment(Library.self) private var library
+    @Environment(Mixes.self) private var mixes
+    @Environment(Search.self) private var search
+    @Environment(Listening.self) private var listening
+    @Environment(Streams.self) private var streams
+    @Environment(Player.self) private var player
+
+    private var isMix: Bool { playlist.kind == .mix }
+    private var isFirst: Bool { playlist.firstSince != nil }
+
+    var body: some View {
+        if open == nil {
+            Button(playlist.isPinned ? "Unpin Playlist" : "Pin Playlist", systemImage: playlist.isPinned ? "pin.slash" : "pin") { Task { await sync.setPinned(playlist.id, !playlist.isPinned) } }
+        }
+        if isMix {
+            Button(isFirst ? "Remove from favorites" : "Favorite", systemImage: isFirst ? "heart.fill" : "heart") { place(isFirst ? .itsOwn : .first) }
+            if open != nil { Button("Hide from Home", systemImage: "minus.circle") { place(.off) } } else if playlist.isOffHome {
+                Button("Show on Home", systemImage: "house") { place(.itsOwn) }
+            }
+        } else if open != nil || isFirst {
+            Button("Remove from Home", systemImage: "minus.circle") { place(.off) }
+        } else {
+            Button("Show on Home", systemImage: "house") { place(.first) }
+        }
+        if let open { Button("Open", systemImage: "arrow.forward", action: open) }
+        if open == nil || !isMix {
+            Button("Play All", systemImage: "play") { songs { listening.play($0, isOnline: streams.isOnline, as: .playlist(playlist), on: player) } }
+        }
+        if open == nil { Button("Add to Queue", systemImage: "text.append") { songs { player.addToQueue($0) } } }
+    }
+
+    private func place(_ place: HomePlace) { Task { await sync.place(playlist.id, place) } }
+
+    private func songs(_ then: @escaping ([Track]) -> Void) {
+        Task {
+            let found = await listening.songs(of: .playlist(playlist), sync, mixes, search.catalog, isOnline: streams.isOnline)
+            if found.isEmpty { library.message = streams.isOnline ? "This playlist has no songs yet." : Listening.noneHere } else { then(found) }
+        }
+    }
+}
+
+/// A playlist in the Library's list. Holding one opens what can be done with it.
 struct PlaylistRow: View {
     let playlist: Playlist
     let open: () -> Void
     @State private var asked: OwnPlaylistActions.Ask?
 
     var body: some View {
-        Button(action: open) { PlaylistText(playlist: playlist) }
+        Button(action: open) { PlaylistText(playlist: playlist, showsPin: true) }
             .songRow()
-            .contextMenu { if playlist.isOwn { OwnPlaylistActions(asked: $asked) } }
+            .contextMenu {
+                PlaylistActions(playlist: playlist)
+                if playlist.isOwn { OwnPlaylistActions(asked: $asked) }
+            }
             .managesOwn(playlist, $asked)
     }
 }

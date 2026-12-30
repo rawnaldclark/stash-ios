@@ -143,6 +143,8 @@ struct ChoosePage: View {
 /// A playlist in a list: its cover, its name, how many songs.
 struct PlaylistText: View {
     let playlist: Playlist
+    /// In the Library: whether it is pinned to the top there.
+    var showsPin = false
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -154,6 +156,9 @@ struct PlaylistText: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if showsPin, playlist.isPinned {
+                Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Color(palette.textSecondary)).accessibilityLabel("Pinned")
+            }
         }
         .contentShape(Rectangle())
     }

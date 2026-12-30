@@ -91,7 +91,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     artists with one song are folded away. Not there: "In your library" for artists, since the iPhone lists no songs beyond the library.
 25. **Edit Home (built).** The end of Home, and Settings › Appearance › Home layout: each part of Home has a switch and a handle. Your listening stands above the playlists now, as on Android. Made for you and
     Mood & decades bring other mixes to the front each midnight, every 3 days, weekly or never, and mixes that were hardly played can come first. "Reorder cards" is in the menu of the big cards, and
-    Stash can open on Library or Search. Not there: favourite mixes, and what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
+    Stash can open on Library or Search. Not there: what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
     Home" starts on, since it was always there on the iPhone.
 26. **Refresh or Accumulate (built).** Sync tab › History, under "Your playlists": for each service, whether a song that was removed from a playlist or from Liked Songs there goes here too. It starts with
     Accumulate, as on Android; before, the iPhone always removed it. A song that stays keeps its place. Once every service that counts is on Refresh, a sync also deletes downloads that no playlist or mix
@@ -112,6 +112,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    keeps one in Stash, as a link does. Library › Albums has these alone, one card for all copies of an album; songs that only name the same album are none, as on
    Android. Online their songs are read, 200 albums a sync; Offline only those that are kept, and the card shows once every song is here. An album from a service
    that is removed here stays away. Not here: Android's re-reading of an album after 90 days.
+31. **Favorite mixes, and playlists in the listener's order** (`StashKit/Pins.swift`): a press and hold on a mix on Home has Favorite, which puts it first in its rail whoever's turn it is,
+   and Hide from Home; on a playlist it has Play All and Remove from Home. In the Library the same press also has Pin Playlist, which keeps a playlist at the top there, Show on Home and
+   Add to Queue. Other than on Android, whose "Your playlists" has only what was put there, the iPhone's goes on with the other playlists after those. Not here: Share mix.
 
 Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
