@@ -3,7 +3,7 @@ import StashKit
 import XCTest
 @testable import Stash
 
-/// How fast songs play, on the real audio engine, with songs of two seconds.
+/// How fast songs play, on the real audio engine, with songs of two seconds and one of one.
 @MainActor
 final class SpeedTests: XCTestCase {
     private var folder: URL!
@@ -21,6 +21,8 @@ final class SpeedTests: XCTestCase {
         player.pause()
         try? FileManager.default.removeItem(at: folder)
     }
+
+    private func plays() throws -> [Play] { try LibraryStore(path: folder.appending(path: "library.db").path(percentEncoded: false)).plays() }
 
     private func play(_ titles: String...) throws {
         player.play(try titles.map { title in try XCTUnwrap(library.tracks.first { $0.title == title }, title) })
@@ -77,26 +79,50 @@ final class SpeedTests: XCTestCase {
         try await wait(for: "the second song") { player.current?.title == "ALAC Song" && player.position > 0.1 }
         try await wait(for: "the third song") { player.current?.title == "Untagged" && player.position > 0.1 }
         try await wait(for: "the end") { !player.isPlaying }
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - began, 5, "six seconds of music")
-        let plays = try LibraryStore(path: folder.appending(path: "library.db").path(percentEncoded: false)).plays()
-        XCTAssertEqual(plays.count, 3)
-        // Counted in the song's own seconds, as on Android.
-        for play in plays { XCTAssertEqual(Double(play.heardMs ?? 0), 2000, accuracy: 450, play.title) }
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - began, 4.5, "five seconds of music")
+        XCTAssertEqual(try plays().count, 3)
+    }
+
+    /// As on Android. A play's length is written down once it grew by a second, so this song is heard several times over.
+    func testAPlayCountsTheSongsOwnSeconds() async throws {
+        player.setSpeed(2)
+        try play("Flac Song")
+        let began = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<4 {
+            try await wait(for: "most of the song") { player.heard > 1.5 }
+            player.seek(to: 0)
+        }
+        var last = 0.0
+        try await wait(for: "the end") {
+            if player.isPlaying { last = max(last, player.heard) }
+            return !player.isPlaying
+        }
+        XCTAssertGreaterThan(last, 1.8, "it isn't cut short")
+        let clock = ProcessInfo.processInfo.systemUptime - began, plays = try plays()
+        XCTAssertEqual(plays.count, 1)
+        // Eight seconds of the song in little more than four.
+        let heard = Double(plays[0].heardMs ?? 0) / 1000
+        XCTAssertGreaterThan(heard, 6)
+        XCTAssertLessThanOrEqual(heard, clock * 2)
     }
 
     func testAPausedSongStaysPausedAndTheLockScreenKeepsTime() async throws {
         func rate() -> Double? { MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double }
+        // The first question takes a busy Mac longer than the song.
+        _ = rate()
         try play("Flac Song")
         try await wait(for: "the song to begin") { player.heard > 0.3 }
-        XCTAssertEqual(rate(), 1)
         player.pause()
         let place = player.position
+        XCTAssertLessThan(place, 1.5)
         player.setSpeed(1.5)
         XCTAssertFalse(player.isPlaying)
         XCTAssertEqual(player.position, place, accuracy: 0.05)
         XCTAssertEqual(rate(), 0)
         player.resume()
         XCTAssertEqual(rate(), 1.5)
+        player.setSpeed(1)
+        XCTAssertEqual(rate(), 1)
         try await wait(for: "the song to go on") { player.heard > place + 0.2 }
     }
 
