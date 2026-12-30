@@ -198,6 +198,11 @@ shot dark-lyrics-sleep 6 -tab library -demo YES -sheet player -sleep 65 -lyrics 
 shot dark-speed 6 -tab library -demo YES -sheet player -ask speed
 shot dark-sound 6 -tab library -demo YES -sheet player -ask sound -look bright
 shot dark-sound-off 6 -tab library -demo YES -sheet player -ask sound
+shot dark-player-buttons 6 -tab library -demo YES -online YES -sheet player -playerPins "(radio, lyrics, queue, save, sound)" -playerTitleButton speed -look bright
+shot dark-player-no-buttons 6 -tab library -demo YES -sheet player -playerPins "()" -playerTitleButton none
+shot dark-player-pinning 6 -tab library -demo YES -online YES -sheet player -ask buttons
+shot dark-player-pinning-full 6 -tab library -demo YES -sheet player -ask buttons -playerPins "(radio, lyrics, queue, save, quality)"
+shot dark-player-quality 6 -tab library -demo YES -online YES -sheet player -ask quality
 shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark

@@ -65,7 +65,11 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     same cards and marked as Last.fm's wherever they are shown. It is kept apart from Stash's own listening. Months are read a page at a time, a few questions a second at most, and kept
     until the account is disconnected.
 
-Later: sound (tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
+18. **The player's own buttons (built).** Up to five of the menu's rows can stand in the player's top bar, and one beside the title: "Customize top bar", last in the player's menu, and
+    Settings › Appearance. On a narrow screen the last pins wait in the menu; the queue keeps the far right. New in the menu are Lyrics, Queue and Streaming quality, whose sheet has the
+    streaming switches of the settings.
+
+Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 
