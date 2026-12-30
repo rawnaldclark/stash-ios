@@ -117,6 +117,16 @@ final class RadioTests: XCTestCase {
         XCTAssertTrue(other.isEmpty)
     }
 
+    /// The one that follows a queue may still be looked for when the listener starts their own.
+    func testTwoThatStartAtOnceBothGoOn() async throws {
+        let radio = try radio(), seed = seed
+        async let one = radio.start(seed, .mixed), two = radio.start(seed, .mixed)
+        for station in try await [one.station, two.station] {
+            let more = await radio.more(of: station)
+            XCTAssertEqual(more.count, 12)
+        }
+    }
+
     func testWhatWasHeardLatelyStaysOut() async throws {
         let first = try await radio().start(seed, .mixed).songs, heard = first[3]
         var listen = Listen(try store.add(Track(title: heard.title, artist: heard.artists[0], durationMs: 200_000, fileName: "a")), length: 200, at: world.now.addingTimeInterval(-3 * 86_400))

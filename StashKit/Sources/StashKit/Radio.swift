@@ -97,7 +97,8 @@ public actor Radio {
         let made = made(seed, reach)
         shown = nil
         let ready = try await made.value
-        stations = stations.filter { $0.key == ready.station }
+        // Two can be started at once: the listener's own, while one was looked for to follow the queue. Neither may throw the other out.
+        stations = stations.filter { $0.key == ready.station || $0.key > count - 3 }
         return (ready.station, ready.first)
     }
 
