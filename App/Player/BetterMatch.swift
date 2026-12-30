@@ -5,10 +5,13 @@ import SwiftUI
 struct VersionSource: Sendable {
     var songs: @Sendable (String) async throws -> [SongVersion]
     var videos: @Sendable (String) async throws -> [SongVersion]
+    /// The songs of the album that a song is on, where that is known: which tells two recordings of it apart.
+    var album: @Sendable (PageSong) async -> [SongVersion] = { _ in [] }
 
     static func youTube(send: @escaping Send) -> VersionSource {
         let youtube = YouTubeSound(send: send)
-        return VersionSource(songs: { try await youtube.songVersions($0) }, videos: { try await youtube.videoVersions($0) })
+        return VersionSource(songs: { try await youtube.songVersions($0) }, videos: { try await youtube.videoVersions($0) },
+                             album: { await youtube.versions(onAlbumOf: $0) })
     }
 }
 

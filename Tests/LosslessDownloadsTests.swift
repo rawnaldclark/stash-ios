@@ -192,6 +192,38 @@ final class LosslessDownloadsTests: XCTestCase {
         try await plays(track, from: 1)
     }
 
+    /// "Find in FLAC": the file from YouTube gives its place to a FLAC one, which has what the song had.
+    func testASongIsFoundInFlac() async throws {
+        settings.choice.quality = .youtube
+        try await keep(["a"])
+        let downloads = downloads()
+        await run(downloads)
+        let track = try XCTUnwrap(library.tracks.first, "\(library.message ?? "")")
+        XCTAssertTrue(downloads.canFindInFlac(track))
+        library.toggleLike(track)
+        library.flag(track)
+        await tidal.set(.nothing)
+        await downloads.findInFlac(track)
+        XCTAssertEqual(library.message, "No lossless match found")
+        XCTAssertEqual(library.tracks.map(\.fileName), [track.fileName])
+        await tidal.set(.whole("hires.flac"))
+        await tidal.set(problem: .busy(seconds: 60))
+        await downloads.findInFlac(track)
+        XCTAssertEqual(library.message, "Couldn't check lossless sources")
+
+        await tidal.set(problem: nil)
+        await downloads.findInFlac(track)
+        XCTAssertEqual(library.message, "Upgraded to FLAC")
+        let now = try XCTUnwrap(library.tracks.first), asked = await tidal.asked
+        XCTAssertEqual(asked.last, DownloadChoice(quality: .lossless, hiRes: true, aacWhenNoFlac: false, youtubeFallback: false))
+        XCTAssertEqual(now.id, track.id)
+        XCTAssertEqual(now.format, "FLAC")
+        XCTAssertTrue(now.isLiked)
+        XCTAssertEqual(library.flagged.count, 0)
+        XCTAssertFalse(downloads.canFindInFlac(now))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.fileURL(track).path(percentEncoded: false)), "the old file is gone")
+    }
+
     func testTidalsAacIsAskedForWhenThatIsTheChoice() async throws {
         settings.choice.quality = .aac
         XCTAssertEqual(DownloadSettings(source: source(), defaults: defaults).choice.quality, .aac, "the choice is kept")

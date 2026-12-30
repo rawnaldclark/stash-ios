@@ -30,7 +30,7 @@ final class SongPagesTests: XCTestCase {
         var sound: YouTubeSound {
             YouTubeSound(send: { r in
                 let body = JSON(r.httpBody ?? Data()), isVideo = r.url!.path.hasSuffix("next")
-                let key = isVideo ? body?["videoId"]?.text ?? "" : body?["params"]?.text ?? "plain"
+                let key = isVideo ? body?["videoId"]?.text ?? "" : body?["params"]?.text ?? body?["browseId"]?.text ?? "plain"
                 self.lock.withLock { self.asked.append(key) }
                 guard let data = isVideo ? self.videos[key].map({ Data($0.utf8) }) : self.searches[key] else { throw URLError(.badServerResponse) }
                 return (data, HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -41,7 +41,7 @@ final class SongPagesTests: XCTestCase {
     private func tube(_ videos: [String: String] = [:], without missing: String? = nil) throws -> Tube {
         var searches: [String: Data] = [:]
         for (key, name) in ["plain": "catalog_search_plain", YouTubeSound.songsFilter: "catalog_search_songs", YouTubeSound.albumsFilter: "catalog_search_albums",
-                            YouTubeSound.artistsFilter: "catalog_search_artists"] where key != missing {
+                            YouTubeSound.artistsFilter: "catalog_search_artists", "MPREb_8nfkkpxSV9M": "catalog_album"] where key != missing {
             searches[key] = try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures")))
         }
         return Tube(searches, videos)
@@ -108,6 +108,21 @@ final class SongPagesTests: XCTestCase {
         // The filtered search always offers something: nothing by this act or of this name is no page.
         let none = await tube.sound.album(of: PageSong("Hoppípolla", by: "Sigur Rós", album: "Takk..."))
         XCTAssertNil(none)
+    }
+
+    /// Where a flagged song is looked for first.
+    func testASongOnItsOwnAlbum() async throws {
+        let tube = try tube()
+        let found = await tube.sound.versions(onAlbumOf: PageSong("Heat Waves", by: "Glass Animals", album: "Dreamland"))
+        let best = try XCTUnwrap(SongVersion.best(found, of: "Heat Waves", by: "Glass Animals", length: 0, but: "thewrongone"))
+        XCTAssertEqual(best.song.title, "Heat Waves")
+        XCTAssertTrue(best.isSong)
+        XCTAssertNil(SongVersion.best(found, of: "Heat Waves", by: "Glass Animals", length: 0, but: best.id), "never the one that it has")
+        // ZABA has no page here, and an album without a name isn't looked for.
+        for album in ["Zaba", ""] {
+            let none = await tube.sound.versions(onAlbumOf: PageSong("Pools", by: "Glass Animals", album: album))
+            XCTAssertEqual(none, [])
+        }
     }
 
     func testTheAlbumRatherThanTheSingleOfItsName() {
