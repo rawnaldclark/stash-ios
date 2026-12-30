@@ -82,7 +82,7 @@ struct SessionBar<Songs: View>: View {
 }
 
 /// "Lee's pick", in Lee's colour, under the song's title.
-struct PickChip: View {
+struct WhoseSong: View {
     let member: String
     let name: String?
     let words: String

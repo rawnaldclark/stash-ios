@@ -229,7 +229,7 @@ private struct PlayerFace: View {
                 Spacer(minLength: 16).frame(maxHeight: 36)
                 VStack(alignment: .leading, spacing: 0) {
                     info(track)
-                    if let pick { PickChip(member: pick.member, name: room?.name(of: pick.member), words: pick.words).padding(.top, 6) }
+                    if let pick { WhoseSong(member: pick.member, name: room?.name(of: pick.member), words: pick.words).padding(.top, 6) }
                     SeekBar().padding(.top, 16)
                     controls.padding(.top, 12)
                     // In a session it is in the room.
