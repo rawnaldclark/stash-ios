@@ -11,6 +11,7 @@ struct StashApp: App {
     @State private var sound: Sound
     @State private var crossfading: Crossfading
     @State private var evenness: Evenness
+    @State private var tuner: Tuner
     @State private var fullArt: FullArtChoice
     @State private var buttons: PlayerButtons
     @State private var theme: ThemeChoice
@@ -117,10 +118,13 @@ struct StashApp: App {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let evenness = Evenness(player: player, library: library)
         _evenness = State(initialValue: evenness)
+        let tuner = Tuner(player: player, library: library)
+        _tuner = State(initialValue: tuner)
         let counted = library.onStart
         library.onStart = { track, seconds in
             counted(track, seconds)
             evenness.measureSoon(track)
+            tuner.measureSoon(track)
         }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
@@ -147,6 +151,7 @@ struct StashApp: App {
             arrived(song, track)
             lyrics.fetch(track)
             evenness.catchUp()
+            tuner.catchUp()
         }
         #if DEBUG
         let search = Search(catalog: DebugLaunch.catalog() ?? .youTube(send: Downloads.youTube))
@@ -218,6 +223,7 @@ struct StashApp: App {
             sound.read()
             crossfading.read()
             evenness.read()
+            tuner.read()
             fullArt.read()
             buttons.read()
             theme.read()
@@ -266,6 +272,7 @@ struct StashApp: App {
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
             evenness.open()
+            tuner.open()
             readSettings()
             autoBackups.read()
             player.restore()
@@ -274,6 +281,7 @@ struct StashApp: App {
         AutoSync.register(sync, downloads) {
             await autoBackups.saveIfDue()
             await evenness.finish()
+            await tuner.finish()
         }
     }
 
@@ -288,6 +296,7 @@ struct StashApp: App {
                 .environment(sound)
                 .environment(crossfading)
                 .environment(evenness)
+                .environment(tuner)
                 .environment(fullArt)
                 .environment(buttons)
                 .environment(links)
@@ -324,6 +333,7 @@ struct StashApp: App {
                         Task { await scrobbling.comeBack() }
                         Task { await listening.findGenres(unasked: true) }
                         evenness.catchUp()
+                        tuner.catchUp()
                         Task {
                             // After what the first screen needs.
                             try? await Task.sleep(for: .seconds(5))

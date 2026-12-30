@@ -28,6 +28,7 @@ private struct PlayerFace: View {
     @Environment(FullArtChoice.self) private var fullArt
     @Environment(PlayerButtons.self) private var buttons
     @Environment(Streams.self) private var streams
+    @Environment(Tuner.self) private var tuner
     /// Where the square cover is: Full art grows from there, and back into it.
     @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
@@ -111,7 +112,7 @@ private struct PlayerFace: View {
             switch action {
             case .radio: Button(stations.isTuning ? "Tuning radio" : stations.onAir != nil ? "Stop radio" : "Start radio", systemImage: action.icon) { act(.radio, on: track) }
             case .lyrics: Button(isReading ? "Hide lyrics" : "Lyrics", systemImage: action.icon) { act(.lyrics, on: track) }
-            case .speed: Button(PlayerAction.speed(player.speed), systemImage: action.icon) { act(.speed, on: track) }
+            case .speed: Button(PlayerAction.speed(player.speed, tuner.hz), systemImage: action.icon) { act(.speed, on: track) }
             default: Button(action.name, systemImage: action.icon) { act(action, on: track) }
             }
             if action == .radio { radioOptions(track) }
