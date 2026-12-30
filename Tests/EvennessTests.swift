@@ -102,6 +102,19 @@ final class EvennessTests: XCTestCase {
         XCTAssertEqual(again.left, 0, "nothing is measured twice")
     }
 
+    /// iOS gives Stash some time while nobody looks, and takes it back when it likes.
+    func testMeasuringThatWasCutOffGoesOnTheNextTime() async throws {
+        try await add("One", -20)
+        try await add("Two", -20)
+        let evenness = Evenness(player: player, library: library, defaults: defaults) { true }
+        let time = Task { await evenness.finish() }
+        time.cancel()
+        await time.value
+        XCTAssertNil(evenness.work)
+        evenness.catchUp()
+        try await wait(for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
+    }
+
     func testOffPowerOnlyWhatPlaysIsMeasured() async throws {
         try await add("One", -20)
         try await add("Two", -20)
