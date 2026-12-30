@@ -156,6 +156,7 @@ final class SyncModel {
 
     func songs(in playlist: Int64) async -> [SyncedSong] { (try? await syncer?.songs(in: playlist)) ?? [] }
 
+    func mixFacts() async -> [Int64: MixFacts] { (try? await syncer?.mixFacts()) ?? [:] }
     func history() async -> [SyncRun] { (try? await syncer?.runs()) ?? [] }
 
     func start() {

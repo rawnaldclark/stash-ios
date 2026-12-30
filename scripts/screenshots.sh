@@ -34,6 +34,8 @@ shot dark-sync-arrival 5 -tab sync -accounts YES -connected YES -pretend waits -
 shot dark-home-connected 4 -tab home -accounts YES -connected YES -pretend waits
 shot dark-library-connected 4 -tab library -accounts YES -connected YES -pretend waits
 shot dark-sync-running 8 -tab sync -accounts YES -connected YES -pretend slow
+shot dark-home-layout 5 -tab settings -page appearance -sheet layout
+shot dark-home-rotation 5 -tab settings -page appearance -sheet rotation
 shot dark-sync 8 -tab sync -accounts YES -connected YES -pretend YES
 shot dark-sync-choose 6 -tab sync -accounts YES -connected YES -pretend YES -choose spotify
 shot dark-sync-mixes 6 -tab sync -accounts YES -connected YES -pretend YES -choose spotify -list mixes
