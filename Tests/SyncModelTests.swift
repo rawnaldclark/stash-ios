@@ -109,6 +109,56 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(m.serviceLikes, [])
     }
 
+    /// The listener's own playlists are there Online and Offline, and a sync leaves them alone.
+    func testTheListenersOwnPlaylists() async throws {
+        var isOnline = false, streams: [Track] = [], changes = 0
+        let m = model()
+        m.isOnline = { isOnline }
+        m.onStreams = { streams = $0 }
+        m.onChange = { changes += 1 }
+        let store = try LibraryStore(path: folder.appending(path: "library.db").path(percentEncoded: false))
+        let found = try store.file([RemoteTrack(id: "v", title: "Late", artists: ["A"], durationMs: 200_000)], from: "youtubeMusic")
+        let streaming = Track(streaming: try XCTUnwrap(found.first)), here = try store.add(Track(title: "Here", artist: "A", durationMs: 200_000, fileName: "h.m4a", format: "AAC"))
+        let unnamed = await m.make("  ")
+        XCTAssertNil(unnamed)
+        let made = await m.make(" Late Drives ", with: [streaming]), list = try XCTUnwrap(made)
+        XCTAssertEqual(list.name, "Late Drives")
+        XCTAssertEqual(m.shown, [list], "Offline too, though nothing of it is on this phone")
+        XCTAssertEqual(m.playlists, [], "it is no service's")
+        let isSaved = await m.save(here, to: list)
+        XCTAssertTrue(isSaved)
+        XCTAssertEqual(m.current(list).keptLine, "2 songs · 1 on this phone")
+        // The first moves to the end: the playlist looks the same, but its page has to read it again.
+        let before = m.ownChanges, looked = m.current(list)
+        _ = await m.save(streaming, to: list)
+        XCTAssertEqual(m.current(list), looked)
+        XCTAssertEqual(m.ownChanges, before + 1)
+        var songs = await m.songs(in: list.id)
+        XCTAssertEqual(songs.map(\.song.title), ["Here", "Late"])
+        XCTAssertGreaterThan(changes, 0, "kept on this phone, it may want other songs")
+
+        m.start()
+        await m.finish()
+        isOnline = true
+        await m.modeChanged()
+        await m.finish()
+        XCTAssertEqual(m.shown.map(\.name), ["Late Drives", "Liked Songs", "p", "q"])
+        XCTAssertEqual(m.picked, [])
+        XCTAssertTrue(streams.contains { $0.title == "Late" }, "a song saved to it is in the library while Online")
+        await m.pick([list.id], true)
+        XCTAssertTrue(m.current(list).isOn)
+        XCTAssertEqual(m.picked, [], "the Sync tab counts the services' only")
+
+        _ = await m.rename(list, to: "Night Shift")
+        _ = await m.take(songs[0], from: list)
+        songs = await m.songs(in: list.id)
+        XCTAssertEqual(songs.map(\.song.title), ["Late"])
+        XCTAssertEqual(m.own.map(\.name), ["Night Shift"])
+        _ = await m.remove(list)
+        XCTAssertEqual(m.own, [])
+        XCTAssertEqual(try store.tracks().map(\.id), [here.id])
+    }
+
     /// Library's Liked list shows them.
     func testAServicesLikedSongsAreKnownOnceTheyAreHere() async throws {
         let path = folder.appending(path: "library.db").path(percentEncoded: false), m = model()

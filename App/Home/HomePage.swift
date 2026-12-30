@@ -29,7 +29,7 @@ struct HomePage: View {
         let likes = Set(sync.serviceLikes), liked = library.songs.filter { $0.isLiked || likes.contains($0.id) }.count
         let hasLiked = liked > 0 || picked.contains { $0.kind == .liked }, own = mixes.onHome
         // Nothing to play yet: a mix that is only being made doesn't change that.
-        let isNew = picked.isEmpty && liked == 0 && !own.contains { !$0.isDaily || $0.state == .ready }
+        let isNew = picked.allSatisfy { $0.isOwn && $0.count == 0 } && liked == 0 && !own.contains { !$0.isDaily || $0.state == .ready }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -136,8 +136,7 @@ struct HomeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            RemoteCover(url: playlist.artURL, corner: 10, size: side)
-                .frame(width: side, height: side)
+            PlaylistCover(playlist: playlist, side: side, corner: 10)
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(palette.glassBorder)) }
                 .overlay(alignment: .topLeading) {
                     if let brand = Service(rawValue: playlist.service)?.brand { Circle().fill(Color(brand)).frame(width: 8, height: 8).padding(6) }

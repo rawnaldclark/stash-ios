@@ -8,6 +8,7 @@ struct Shell: View {
     @Environment(Library.self) private var library
     @Environment(Updates.self) private var updates
     @Environment(LyricsModel.self) private var lyrics
+    @Environment(SyncModel.self) private var sync
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: StashTab = Shell.firstTab
@@ -60,6 +61,10 @@ struct Shell: View {
         .background {
             @Bindable var updates = updates
             Color.clear.sheet(item: $updates.offered) { UpdateSheet(update: $0).followsAlbum(of: player).stashTheme() }
+        }
+        .background {
+            @Bindable var sync = sync
+            Color.clear.sheet(item: $sync.saving) { SaveToPlaylistSheet(song: $0).followsAlbum(of: player).stashTheme() }
         }
     }
 

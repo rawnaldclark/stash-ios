@@ -387,6 +387,15 @@ enum DebugLaunch {
             await library.add(files.sorted { $0.lastPathComponent < $1.lastPathComponent })
             for t in library.tracks.prefix(2) { library.toggleLike(t) }
         }
+        // `-own YES`: two playlists the listener made, one still empty. `-own save`: a song is being saved to one.
+        if let own = UserDefaults.standard.string(forKey: "own") {
+            await sync.load()
+            if sync.own.isEmpty {
+                _ = await sync.make("Late Drives", with: Array(library.tracks.sorted { $0.title < $1.title }.prefix(4)))
+                _ = await sync.make("Sunday Morning")
+            }
+            if own == "save" { sync.saving = library.tracks.first }
+        }
         player.play(library.tracks, from: 1)
         player.seek(to: player.duration * 0.4)
         library.message = nil

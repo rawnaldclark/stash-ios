@@ -26,8 +26,8 @@ extension LibraryStore {
         try db.transaction {
             try forgetUndo()
             try db.run("INSERT INTO undo_point (at) VALUES (?)", [.real(date.timeIntervalSince1970)])
-            try db.run("INSERT INTO undo_playlists (playlist_id, is_gone) SELECT id, is_gone FROM playlists WHERE service <> ?", [.text(Self.pickedService)])
-            try db.run("INSERT INTO undo_read (playlist_id) SELECT id FROM playlists WHERE service <> ? AND synced_at IS NOT NULL", [.text(Self.pickedService)])
+            try db.run("INSERT INTO undo_playlists (playlist_id, is_gone) SELECT id, is_gone FROM playlists WHERE service NOT IN \(Self.ours)")
+            try db.run("INSERT INTO undo_read (playlist_id) SELECT id FROM playlists WHERE service NOT IN \(Self.ours) AND synced_at IS NOT NULL")
             try db.run("INSERT INTO undo_songs (playlist_id, position, song_id) SELECT playlist_id, position, song_id FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM undo_read)")
         }
     }
@@ -37,7 +37,7 @@ extension LibraryStore {
     private func undoneAt() throws -> Double? { try db.query("SELECT at FROM undo_point") { $0.real(0) ?? 0 }.first }
 
     /// New to that sync, and not picked by the listener since.
-    private static let added = "p.service <> 'stash' AND p.is_gone = 0 AND p.is_on = 0 AND p.added_at >= ? AND p.id NOT IN (SELECT playlist_id FROM undo_playlists)"
+    private static let added = "p.service NOT IN \(ours) AND p.is_gone = 0 AND p.is_on = 0 AND p.added_at >= ? AND p.id NOT IN (SELECT playlist_id FROM undo_playlists)"
 
     /// Nil when there is nothing to undo.
     public func undoPoint() throws -> UndoPoint? {

@@ -8,6 +8,7 @@ struct NowPlaying: View {
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(LyricsModel.self) private var lyrics
+    @Environment(SyncModel.self) private var sync
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull: CGFloat = 0
@@ -21,6 +22,7 @@ struct NowPlaying: View {
                 HStack {
                     IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }
                     Spacer()
+                    IconButton("bookmark", "Save to Playlist", size: 18) { sync.saving = player.current }
                     IconButton("music.note.list", "Up next", size: 18, action: openQueue)
                 }
                 .padding(.horizontal, 8)

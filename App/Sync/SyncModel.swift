@@ -9,6 +9,12 @@ final class SyncModel {
     enum Phase: Equatable { case fetching, reading(name: String, done: Int, total: Int) }
 
     private(set) var playlists: [Playlist] = []
+    /// The playlists the listener made in Stash. No sync touches them.
+    private(set) var own: [Playlist] = []
+    /// Counts the changes to those: one can have other songs than before and look the same.
+    private(set) var ownChanges = 0
+    /// The song that is being saved to a playlist, while the listener picks which.
+    var saving: Track?
     /// The songs that are liked on a service, as `Track` ids: those on this phone, of a service whose liked songs are kept, and while Stash is
     /// Online all of them.
     private(set) var serviceLikes: [Int64] = []
@@ -105,15 +111,19 @@ final class SyncModel {
 
     var isSyncing: Bool { phase != nil }
     var picked: [Playlist] { playlists.filter(\.isOn) }
-    /// The playlists to play from: those kept on this phone, and all of them while Stash is Online.
-    var shown: [Playlist] { isOnline() ? playlists : picked }
+    /// The playlists to play from: the listener's own, then those kept on this phone, and all of them while Stash is Online.
+    var shown: [Playlist] { own + (isOnline() ? playlists : picked) }
+    /// The playlist as it is now.
+    func current(_ playlist: Playlist) -> Playlist { (playlist.isOwn ? own : playlists).first { $0.id == playlist.id } ?? playlist }
     func playlists(of service: Service) -> [Playlist] { playlists.filter { $0.service == service.rawValue } }
 
     func load() async {
         guard let syncer else { return trouble = "Your library couldn't be opened." }
         do {
             let found = try await syncer.playlists(), likes = try await (isOnline() ? syncer.likedOnServices() : syncer.serviceLikes()), undo = try await syncer.undoPoint()
-            if found != playlists { playlists = found }
+            let mine = found.filter(\.isOwn), theirs = found.filter { !$0.isOwn }
+            if mine != own { own = mine }
+            if theirs != playlists { playlists = theirs }
             if likes != serviceLikes { serviceLikes = likes }
             if undo != undoPoint { undoPoint = undo }
         } catch { trouble = "Your playlists couldn't be read. \(error)" }
@@ -149,6 +159,29 @@ final class SyncModel {
         isHeld = false
         isPaused = false
         run(onlyPicked: false)
+    }
+
+    // MARK: The listener's own playlists
+
+    /// Makes a playlist with [songs] in it, or none yet. Nil when that didn't work.
+    func make(_ name: String, with songs: [Track] = []) async -> Playlist? {
+        guard let id = await changeOwn({ try await $0.makePlaylist(name, with: songs.map(\.id)) }) ?? nil else { return nil }
+        return own.first { $0.id == id }
+    }
+    /// Puts [song] at the end of [playlist]. False when that didn't work, as for the others here.
+    func save(_ song: Track, to playlist: Playlist) async -> Bool { await changeOwn { try await $0.save([song.id], to: playlist.id) } != nil }
+    func take(_ song: SyncedSong, from playlist: Playlist) async -> Bool { await changeOwn { try await $0.take(song.id, from: playlist.id) } != nil }
+    func rename(_ playlist: Playlist, to name: String) async -> Bool { await changeOwn { try await $0.rename(playlist.id, to: name) } != nil }
+    func remove(_ playlist: Playlist) async -> Bool { await changeOwn { try await $0.removePlaylist(playlist.id) } != nil }
+
+    private func changeOwn<T: Sendable>(_ work: (Syncer) async throws -> T) async -> T? {
+        guard let syncer, let done = try? await work(syncer) else { return nil }
+        await load()
+        ownChanges += 1
+        await loadStreams()
+        // One that is kept on this phone may want other songs now.
+        onChange()
+        return done
     }
 
     // MARK: Accounts

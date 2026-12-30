@@ -67,10 +67,13 @@ private struct LosslessBadge: View {
 /// A song in a list: tap plays, the dots (or holding) open what else can be done.
 struct SongRow: View {
     let track: Track
+    /// Takes it out of the listener's own playlist whose page this is.
+    var take: (() -> Void)?
     let play: () -> Void
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
+    @Environment(SyncModel.self) private var sync
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var deleting = false
@@ -117,10 +120,23 @@ struct SongRow: View {
         Button(track.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs", systemImage: track.isLiked ? "checkmark.circle.fill" : "plus.circle") {
             library.toggleLike(track)
         }
+        SaveButton { sync.saving = track }
+        if let take { TakeButton(action: take) }
         if let song = track.stream?.id {
             Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) }
         } else { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
     }
+}
+
+/// Rows of a song's menu.
+struct SaveButton: View {
+    let action: () -> Void
+    var body: some View { Button("Save to Playlist", systemImage: "text.badge.plus", action: action) }
+}
+
+struct TakeButton: View {
+    let action: () -> Void
+    var body: some View { Button("Remove from this playlist", systemImage: "minus.circle", action: action) }
 }
 
 extension View {

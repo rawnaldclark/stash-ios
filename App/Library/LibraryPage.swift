@@ -32,6 +32,7 @@ struct LibraryPage: View {
     @State private var searching = false
     @State private var query = UserDefaults.standard.string(forKey: "query") ?? ""
     @State private var picking = false
+    @State private var isNaming = false
     /// Nil until they've been worked out the first time.
     @State private var lists: Lists?
     @State private var opened: SongGroup?
@@ -82,6 +83,10 @@ struct LibraryPage: View {
             case .failure(let error): library.message = error.localizedDescription
             }
         }
+        .asksForName("Create Playlist", "Create", isPresented: $isNaming) { name in
+            // It opens, and says there how songs get into it.
+            Task { if let made = await sync.make(name) { openedPlaylist = made } else { library.message = "That couldn't be saved." } }
+        }
         .navigationDestination(item: $opened) { GroupPage(group: $0) }
         .navigationDestination(item: $openedPlaylist) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
@@ -102,8 +107,13 @@ struct LibraryPage: View {
             IconButton("shuffle", "Shuffle", size: 19) { player.shuffle((chip == .liked ? lists?.liked : lists?.songs) ?? []) }
                 .foregroundStyle(album.accent)
                 .disabled(library.songs.isEmpty)
-            IconButton("plus", "Import audio files", size: 21) { picking = true }
-                .disabled(library.importing != nil)
+            Menu {
+                Button("New playlist", systemImage: "music.note.list") { isNaming = true }
+                Button("Import audio files", systemImage: "square.and.arrow.down") { picking = true }.disabled(library.importing != nil)
+            } label: {
+                Image(systemName: "plus").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Add to library")
             IconButton("magnifyingglass", "Search library", size: 19) {
                 // Closing the search clears it, so the list is never narrowed by something out of sight.
                 if searching { query = "" }
@@ -212,7 +222,7 @@ struct LibraryPage: View {
         }
     }
 
-    /// Stash's own mixes, then the playlists kept on this phone, and all of them while Online. The others are on the Sync tab.
+    /// Stash's own mixes, the listener's own playlists, then those kept on this phone, and all of them while Online. The others are on the Sync tab.
     @ViewBuilder private var playlists: some View {
         let shown = sync.shown.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
         let own = mixes.listed.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
@@ -225,7 +235,7 @@ struct LibraryPage: View {
         } else {
             List {
                 ForEach(own) { mix in Button { openedMix = mix } label: { MixRow(mix: mix) }.songRow() }
-                ForEach(shown) { playlist in Button { openedPlaylist = playlist } label: { PlaylistText(playlist: playlist) }.songRow() }
+                ForEach(shown) { playlist in PlaylistRow(playlist: playlist) { openedPlaylist = playlist } }
             }
             .stashList()
         }

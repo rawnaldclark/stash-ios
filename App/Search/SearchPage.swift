@@ -298,6 +298,7 @@ struct FoundSongRow: View {
     var among: [RemoteTrack] = []
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
+    @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
@@ -344,6 +345,7 @@ struct FoundSongRow: View {
                 Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
                 Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
             }
+            SaveButton { sync.saving = library.file([song]).first }
         }
     }
 

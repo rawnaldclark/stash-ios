@@ -1,6 +1,6 @@
 import Foundation
 
-/// A playlist synced from a service.
+/// A playlist synced from a service, or one the listener made (`OwnPlaylists.swift`).
 public struct Playlist: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable { case playlist, mix, liked }
     public let id: Int64
@@ -18,6 +18,8 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public let syncedAt: Date?
     /// A mix that keeps every song it brings (`Stacking.swift`).
     public var stacks = false
+    /// One the listener made wears the cover of its first song that has one: this file, or `artURL`.
+    public var artName: String?
 }
 
 /// A song in a synced playlist, whether or not it is on the phone yet.
@@ -36,17 +38,24 @@ extension LibraryStore {
     /// The list of songs picked one by one isn't a playlist to show (`Picked.swift`).
     public func playlists() throws -> [Playlist] {
         try db.query("""
-            SELECT id, service, ref, name, kind, art_url, is_on, synced_at,
+            SELECT id, service, ref, name, kind, COALESCE(art_url, (SELECT s.art_url \(Self.cover))), is_on, synced_at,
                 CASE WHEN synced_at IS NULL THEN listed_count ELSE (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = playlists.id) END,
-                (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks
+                (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks,
+                (SELECT t.art_name \(Self.cover))
             FROM playlists WHERE is_gone = 0 AND service <> 'stash'
             ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 ELSE 2 END, id
             """) { r in
             Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
                      artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)),
-                     stacks: r.int(10) == 1)
+                     stacks: r.int(10) == 1, artName: r.text(11))
         }
     }
+
+    /// The first song with a picture in a playlist the listener made.
+    private static let cover = """
+        FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id AND t.art_name IS NOT NULL
+        WHERE l.playlist_id = playlists.id AND playlists.service = '\(Playlist.ownService)' AND (s.art_url IS NOT NULL OR t.id IS NOT NULL) ORDER BY l.position LIMIT 1
+        """
 
     public func songs(in playlist: Int64) throws -> [SyncedSong] {
         try db.query("""

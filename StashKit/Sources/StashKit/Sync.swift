@@ -50,7 +50,7 @@ public actor Syncer {
     public enum Progress: Equatable, Sendable { case listing, reading(name: String, done: Int, total: Int) }
 
     let store: LibraryStore
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
 
     public init(path: String, now: @escaping @Sendable () -> Date = { Date() }) throws {
         store = try LibraryStore(path: path)

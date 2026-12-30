@@ -143,7 +143,16 @@ shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -re
 shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES
 shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
 shot light-mix-genre 8 -tab home -demo YES -mixes YES -online YES -sheet mixes
+# The listener's own playlists.
+xcrun simctl ui "$PHONE" appearance dark
+shot dark-save 7 -tab library -demo YES -own save
+shot dark-playlists-own 6 -tab library -chip playlists -demo YES -own YES
+shot dark-playlist-own 6 -tab library -chip playlists -demo YES -own YES -playlist 'Late Drives'
+shot dark-playlist-own-empty 6 -tab library -chip playlists -demo YES -own YES -playlist 'Sunday Morning'
+shot dark-home-own 6 -tab home -demo YES -own YES
 xcrun simctl ui "$PHONE" appearance light
+shot light-save 7 -tab library -demo YES -own save
+shot light-playlist-own 6 -tab library -chip playlists -demo YES -own YES -playlist 'Late Drives'
 shot light-after-restart 5 -tab library
 # A start that can't read its files, as before the first unlock of a phone that was turned off. The same start has them once it is shown again.
 DB="$DATA/Library/Application Support/Stash/library.db"
