@@ -18,6 +18,8 @@ final class Player {
     private(set) var about: SoundAbout?
     /// How fast it plays, at the same pitch: 1 is as it was made. It holds until Stash is closed, as on Android.
     private(set) var speed = 1.0
+    /// What this play of the song goes by as the song's own tuning; nil while nothing is retuned. It is settled as the song begins, and holds to its end.
+    private(set) var playedAs: SongTuning?
 
     var current: Track? { queue.current?.track }
     /// Raised with each queue that takes the place of the one before: a station belongs to one.
@@ -38,20 +40,45 @@ final class Player {
     @ObservationIgnored private let shaper = SoundShaper()
     /// Where the two meet while crossfade is on: everything behind it hears one song.
     @ObservationIgnored private let meeting = AVAudioMixerNode()
-    private var units: [AVAudioNode] { nodes as [AVAudioNode] + [meeting, stretch, shaper.filters, shaper.limiter] }
-    private struct Way: Equatable { var isStretched = false, isShaped = false, isBlended = false }
+    /// While Tuning isn't at standard each of the two goes through a stage of its own on the way there, since each song is moved from its own pitch. In front
+    /// of the stage a mixer, for the node's own volume.
+    @ObservationIgnored private let lanes = [AVAudioMixerNode(), AVAudioMixerNode()]
+    @ObservationIgnored private let tuners = [AVAudioUnitTimePitch(), AVAudioUnitTimePitch()]
+    private var units: [AVAudioNode] { nodes as [AVAudioNode] + lanes + tuners + [meeting, stretch, shaper.filters, shaper.limiter] }
+    private struct Way: Equatable { var isStretched = false, isShaped = false, isBlended = false, isTuned = false }
     @ObservationIgnored private var way = Way()
     @ObservationIgnored private var equalizer = Equalizer()
     @ObservationIgnored private var isComparing = false
-    @ObservationIgnored private var sounding: Voice? { didSet { if fade == nil { node.volume = sounding?.gain ?? 1 } } }
+    @ObservationIgnored private var sounding: Voice? {
+        didSet {
+            if fade == nil { node.volume = sounding?.gain ?? 1 }
+            takePitch()
+        }
+    }
     @ObservationIgnored private var handedOver: Voice?
     /// With crossfade: the next song, ready on the other node.
-    @ObservationIgnored private var incoming: Voice?
+    @ObservationIgnored private var incoming: Voice? { didSet { takePitch() } }
     @ObservationIgnored private var fade: Fade?
     /// How many seconds one song fades into the next; 0 is not at all.
     @ObservationIgnored private var crossfade = 0.0
     /// What each song's sound is multiplied by, so that all are equally loud; nil without loudness normalization.
     @ObservationIgnored private var level: ((Track) -> Float)?
+    /// The concert pitch that every song is brought to, and what is known of each song's own.
+    @ObservationIgnored private var tuning = Tuning.standard
+    @ObservationIgnored private var tuningOf: ((Track) -> SongTuning)?
+    /// Reads a piece of a song that nobody has measured, as it is about to begin.
+    @ObservationIgnored private var pieceOf: (@MainActor (Track) async -> SongTuning?)?
+    /// The place in the queue whose tuning is settled.
+    @ObservationIgnored private var held: (id: UUID, own: SongTuning)?
+    /// Versions that the listener picked, by their song's place in the queue: they last as long as that queue.
+    private(set) var versions: [UUID: RemoteTrack] = [:]
+    /// Told when a song's tuning is settled, and when the pitch it is brought to has changed.
+    @ObservationIgnored var onTuned: () -> Void = {}
+    /// Given the sound of a song that streams and that nobody has measured, as it comes in.
+    @ObservationIgnored var onSound: ((Int64, AVAudioPCMBuffer) -> Void)?
+    /// Hears what leaves the stage of the song that is on, and which stage that is.
+    @ObservationIgnored private var ear: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    @ObservationIgnored private var tapped: Int?
     /// The sleep timer waits for the end of the song: the next one mustn't begin under it.
     @ObservationIgnored var endsWithSong = false { didSet { if endsWithSong { dropIncoming() } } }
     /// The song that streams next, being found while this one still plays.
@@ -101,6 +128,8 @@ final class Player {
     /// The volume of the song that is on, and whether its sound goes by a mixer of its own: for the tests.
     var songVolume: Float { node.volume }
     var isMixed: Bool { way.isBlended }
+    /// How far the song that is on and the other node's are moved, in cents: for the tests.
+    var pitches: (Float, Float) { let lane = lane(of: node); return (tuners[lane].pitch, tuners[1 - lane].pitch) }
     /// How loud the song that is on and the next one are, during a fade: for the tests.
     var levels: (Float, Float)? { fade.map { $0.hasTakenOver ? (0, node.volume) : (node.volume, spare.volume) } }
 
@@ -121,11 +150,17 @@ final class Player {
         /// What gives it its sound, when it streams, and who fetches it.
         let reader: StreamReader?
         var feeding: Task<Void, Never>?
-        /// The volume that is the song's own.
+        /// The volume that is the song's own, and the tuning it was recorded in.
         var gain: Float
+        let track: Int64
+        var own: SongTuning
+        /// Its tuning is being read right now: it doesn't begin before that is known, or has taken too long.
+        var isWaiting = false
+        /// Its pitch is on its way: see `turn(to:)`.
+        var isTurning = false
 
-        init(_ id: UUID, on node: AVAudioPlayerNode, _ format: AVAudioFormat, gain: Float, start: AVAudioFramePosition, length: AVAudioFramePosition, nodeStart: AVAudioFramePosition, reader: StreamReader? = nil) {
-            self.id = id; self.node = node; self.format = format; self.gain = gain; self.start = start; self.length = length; self.nodeStart = nodeStart; self.reader = reader
+        init(_ id: UUID, on node: AVAudioPlayerNode, _ format: AVAudioFormat, _ track: Int64, gain: Float, own: SongTuning, start: AVAudioFramePosition, length: AVAudioFramePosition, nodeStart: AVAudioFramePosition, reader: StreamReader? = nil) {
+            self.id = id; self.node = node; self.format = format; self.track = track; self.gain = gain; self.own = own; self.start = start; self.length = length; self.nodeStart = nodeStart; self.reader = reader
         }
 
         var seconds: Double { Double(length) / format.sampleRate }
@@ -141,11 +176,11 @@ final class Player {
         let work: Task<StreamReader, any Error>
         var reader: StreamReader?
 
-        init(_ id: UUID, _ track: Track, _ streams: Streams) {
+        init(_ id: UUID, _ track: Track, _ version: RemoteTrack?, _ streams: Streams) {
             self.id = id
             self.track = track.id
             work = Task {
-                let reader = try await streams.open(track)
+                let reader = if let version { try await streams.open(version: version) } else { try await streams.open(track) }
                 try await reader.prepare()
                 return reader
             }
@@ -171,6 +206,7 @@ final class Player {
         let nodes = [AVAudioPlayerNode(), AVAudioPlayerNode()]
         (self.nodes, node) = (nodes, nodes[0])
         for unit in units { engine.attach(unit) }
+        for stage in tuners + [stretch] { stage.pitch = 0 }
         engine.connect(node, to: engine.mainMixerNode, format: nil)
         listen()
         takeRemoteCommands()
@@ -298,8 +334,98 @@ final class Player {
     }
     private func gain(of track: Track) -> Float { level?(track) ?? 1 }
 
+    // MARK: Tuning
+
+    /// Where the readings come from.
+    func setReadings(_ known: @escaping (Track) -> SongTuning, piece: @escaping @MainActor (Track) async -> SongTuning?) { (tuningOf, pieceOf) = (known, piece) }
+
+    /// Every song at this concert pitch from here on, at the same speed. Between two that aren't standard the pitch changes as the song plays.
+    func setTuning(_ hz: Double) {
+        let hz = Tuning.sane(hz)
+        guard hz != tuning else { return }
+        let place = now()
+        // Nothing was moved until now: what the song goes by is still to be settled.
+        if !isTuned { held = nil }
+        tuning = hz
+        if !isTuned { playedAs = nil }
+        takePitch()
+        if !takeWay(from: place), let sounding, isTuned { hold(sounding) }
+        onTuned()
+    }
+    private var isTuned: Bool { Tuning.isRetuned(tuning) }
+    private func lane(of node: AVAudioPlayerNode) -> Int { node === nodes[0] ? 0 : 1 }
+
+    /// What a song at this place in the queue goes by: what its play began with, if it is the one that is on.
+    private func own(of track: Track, at id: UUID) -> SongTuning { held?.id == id ? held?.own ?? .unmeasured : tuningOf?(track) ?? .unmeasured }
+
+    /// Each stage moves the song of its node.
+    private func takePitch() {
+        for voice in [sounding, incoming] {
+            guard let voice else { continue }
+            let stage = tuners[lane(of: voice.node)], cents = Float(Tuning.shift(to: tuning, from: voice.own))
+            if stage.pitch != cents { stage.pitch = cents }
+        }
+    }
+
+    /// The song begins to sound: from here to its end it goes by what is known of it now. A reading that comes later is for its next play.
+    private func hold(_ voice: Voice) {
+        guard isTuned, held?.id != voice.id || playedAs == nil else { return }
+        held = (voice.id, voice.own)
+        playedAs = voice.own
+        takePitch()
+        onTuned()
+    }
+
+    /// A song that is about to begin, and that nobody has measured: a piece of it is read, and it waits for that a little (Android's START_WAIT_MS).
+    private func settle() {
+        guard isTuned, let voice = sounding, held?.id != voice.id, !voice.isWaiting, versions[voice.id] == nil, let track = current.map(library.current) else { return }
+        voice.own = tuningOf?(track) ?? .unmeasured
+        takePitch()
+        guard voice.own == .unmeasured, track.isHere, let pieceOf else { return }
+        voice.isWaiting = true
+        Task { [weak self] in
+            let found = await pieceOf(track)
+            self?.begin(voice, as: found)
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            self?.begin(voice, as: nil)
+        }
+    }
+    private func begin(_ voice: Voice, as found: SongTuning?) {
+        guard voice.isWaiting else { return }
+        voice.isWaiting = false
+        if let found { voice.own = found }
+        guard voice === sounding else { return }
+        takePitch()
+        goOn()
+    }
+
+    /// The next song begins on the same node, right where this one ends. Its pitch comes with its first sound, not when that end is reported.
+    private func turn(to next: Voice) {
+        let left = (duration - position) / speed
+        guard isTuned, !next.isTurning, left < 0.4, next.own.cents != sounding?.own.cents else { return }
+        next.isTurning = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, left)))
+            guard let self, handedOver === next, isPlaying else { return }
+            tuners[lane(of: next.node)].pitch = Float(Tuning.shift(to: tuning, from: next.own))
+        }
+    }
+
+    /// [ear] is given what leaves the stage of the song that is on, until it is nil.
+    func listen(with ear: (@Sendable (AVAudioPCMBuffer) -> Void)?) {
+        if let tapped { tuners[tapped].removeTap(onBus: 0) }
+        (self.ear, tapped) = (ear, nil)
+        guard let ear, way.isTuned, tuners[lane(of: node)].outputFormat(forBus: 0).sampleRate > 0 else { return }
+        tapped = lane(of: node)
+        tuners[lane(of: node)].installTap(onBus: 0, bufferSize: 8_192, format: nil, block: Self.block(ear))
+    }
+    /// Made outside of the main actor: it is called on a thread of the engine's.
+    nonisolated private static func block(_ ear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) -> AVAudioNodeTapBlock { { buffer, _ in ear(buffer) } }
+
     /// A node's own volume reaches only a mixer that comes right after it: with the equalizer or another speed in between, the song goes through one first.
-    private var wantedWay: Way { Way(isStretched: speed != 1, isShaped: equalizer.on, isBlended: crossfade > 0 || level != nil && (speed != 1 || equalizer.on)) }
+    private var wantedWay: Way { Way(isStretched: speed != 1, isShaped: equalizer.on, isBlended: crossfade > 0 || isTuned || level != nil && (speed != 1 || equalizer.on), isTuned: isTuned) }
     /// Where the sound's way through the engine isn't the wanted one, the song goes on by the new one from [place].
     @discardableResult
     private func takeWay(from place: Double) -> Bool {
@@ -435,7 +561,7 @@ final class Player {
             guard track.isHere else { return stream(entry, at: seconds, playing: playing, isAsked: isAsked) }
             if let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0 {
                 let rate = file.processingFormat.sampleRate, start = min(AVAudioFramePosition(seconds * rate), file.length - 1)
-                let voice = Voice(entry.id, on: node, file.processingFormat, gain: gain(of: track), start: start, length: file.length, nodeStart: 0)
+                let voice = Voice(entry.id, on: node, file.processingFormat, track.id, gain: gain(of: track), own: own(of: track, at: entry.id), start: start, length: file.length, nodeStart: 0)
                 connect(voice.format)
                 sounding = voice
                 duration = voice.seconds
@@ -467,15 +593,24 @@ final class Player {
         // The way behind the blend stays as it is: only this song comes in by another format.
         if way == wantedWay, way.isBlended { return join(node, format) }
         way = wantedWay
+        let ear = ear
+        listen(with: nil)
         for unit in units { engine.disconnectNodeOutput(unit) }
         let shaping: [AVAudioNode] = (way.isStretched ? [stretch] : []) + (way.isShaped ? [shaper.filters, shaper.limiter] : [])
         // What two songs of any two formats meet in is what the phone plays.
         let output = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let common = way.isBlended ? AVAudioFormat(standardFormatWithSampleRate: output > 0 ? output : 48_000, channels: 2) ?? format : format
         let stops = [front] + shaping
+        if way.isTuned {
+            for (n, lane) in lanes.enumerated() {
+                engine.connect(lane, to: tuners[n], format: common)
+                engine.connect(tuners[n], to: meeting, fromBus: 0, toBus: n, format: common)
+            }
+        }
         if way.isBlended { join(node, format) }
         for (from, to) in zip(stops, stops.dropFirst() + [engine.mainMixerNode]) { engine.connect(from, to: to, format: common) }
         shape()
+        if ear != nil { listen(with: ear) }
     }
 
     private func join(_ node: AVAudioPlayerNode, _ format: AVAudioFormat) {
@@ -483,7 +618,8 @@ final class Player {
             guard node.outputFormat(forBus: 0) != format else { return }
             engine.disconnectNodeOutput(node)
         }
-        engine.connect(node, to: meeting, fromBus: 0, toBus: node === nodes[0] ? 0 : 1, format: format)
+        let lane = lane(of: node)
+        engine.connect(node, to: way.isTuned ? lanes[lane] : meeting, fromBus: 0, toBus: way.isTuned ? 0 : lane, format: format)
     }
 
     /// The audio session and the engine, ready to play. In the background they also keep Stash going while a stream is fetched.
@@ -507,12 +643,19 @@ final class Player {
     private func start() {
         if wake() {
             isPlaying = true
+            settle()
             isBuffering = !hasEnough
-            if !isBuffering { node.play() }
+            if !isBuffering { sound() }
             hear(begins: true)
             startTicking()
         }
         publish()
+    }
+
+    /// The song that is on begins, or goes on.
+    private func sound() {
+        if let sounding { hold(sounding) }
+        node.play()
     }
 
     private func schedule(_ file: AVAudioFile, _ voice: Voice) {
@@ -534,6 +677,7 @@ final class Player {
             done.end()
             handedOver = nil
             sounding = next
+            hold(next)
             about = next.reader?.about
             duration = next.seconds
             enough = Self.toStart
@@ -550,23 +694,24 @@ final class Player {
     /// Hands the next song to the engine once this one is nearly over. Another format needs the engine set up again, at the change. One that
     /// streams is looked for a little before that, and no earlier: a song skipped until then would have cost data, and some of the day's Tidal.
     private func handOver() {
-        guard handedOver == nil, let sounding, let next = queue.following() else { return }
+        if let handedOver { return turn(to: handedOver) }
+        guard let sounding, let next = queue.following() else { return }
         if way.isBlended, !endsWithSong, queue.repeatMode != .one, Crossfade.applies(crossfade, to: duration / speed) { return blend(into: next) }
         dropIncoming()
         let left = duration - position, track = library.current(next.track), nodeStart = sounding.nodeStart + sounding.given
         if track.isHere {
             guard left < ready(5), sounding.isWhole, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0, file.processingFormat == sounding.format else { return }
-            let voice = Voice(next.id, on: node, sounding.format, gain: gain(of: track), start: 0, length: file.length, nodeStart: nodeStart)
+            let voice = Voice(next.id, on: node, sounding.format, track.id, gain: gain(of: track), own: own(of: track, at: next.id), start: 0, length: file.length, nodeStart: nodeStart)
             handedOver = voice
             schedule(file, voice)
         } else if left < ready(25), let streams {
             if ahead?.id != next.id || ahead?.track != track.id {
                 dropAhead()
-                ahead = Ahead(next.id, track, streams)
+                ahead = Ahead(next.id, track, versions[next.id], streams)
             }
             guard left < ready(12), sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
             ahead = nil
-            let voice = Voice(next.id, on: node, sounding.format, gain: gain(of: track), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
+            let voice = Voice(next.id, on: node, sounding.format, track.id, gain: gain(of: track), own: own(of: track, at: next.id), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
             handedOver = voice
             feed(voice)
         }
@@ -581,18 +726,18 @@ final class Player {
         if incoming == nil {
             if track.isHere {
                 guard left < crossfade + 5, let file = try? AVAudioFile(forReading: library.fileURL(track)), file.length > 0 else { return }
-                let voice = Voice(next.id, on: spare, file.processingFormat, gain: gain(of: track), start: 0, length: file.length, nodeStart: 0)
+                let voice = Voice(next.id, on: spare, file.processingFormat, track.id, gain: gain(of: track), own: own(of: track, at: next.id), start: 0, length: file.length, nodeStart: 0)
                 incoming = voice
                 join(spare, voice.format)
                 schedule(file, voice)
             } else if left < crossfade + 25, let streams {
                 if ahead?.id != next.id || ahead?.track != track.id {
                     dropAhead()
-                    ahead = Ahead(next.id, track, streams)
+                    ahead = Ahead(next.id, track, versions[next.id], streams)
                 }
                 guard left < crossfade + 12, let reader = ahead?.reader else { return }
                 ahead = nil
-                let voice = Voice(next.id, on: spare, reader.format, gain: gain(of: track), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: 0, reader: reader)
+                let voice = Voice(next.id, on: spare, reader.format, track.id, gain: gain(of: track), own: own(of: track, at: next.id), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: 0, reader: reader)
                 incoming = voice
                 join(spare, voice.format)
                 feed(voice)
@@ -629,6 +774,7 @@ final class Player {
         incoming = nil
         sounding = next
         node = next.node
+        hold(next)
         // What it had to say about its end no longer counts: it isn't the one that is on.
         done.node.stop()
         done.node.volume = 1
@@ -680,7 +826,7 @@ final class Player {
             do {
                 guard let streams else { throw Streams.Refusal.offline }
                 let reader: StreamReader
-                if let ready = try? await found?.value { reader = ready } else { reader = try await streams.open(track) }
+                if let ready = try? await found?.value { reader = ready } else if let version = self?.versions[entry.id] { reader = try await streams.open(version: version) } else { reader = try await streams.open(track) }
                 guard let self, generation == self.generation else { return await reader.close() }
                 opening = nil
                 begin(entry.id, reader, at: seconds)
@@ -695,7 +841,8 @@ final class Player {
 
     private func begin(_ id: UUID, _ reader: StreamReader, at seconds: Double, after before: Task<Void, Never>? = nil) {
         let rate = reader.format.sampleRate, length = AVAudioFramePosition(reader.length), start = max(0, min(AVAudioFramePosition(seconds * rate), length - 1))
-        let voice = Voice(id, on: node, reader.format, gain: queue.entries.first { $0.id == id }.map { gain(of: library.current($0.track)) } ?? 1, start: start, length: length, nodeStart: 0, reader: reader)
+        let track = queue.entries.first { $0.id == id }.map { library.current($0.track) }
+        let voice = Voice(id, on: node, reader.format, track?.id ?? 0, gain: track.map(gain(of:)) ?? 1, own: versions[id] == nil ? track.map { own(of: $0, at: id) } ?? .unmeasured : .unmeasured, start: start, length: length, nodeStart: 0, reader: reader)
         connect(voice.format)
         sounding = voice
         about = reader.about
@@ -704,6 +851,30 @@ final class Player {
         enough = Self.toStart
         feed(voice, after: before)
         publish()
+    }
+
+    /// The version that plays in place of the song that is on.
+    var version: RemoteTrack? { queue.current.flatMap { versions[$0.id] } }
+
+    /// Another version of the song that is on, in its place and from where it is; nil is the song's own again (Android's playOtherVersion). Where it can't
+    /// be had this throws, and the song goes on as it was. Returns the place in seconds, or nil when another song had come on by then.
+    func play(version: RemoteTrack?, of track: Int64) async throws -> Double? {
+        guard let entry = queue.current, entry.track.id == track, let streams else { return nil }
+        let reader = if let version { try await streams.open(version: version) } else { try await streams.open(entry.track) }
+        guard queue.current?.id == entry.id else {
+            await reader.close()
+            return nil
+        }
+        let place = min(now(), max(0, Double(reader.length) / reader.format.sampleRate - 1))
+        versions[entry.id] = version
+        // It may have been recorded in another tuning.
+        if held?.id == entry.id { held = nil }
+        dropAhead()
+        discard()
+        begin(entry.id, reader, at: place)
+        if isPlaying, wake() { isBuffering = true; startTicking() }
+        publish()
+        return place
     }
 
     /// The same stream from another place. Whatever was fetching for it stops first: only one may read at a time.
@@ -759,6 +930,7 @@ final class Player {
 
     private func give(_ buffer: AVAudioPCMBuffer, of voice: Voice, isLast: Bool) {
         voice.given += AVAudioFramePosition(buffer.frameLength)
+        if isTuned, voice.own == .unmeasured, versions[voice.id] == nil { onSound?(voice.track, buffer) }
         guard isLast else { return voice.node.scheduleBuffer(buffer, completionHandler: nil) }
         let generation = generation
         voice.node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
@@ -777,13 +949,13 @@ final class Player {
         return Double(voice.nodeStart + voice.given - at) / rate
     }
 
-    private var hasEnough: Bool { sounding.map { $0.isWhole || left(in: $0) >= ready(enough) } ?? false }
+    private var hasEnough: Bool { sounding.map { !$0.isWaiting && ($0.isWhole || left(in: $0) >= ready(enough)) } ?? false }
 
     /// More has come in: a song that waited for it plays.
     private func goOn() {
         guard isPlaying, isBuffering, hasEnough else { return }
         guard wake() else { return publish() }
-        node.play()
+        sound()
         isBuffering = false
         hear(begins: true)
         misses = 0

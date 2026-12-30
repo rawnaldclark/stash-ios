@@ -96,8 +96,20 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 26. **Refresh or Accumulate (built).** Sync tab › History, under "Your playlists": for each service, whether a song that was removed from a playlist or from Liked Songs there goes here too. It starts with
     Accumulate, as on Android; before, the iPhone always removed it. A song that stays keeps its place. Once every service that counts is on Refresh, a sync also deletes downloads that no playlist or mix
     has any more, but never a liked song, one that was picked by hand, a file the listener added, or what plays now. Mixes keep their own Stack switch.
+27. **Tuning (built).** Settings › Audio & Quality › Output, and in the sheet with the speeds: everything that plays is brought to another concert pitch, from 392 to 494 Hz, at the same speed. Each song is
+    moved from the pitch it was recorded at, which is measured from its sound with Android's own method: while the phone charges, and as it plays. A song that nobody has measured waits up to 0.6 seconds for
+    a reading of twenty seconds of it, and holds what it began with to its end. While two songs fade into each other each keeps its own shift. The shift itself is Apple's time-pitch unit, where Android has
+    Signalsmith Stretch. Different: a song that streams is measured from its first minute, for its next play, and not from a piece fetched beforehand; what leaves Stash is measured only while the sheet is
+    open; and where two songs with different pitches of their own follow without a gap, the shift may change a few hundredths of a second beside the join.
+28. **Find a better match** (`StashKit/Versions.swift`, `App/Player/BetterMatch.swift`): the first row of the player's menu for a song that streams. It lists the
+   versions that YouTube Music's songs and videos have, with how far each is from the song's length, a listen to each on `RecapMusic`'s own engine, and a
+   search. A pick plays in the song's place from where it is (`Player.play(version:of:)`), for as long as that queue; the library keeps its match.
+29. **Songs to Review** (`StashKit/Review.swift`, `App/Downloads/Review.swift`): the songs that weren't found, and the downloads that were flagged as wrong in
+   the player. Resync looks for all of them again, a tap opens a search under one. The video that is picked stays with the song (`songs.picked`), for its download
+   and its stream. A flagged song's file is replaced in its place once the new one is here (`Downloads.swap`).
+   Not here: Android's "Find in FLAC" in the same dialog, and the search in the song's own album.
 
-Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
+Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.
 

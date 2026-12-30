@@ -42,6 +42,8 @@ shot dark-sync-mixes 6 -tab sync -accounts YES -connected YES -pretend YES -choo
 shot dark-sync-schedule 5 -tab sync -accounts YES -connected YES -sheet schedule
 shot dark-sync-history 5 -tab sync -accounts YES -connected YES -page history
 shot dark-downloads 5 -tab sync -accounts YES -connected YES -pretend slow -page downloads
+shot dark-review 8 -tab sync -accounts YES -connected YES -pretend slow -page review
+shot dark-review-find 9 -tab sync -accounts YES -connected YES -pretend slow -page review -ask find
 shot dark-downloads-history 5 -tab sync -accounts YES -connected YES -pretend slow -page downloads -list history
 shot dark-playlists 5 -tab library -chip playlists
 shot dark-playlist 5 -tab library -chip playlists -playlist 'Night Drive'
@@ -223,6 +225,10 @@ shot dark-player-sleep 6 -tab library -demo YES -sheet player -sleep 65
 shot dark-sleep 6 -tab library -demo YES -sheet player -sleep 65 -ask sleep
 shot dark-lyrics-sleep 6 -tab library -demo YES -sheet player -sleep 65 -lyrics words -reading YES
 shot dark-speed 6 -tab library -demo YES -sheet player -ask speed
+shot dark-speed-tuned 7 -tab library -demo YES -sheet player -ask speed -tuning 432
+shot dark-settings-tuning 6 -tab settings -page audio -sheet tuning
+shot dark-settings-tuning-custom 6 -tab settings -page audio -sheet tuning -tuning 431.5
+shot dark-better-match 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES -sheet player -ask match
 shot dark-sound 6 -tab library -demo YES -sheet player -ask sound -look bright
 shot dark-sound-off 6 -tab library -demo YES -sheet player -ask sound
 shot dark-player-buttons 6 -tab library -demo YES -online YES -sheet player -playerPins "(radio, lyrics, queue, save, sound)" -playerTitleButton speed -look bright

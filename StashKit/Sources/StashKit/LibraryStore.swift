@@ -53,6 +53,8 @@ public final class LibraryStore {
         loudnessSchema,
         orderSchema,
         blockedSchema,
+        tuningSchema,
+        reviewSchema,
     ]
 
     let db: Database

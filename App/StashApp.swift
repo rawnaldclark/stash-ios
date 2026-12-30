@@ -11,6 +11,9 @@ struct StashApp: App {
     @State private var sound: Sound
     @State private var crossfading: Crossfading
     @State private var evenness: Evenness
+    @State private var tuner: Tuner
+    @State private var match: BetterMatch
+    @State private var review: Review
     @State private var fullArt: FullArtChoice
     @State private var buttons: PlayerButtons
     @State private var theme: ThemeChoice
@@ -117,10 +120,21 @@ struct StashApp: App {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let evenness = Evenness(player: player, library: library)
         _evenness = State(initialValue: evenness)
+        let tuner = Tuner(player: player, library: library)
+        _tuner = State(initialValue: tuner)
+        #if DEBUG
+        let versions = DebugLaunch.versions() ?? .youTube(send: Downloads.plain)
+        #else
+        let versions = VersionSource.youTube(send: Downloads.plain)
+        #endif
+        _match = State(initialValue: BetterMatch(source: versions, player: player, library: library, streams: streams))
+        _review = State(initialValue: Review(source: versions, player: player, library: library, streams: streams, downloads: downloads))
+        streams.picked = { library.picked(for: $0) }
         let counted = library.onStart
         library.onStart = { track, seconds in
             counted(track, seconds)
             evenness.measureSoon(track)
+            tuner.measureSoon(track)
         }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
@@ -147,6 +161,7 @@ struct StashApp: App {
             arrived(song, track)
             lyrics.fetch(track)
             evenness.catchUp()
+            tuner.catchUp()
         }
         #if DEBUG
         let search = Search(catalog: DebugLaunch.catalog() ?? .youTube(send: Downloads.youTube))
@@ -218,6 +233,7 @@ struct StashApp: App {
             sound.read()
             crossfading.read()
             evenness.read()
+            tuner.read()
             fullArt.read()
             buttons.read()
             theme.read()
@@ -266,6 +282,7 @@ struct StashApp: App {
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
             evenness.open()
+            tuner.open()
             readSettings()
             autoBackups.read()
             player.restore()
@@ -274,6 +291,7 @@ struct StashApp: App {
         AutoSync.register(sync, downloads) {
             await autoBackups.saveIfDue()
             await evenness.finish()
+            await tuner.finish()
         }
     }
 
@@ -288,6 +306,9 @@ struct StashApp: App {
                 .environment(sound)
                 .environment(crossfading)
                 .environment(evenness)
+                .environment(tuner)
+                .environment(match)
+                .environment(review)
                 .environment(fullArt)
                 .environment(buttons)
                 .environment(links)
@@ -324,6 +345,7 @@ struct StashApp: App {
                         Task { await scrobbling.comeBack() }
                         Task { await listening.findGenres(unasked: true) }
                         evenness.catchUp()
+                        tuner.catchUp()
                         Task {
                             // After what the first screen needs.
                             try? await Task.sleep(for: .seconds(5))
@@ -534,6 +556,19 @@ enum DebugLaunch {
                 })
             })
         }
+    }
+
+    /// Made-up versions of whatever is on: no screenshot and no test may ask the real YouTube.
+    static func versions() -> VersionSource? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        func made(_ n: Int, _ words: String, _ label: String, _ by: String, _ seconds: Int, isSong: Bool) -> SongVersion {
+            SongVersion(song: RemoteTrack(id: "pretendver\(n)", title: words + label, artists: [by], artURL: PretendService.art(n * 7), durationMs: seconds * 1000), isSong: isSong)
+        }
+        return VersionSource(songs: { words in
+            [made(1, words, "", "Marlow Vane", 187, isSong: true), made(2, words, " (Live)", "Marlow Vane", 251, isSong: true), made(3, words, " (Acoustic)", "Ines Okoro", 204, isSong: true)]
+        }, videos: { words in
+            [made(4, words, " (Official Video)", "Marlow Vane", 233, isSong: false), made(5, words, " full album version", "Slow Uploads", 0, isSong: false)]
+        })
     }
 
     /// `-moods YES`: made-up moods and genres. Without it there are none: no screenshot and no test may ask the real YouTube.
