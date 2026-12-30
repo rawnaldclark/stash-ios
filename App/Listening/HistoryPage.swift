@@ -181,11 +181,9 @@ struct HistoryPage: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { Task { await list?.remove(day: day) } }
         } message: { day in
-            Text((list?.counts[day].map { "Its \(HeardWords.count($0.plays, "play")) leave this phone's listening history. " } ?? "") + Self.kept)
+            Text((list?.counts[day].map { "Its \(HeardWords.count($0.plays, "play")) leave this phone's listening history. " } ?? "") + Listening.kept)
         }
     }
-
-    static let kept = "This doesn't remove anything already sent to Last.fm, ListenBrainz or YouTube Music."
 
     private func jump(to day: Day, _ scroll: ScrollViewProxy) async {
         guard let list else { return }
@@ -337,28 +335,13 @@ struct ForgetButton: View {
     var body: some View { Button("Remove from history", systemImage: "minus.circle", action: action) }
 }
 
-/// Jump to a day: a month at a time, each day filled the deeper the more was heard (Android's ListeningCalendarSheet).
+/// Jump to a day: a month at a time, each day the darker the more was heard on it (Android's calendar sheet).
 struct DayPicker: View {
     let counts: [Day: DayCount]
     let today: Day
     let pick: (Day) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
-    @State private var month = 0
-
-    private let calendar = Calendar.current
-
-    /// Every month from the first play's to this one, by its first day.
-    static func months(from first: Day, to today: Day, _ calendar: Calendar) -> [Day] {
-        func start(_ day: Day) -> Date { calendar.dateInterval(of: .month, for: calendar.noon(of: day))?.start ?? calendar.noon(of: day) }
-        var months: [Day] = [], at = start(min(first, today))
-        while at <= start(today) {
-            months.append(calendar.day(of: at))
-            guard let next = calendar.date(byAdding: .month, value: 1, to: at) else { break }
-            at = next
-        }
-        return months
-    }
 
     /// A day's level by the quarters of this listener's own days, so that a light listener's busy day still reads as busy.
     static func level(_ plays: Int, _ sorted: [Int]) -> Int {
@@ -367,7 +350,85 @@ struct DayPicker: View {
     }
 
     var body: some View {
-        let months = Self.months(from: counts.keys.min() ?? today, to: today, calendar), at = min(month, months.count - 1), first = months[months.count - 1 - at]
+        let sorted = counts.values.map(\.plays).filter { $0 > 0 }.sorted()
+        VStack(spacing: 12) {
+            MonthPages(counts: counts, today: today) { day in
+                let plays = counts[day]?.plays ?? 0, level = Self.level(plays, sorted)
+                DayCell(day: day, today: today, plays: plays, fill: album.accent.opacity(Self.fill[level]), ink: level == 0 ? Color(palette.textTertiary) : level > 2 ? album.onAccent : Color(palette.text), isStrong: level > 0) { pick(day) }
+                    .disabled(plays == 0)
+            }
+            HStack(spacing: 4) {
+                Text("Tap a day to jump to it").stashFont(.bodySmall)
+                Spacer(minLength: 8)
+                Text("Less")
+                ForEach(1..<5) { RoundedRectangle(cornerRadius: 3).fill(album.accent.opacity(Self.fill[$0])).frame(width: 12, height: 12) }
+                Text("More")
+            }
+            .font(.custom("Inter-Medium", size: 11, relativeTo: .caption2))
+            .foregroundStyle(Color(palette.textTertiary))
+        }
+        .calendarSheet(height: 520)
+    }
+
+    private static let fill = [0, 0.22, 0.42, 0.70, 1]
+}
+
+/// The days to clear: one tap is one day, a second one ends the range, and a third begins again (Android's ClearRangePicker).
+struct DaysPicker: View {
+    let counts: [Day: DayCount]
+    let today: Day
+    let pick: (ClosedRange<Day>) -> Void
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+    @Environment(\.dismiss) private var dismiss
+    @State private var picked: ClosedRange<Day>?
+
+    /// What is picked after a tap on [day].
+    static func picked(_ now: ClosedRange<Day>?, _ day: Day) -> ClosedRange<Day> {
+        guard let now, now.count == 1, day > now.lowerBound else { return day...day }
+        return now.lowerBound...day
+    }
+
+    var body: some View {
+        let first = counts.keys.min() ?? today
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Days to clear").stashFont(.label).foregroundStyle(Color(palette.textSecondary)).accessibilityAddTraits(.isHeader)
+                Text(picked.map { HeardWords.span($0, today: today) } ?? "Pick the first and last day").stashFont(.titleSmall)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MonthPages(counts: counts, today: today) { day in
+                let isIn = picked?.contains(day) == true, isEnd = day == picked?.lowerBound || day == picked?.upperBound
+                DayCell(day: day, today: today, plays: counts[day]?.plays ?? 0, fill: isEnd ? album.accent : isIn ? album.accent.opacity(0.28) : .clear, ink: isEnd ? album.onAccent : Color(day < first || day > today ? palette.textTertiary : palette.text),
+                        isStrong: isIn) { picked = Self.picked(picked, day) }
+                    .disabled(day < first || day > today)
+                    .accessibilityAddTraits(isIn ? .isSelected : [])
+            }
+            HStack(spacing: 24) {
+                Spacer(minLength: 0)
+                Button("Cancel") { dismiss() }.foregroundStyle(Color(palette.textSecondary))
+                Button("Next") { if let picked { pick(picked) } }.foregroundStyle(album.ink).disabled(picked == nil).opacity(picked == nil ? 0.5 : 1)
+            }
+            .stashFont(.bodyStrong)
+            .frame(minHeight: 44)
+        }
+        .calendarSheet(height: 600)
+    }
+}
+
+/// A month at a time, from the first play's to this one, with the plays it had.
+private struct MonthPages<Cell: View>: View {
+    let counts: [Day: DayCount]
+    let today: Day
+    @ViewBuilder let cell: (Day) -> Cell
+    @Environment(\.palette) private var palette
+    /// How many months back.
+    @State private var month = 0
+
+    private let calendar = Calendar.current
+
+    var body: some View {
+        let months = Days.months(from: counts.keys.min() ?? today, to: today, calendar), at = min(month, months.count - 1), first = months[months.count - 1 - at]
         let length = calendar.range(of: .day, in: .month, for: calendar.noon(of: first))?.count ?? 30, plays = (first..<first + length).reduce(0) { $0 + (counts[$1]?.plays ?? 0) }
         VStack(spacing: 12) {
             HStack {
@@ -380,31 +441,12 @@ struct DayPicker: View {
                 IconButton("chevron.right", "Next month", size: 17) { month = at - 1 }.disabled(at == 0).opacity(at == 0 ? 0.35 : 1)
             }
             grid(first, length)
-            HStack(spacing: 4) {
-                Text("Tap a day to jump to it").stashFont(.bodySmall)
-                Spacer(minLength: 8)
-                Text("Less")
-                ForEach(1..<5) { RoundedRectangle(cornerRadius: 3).fill(album.accent.opacity(Self.fill[$0])).frame(width: 12, height: 12) }
-                Text("More")
-            }
-            .font(.custom("Inter-Medium", size: 11, relativeTo: .caption2))
-            .foregroundStyle(Color(palette.textTertiary))
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(Color(palette.text))
-        .presentationDetents([.height(520), .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(palette.elevated))
     }
-
-    private static let fill = [0, 0.22, 0.42, 0.70, 1]
 
     /// Always six weeks, so that the sheet keeps its height from month to month.
     private func grid(_ first: Day, _ length: Int) -> some View {
-        let sorted = counts.values.map(\.plays).filter { $0 > 0 }.sorted(), lead = (calendar.component(.weekday, from: calendar.noon(of: first)) - calendar.firstWeekday + 7) % 7
-        let names = calendar.veryShortStandaloneWeekdaySymbols
+        let lead = (calendar.component(.weekday, from: calendar.noon(of: first)) - calendar.firstWeekday + 7) % 7, names = calendar.veryShortStandaloneWeekdaySymbols
         return VStack(spacing: 4) {
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { Text(names[($0 + calendar.firstWeekday - 1) % 7]).font(.custom("Inter-Medium", size: 11, relativeTo: .caption2)).foregroundStyle(Color(palette.textTertiary)).frame(maxWidth: .infinity) }
@@ -414,24 +456,49 @@ struct DayPicker: View {
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { column in
                         let n = week * 7 + column - lead
-                        Group { if (0..<length).contains(n) { cell(first + n, n + 1, sorted) } else { Color.clear } }.frame(maxWidth: .infinity).frame(height: 44)
+                        Group { if (0..<length).contains(n) { cell(first + n) } else { Color.clear } }.frame(maxWidth: .infinity).frame(height: 44)
                     }
                 }
             }
         }
     }
+}
 
-    private func cell(_ day: Day, _ number: Int, _ sorted: [Int]) -> some View {
-        let plays = counts[day]?.plays ?? 0, level = Self.level(plays, sorted)
-        return Button { pick(day) } label: {
-            Text("\(number)").stashFont(level > 0 ? .bodyStrong : .body).foregroundStyle(level == 0 ? Color(palette.textTertiary) : level > 2 ? album.onAccent : Color(palette.text)).minimumScaleFactor(0.6).lineLimit(1)
+/// One day of a month: today has a ring.
+private struct DayCell: View {
+    let day, today: Day
+    let plays: Int
+    let fill, ink: Color
+    let isStrong: Bool
+    let tap: () -> Void
+    @Environment(\.album) private var album
+
+    var body: some View {
+        Button(action: tap) {
+            Text("\(Calendar.current.component(.day, from: Calendar.current.noon(of: day)))").stashFont(isStrong ? .bodyStrong : .body).foregroundStyle(ink).minimumScaleFactor(0.6).lineLimit(1)
                 .frame(width: 38, height: 38)
-                .background(album.accent.opacity(Self.fill[level]), in: Circle())
+                .background(fill, in: Circle())
                 .overlay { if day == today { Circle().strokeBorder(album.ink, lineWidth: 1.5) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(plays == 0)
-        .accessibilityLabel("\(HeardWords.date(day, today: today, calendar)), \(plays == 0 ? "no listens" : HeardWords.count(plays, "play"))")
+        .accessibilityLabel("\(HeardWords.date(day, today: today)), \(plays == 0 ? "no listens" : HeardWords.count(plays, "play"))")
     }
 }
+
+private struct CalendarSheet: ViewModifier {
+    let height: CGFloat
+    @Environment(\.palette) private var palette
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .foregroundStyle(Color(palette.text))
+            .presentationDetents([.height(height), .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color(palette.elevated))
+    }
+}
+
+private extension View { func calendarSheet(height: CGFloat) -> some View { modifier(CalendarSheet(height: height)) } }

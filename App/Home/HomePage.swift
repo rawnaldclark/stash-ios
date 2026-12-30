@@ -17,7 +17,7 @@ struct HomePage: View {
     @State private var openedMix: Mix?
     @State private var all: MixRail?
     @State private var building: Building?
-    @State private var place: Listening.Place?
+    @State private var place = Listening.Place.asked
     /// The mix builder's screen, on a mix or on none.
     private struct Building: Identifiable { let mix: Mix?; var id: Int64 { mix?.id ?? 0 } }
 

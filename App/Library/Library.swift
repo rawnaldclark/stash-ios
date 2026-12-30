@@ -136,6 +136,16 @@ final class Library {
         return play
     }
 
+    /// Plays have gone out of the history: how often each song was played is read again.
+    func countAgain() {
+        guard let store else { return }
+        if let now = try? store.tracks(), now != tracks { tracks = now }
+        let played = streams.filter { $0.playCount > 0 }.compactMap { $0.stream?.id }
+        guard !played.isEmpty, let found = try? store.streams(played) else { return }
+        let counts = Dictionary(found.map { ($0.id, $0.playCount) }, uniquingKeysWith: { a, _ in a })
+        show(streams: streams.map { var song = $0; song.playCount = counts[song.id] ?? song.playCount; return song })
+    }
+
     /// How long that play has lasted by now.
     func setHeard(_ listen: Listen, of play: Int64) { change { try $0.setHeard(listen.heard, of: play) } }
 

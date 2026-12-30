@@ -124,6 +124,12 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(Days.calendar(some, today - 6...today, calendar)[0].compactMap { $0 }.count, 7)
     }
 
+    func testEveryMonthSinceTheFirstPlay() {
+        // October 31 to December 30, and only this month.
+        XCTAssertEqual(Days.months(from: today - 60, to: today, calendar), [today - 90, today - 59, today - 29])
+        XCTAssertEqual(Days.months(from: today + 3, to: today, calendar), [today - 29])
+    }
+
     func testAgainstTheTimeBefore() {
         // 14 days: the first half 10 a day, the second 15, and today only 1.
         let some = (1...14).map { DayCount(today - $0, plays: 1, ms: $0 <= 7 ? 15 : 10) } + [DayCount(today, plays: 1, ms: 1)]
@@ -173,9 +179,27 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(try store.plays(on: today - 1).map(\.id), [ids[2], ids[3]])
 
         try store.removePlay(ids[0])
-        XCTAssertEqual(try store.removePlays(on: today - 1), 2)
+        XCTAssertEqual(try store.removePlays(in: today - 1...today - 1), 2)
         XCTAssertEqual(try store.history().map(\.id), [ids[1], ids[5], ids[4], ids[6]])
-        XCTAssertEqual(try store.tracks().map(\.playCount).reduce(0, +), 7, "how often a song was played stays")
+    }
+
+    func testASongsNumberForgetsWhatIsTakenOut() throws {
+        // A was played three times before plays had a date.
+        let a = try own("A"), song = try XCTUnwrap(try store.file([RemoteTrack(id: "x", title: "S", artists: ["Sam"], album: "", artURL: nil, durationMs: 200_000)], from: "youtubeMusic").first)
+        for _ in 0..<3 { try store.countPlay(a.id) }
+        let s = Track(streaming: song)
+        func counts() throws -> [Int] { [try store.tracks().first { $0.id == a.id }?.playCount ?? -1, try store.streams([song.id]).first?.playCount ?? -1] }
+        for day in 0..<4 { try play(a, today - day); try play(s, today - day) }
+        let last = try play(s, today, 13)
+        XCTAssertEqual(try counts(), [7, 5])
+        try store.removePlay(last)
+        XCTAssertEqual(try counts(), [7, 4])
+        XCTAssertEqual(try store.removePlays(in: today - 2...today - 1), 4)
+        XCTAssertEqual(try counts(), [5, 2])
+        XCTAssertEqual(try store.removePlays(in: today - 90...today - 60), 0)
+        XCTAssertEqual(try store.removeAllPlays(), 4)
+        XCTAssertEqual(try counts(), [0, 0], "nothing was ever played")
+        XCTAssertNil(try store.firstDay())
     }
 
     func testTheWords() {
@@ -185,6 +209,7 @@ final class HeardTests: XCTestCase {
         calendar.locale = Locale(identifier: "en_US")
         XCTAssertEqual([0, 1, 4, 400].map { HeardWords.day(today - $0, today: today, calendar) }, ["Today", "Yesterday", "Sat, Dec 26", "Tue, Nov 25, 2025"])
         XCTAssertEqual(HeardWords.span(today - 6...today, today: today, calendar), "Dec 24 – Dec 30")
+        XCTAssertEqual(HeardWords.longDate(today, calendar), "Dec 30, 2026")
         XCTAssertEqual(HeardWords.span(today - 364...today, today: today, calendar), "Dec 31, 2025 – Dec 30, 2026")
         XCTAssertEqual(HeardWords.span(today...today, today: today, calendar), "Dec 30")
         XCTAssertEqual(HeardWords.month(today, calendar), "December 2026")
@@ -234,7 +259,8 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(from.map(\.day), [today - 5, today - 6, today - 7, today - 20])
         let nothing = try await reader.history(from: today - 30, "")
         XCTAssertTrue(nothing.isEmpty)
-        try await reader.removeAll()
+        let removed = try await reader.removeAll()
+        XCTAssertGreaterThan(removed, 0)
         let gone = try await reader.glance(today: today, calendar)
         XCTAssertNil(gone)
     }

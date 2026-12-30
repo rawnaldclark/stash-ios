@@ -208,6 +208,7 @@ struct StashApp: App {
                 #if DEBUG
                 .task {
                     await DebugLaunch.run(library, player, sync)
+                    await DebugLaunch.heard(library, listening)
                     // `-radio YES`: a station from the song playing. `-radio sheet`: the sheet it is started on.
                     guard let how = UserDefaults.standard.string(forKey: "radio"), let track = player.current else { return }
                     if how == "YES" { _ = await stations.start([.song(track)], keepsPlaying: true) } else { stations.show(.song(track), keepsPlaying: true) }
@@ -411,6 +412,25 @@ enum DebugLaunch {
         // `-metered YES`: the phone is on mobile data.
         if UserDefaults.standard.bool(forKey: "metered") { downloads.changed(to: .metered) }
         return downloads
+    }
+
+    /// `-heard YES`: what was played in the last 130 days, made up, and the same each time.
+    static func heard(_ library: Library, _ listening: Listening) async {
+        await listening.load()
+        guard UserDefaults.standard.bool(forKey: "heard"), listening.glance == nil, !library.tracks.isEmpty else { return }
+        let songs = library.tracks.sorted { $0.title < $1.title }, now = Date(), midnight = Calendar.current.startOfDay(for: now), told = library.onPlay
+        library.onPlay = {}
+        for day in (0..<130).reversed() {
+            for n in 0..<[4, 7, 3, 0, 11, 6, 9][(day + day / 9) % 7] {
+                let track = songs[(day * 3 + n * n) % (n % 2 == 0 ? min(3, songs.count) : songs.count)], length = Double(track.durationMs) / 1000
+                let at = day == 0 ? now.addingTimeInterval(-600 * Double(n + 1)) : midnight.addingTimeInterval(-86_400 * Double(day) + 3600 * Double([8, 12, 18, 17, 21, 22][(day + n) % 6]) + 240 * Double(n))
+                var listen = Listen(track, length: length, at: at)
+                _ = listen.sounded(length * (n % 4 == 3 ? 0.6 : 1))
+                _ = library.add(listen)
+            }
+        }
+        library.onPlay = told
+        listening.changed()
     }
 
     private static func pretendSync(_ sync: SyncModel) async {

@@ -4,11 +4,14 @@ import SwiftUI
 struct StoragePage: View {
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
+    @Environment(Listening.self) private var listening
+    @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     /// Nil until it has been counted.
     @State private var used: Int?
     @State private var clearing = false
+    @State private var history = UserDefaults.standard.string(forKey: "sheet") == "history"
     /// The slider while a finger is on it.
     @State private var dragged: Double?
 
@@ -27,6 +30,23 @@ struct StoragePage: View {
                         SettingsLabel("Discovery")
                         SettingsToggleRow("Stash Mixes (beta)", mixes.isOn ? "Daily Discover and your own mixes refresh on their own" : "Mixes hidden; no new songs are looked for", $mixes.isOn).glassCard()
                     }
+                    SettingsLabel("Library")
+                    Button { history = true } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Listening history").stashFont(.body)
+                                note(listening.isPaused ? "Paused: new listens aren't saved" : "Pause or clear what this phone remembers")
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(15)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .glassCard()
                     SettingsLabel("Song cache")
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -77,6 +97,7 @@ struct StoragePage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task { await count() }
+        .sheet(isPresented: $history) { HistorySheet().followsAlbum(of: player).stashTheme() }
         .alert("Clear cache?", isPresented: $clearing) {
             Button("Cancel", role: .cancel) {}
             Button("Clear", role: .destructive) {

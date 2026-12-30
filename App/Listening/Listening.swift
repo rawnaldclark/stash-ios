@@ -16,7 +16,19 @@ final class Listening {
     /// Settings › Library & Storage: nothing that plays is kept, and nothing is sent to Last.fm or ListenBrainz.
     var isPaused: Bool { didSet { defaults.set(isPaused, forKey: "historyPaused") } }
     /// Which page of its own a tap on Home opens.
-    enum Place: Hashable { case numbers(Span), top(TopPage.Kind, Span), history(Day?), group(SongGroup) }
+    enum Place: Hashable {
+        case numbers(Span), top(TopPage.Kind, Span), history(Day?), group(SongGroup)
+
+        /// `-page numbers`, `top` or `plays`: what a screenshot wants to see.
+        static var asked: Place? {
+            switch UserDefaults.standard.string(forKey: "page") {
+            case "numbers": .numbers(.quarter)
+            case "top": .top(TopPage.Kind(rawValue: UserDefaults.standard.string(forKey: "list") ?? "") ?? .songs, .month)
+            case "plays": .history(nil)
+            default: nil
+            }
+        }
+    }
 
     /// How many covers Home's rail has.
     private static let railLimit = 12
@@ -72,25 +84,20 @@ final class Listening {
 
     // MARK: Taking out
 
-    func remove(_ play: Play) async {
-        guard await ask({ reader, _ in try await reader.remove(play.id) }) != nil else { return library.message = Self.failed }
-        library.message = "Removed from history"
+    func remove(_ play: Play) async { await take("Removed from history") { try await $0.remove(play.id); return 1 } }
+    func remove(day: Day) async { await take { try await $0.remove(day...day) } }
+    /// Settings: some days, or everything there is with nil.
+    func clear(_ days: ClosedRange<Day>?) async { await take { if let days { try await $0.remove(days) } else { try await $0.removeAll() } } }
+
+    /// Only this phone's own copy goes, and with it these plays in the songs' numbers.
+    private func take(_ words: String? = nil, _ work: @Sendable (ListeningReader) async throws -> Int) async {
+        guard let plays = await ask({ reader, _ in try await work(reader) }) else { return library.message = "Couldn't clear your history. Try again." }
+        library.message = plays == 0 ? "Nothing to clear" : words ?? "Cleared \(HeardWords.count(plays, "play"))"
+        library.countAgain()
         changed()
     }
 
-    func remove(day: Day) async {
-        guard let plays = await ask({ reader, _ in try await reader.remove(day: day) }) else { return library.message = Self.failed }
-        library.message = "Removed \(HeardWords.count(plays, "play"))"
-        changed()
-    }
-
-    func removeAll() async {
-        guard await ask({ reader, _ in try await reader.removeAll() }) != nil else { return library.message = Self.failed }
-        library.message = "Listening history cleared"
-        changed()
-    }
-
-    private static let failed = "Couldn't clear your history. Try again."
+    nonisolated static let kept = "This doesn't remove anything already sent to Last.fm or ListenBrainz."
 
     // MARK: Playing
 

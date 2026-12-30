@@ -103,6 +103,18 @@ public enum Days {
     public struct Streak: Equatable, Sendable { public let days: ClosedRange<Day>; public var length: Int { days.count } }
     /// One bar of the chart.
     public struct Bar: Equatable, Sendable { public let days: ClosedRange<Day>, ms: Int }
+    /// Every month from the first play's to this one, by its first day.
+    public static func months(from first: Day, to today: Day, _ calendar: Calendar = .current) -> [Day] {
+        func start(_ day: Day) -> Date { calendar.dateInterval(of: .month, for: calendar.noon(of: day))?.start ?? calendar.noon(of: day) }
+        var months: [Day] = [], at = start(min(first, today))
+        while at <= start(today) {
+            months.append(calendar.day(of: at))
+            guard let next = calendar.date(byAdding: .month, value: 1, to: at) else { break }
+            at = next
+        }
+        return months
+    }
+
     /// What one bar is.
     public enum Step: Sendable { case day, week, month }
     /// A square of the calendar: 0 is no play, 4 as many as on the busiest day.
@@ -286,15 +298,30 @@ public extension LibraryStore {
     }
 
     /// Takes one play out of the history. What was sent to Last.fm or ListenBrainz stays there.
-    func removePlay(_ id: Int64) throws { try db.run("DELETE FROM plays WHERE id = ?", [.int(id)]) }
+    func removePlay(_ id: Int64) throws { _ = try removePlays("p.id = ?", [.int(id)]) }
 
-    func removeAllPlays() throws { try db.run("DELETE FROM plays") }
+    /// Takes whole days out, and says how many plays that were.
+    func removePlays(in days: ClosedRange<Day>) throws -> Int { try removePlays("p.local_day BETWEEN ? AND ?", [.int(Int64(days.lowerBound)), .int(Int64(days.upperBound))]) }
 
-    /// Takes a whole day out, and says how many plays that were.
-    func removePlays(on day: Day) throws -> Int {
+    /// The songs' numbers forget these plays too, as on Android. What was counted before plays had a date stays.
+    private func removePlays(_ which: String, _ values: [Database.Value]) throws -> Int {
         try db.transaction {
-            let all = try db.query("SELECT COUNT(*) FROM plays WHERE local_day = ?", [.int(Int64(day))]) { Int($0.int(0)) }.first ?? 0
-            try db.run("DELETE FROM plays WHERE local_day = ?", [.int(Int64(day))])
+            let songs = try db.query("SELECT COALESCE(s.track_id, p.track_id, -p.song_id), COUNT(*) FROM plays p LEFT JOIN songs s ON s.id = p.song_id WHERE \(which) GROUP BY 1", values) { ($0.real(0), $0.int(1)) }
+            for (song, plays) in songs {
+                guard let song = song.map({ Int64($0) }) else { continue }
+                try db.run("UPDATE \(song > 0 ? "tracks" : "songs") SET play_count = MAX(0, play_count - ?) WHERE id = ?", [.int(plays), .int(abs(song))])
+            }
+            try db.run("DELETE FROM plays WHERE id IN (SELECT p.id FROM plays p WHERE \(which))", values)
+            return songs.reduce(0) { $0 + Int($1.1) }
+        }
+    }
+
+    /// Nothing was ever played: not even what was counted before plays had a date.
+    func removeAllPlays() throws -> Int {
+        try db.transaction {
+            let all = try db.query("SELECT COUNT(*) FROM plays") { Int($0.int(0)) }.first ?? 0
+            try db.run("DELETE FROM plays")
+            for table in ["tracks", "songs", "lost"] { try db.run("UPDATE \(table) SET play_count = 0 WHERE play_count > 0") }
             return all
         }
     }

@@ -107,7 +107,7 @@ extension View {
 }
 
 /// A line about what just happened; a tap or four seconds puts it away.
-private struct Notice: View {
+struct Notice: View {
     let message: String
     let dismiss: () -> Void
     @Environment(\.palette) private var palette

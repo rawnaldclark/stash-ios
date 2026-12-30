@@ -83,9 +83,9 @@ public actor ListeningReader {
     }
     public func plays(on day: Day) throws -> [Play] { try store.plays(on: day) }
     public func remove(_ play: Int64) throws { try store.removePlay(play) }
-    public func remove(day: Day) throws -> Int { try store.removePlays(on: day) }
+    public func remove(_ days: ClosedRange<Day>) throws -> Int { try store.removePlays(in: days) }
     /// Takes the whole history out.
-    public func removeAll() throws { try store.removeAllPlays() }
+    public func removeAll() throws -> Int { try store.removeAllPlays() }
 }
 
 /// How Your listening says it: Android's ListeningLabels.
@@ -123,6 +123,8 @@ public enum HeardWords {
     public static func date(_ day: Day, today: Day, _ calendar: Calendar = .current) -> String { date(day, year(day, calendar) == year(today, calendar) ? "EEE, MMM d" : "EEE, MMM d, yyyy", calendar) }
     /// "Today", "Yesterday", or the date.
     public static func day(_ day: Day, today: Day, _ calendar: Calendar = .current) -> String { day == today ? "Today" : day == today - 1 ? "Yesterday" : date(day, today: today, calendar) }
+    /// "Oct 11, 2026".
+    public static func longDate(_ day: Day, _ calendar: Calendar = .current) -> String { date(day, "MMM d, yyyy", calendar) }
     /// "Oct 11", with the year when it isn't this one.
     public static func shortDate(_ day: Day, today: Day, _ calendar: Calendar = .current) -> String { date(day, year(day, calendar) == year(today, calendar) ? "MMM d" : "MMM d, yyyy", calendar) }
     /// "October 2026".
