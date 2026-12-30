@@ -34,7 +34,7 @@ struct SessionSheets: View {
 }
 
 /// The wide button at a sheet's foot.
-private struct WideButton: View {
+private struct SessionButton: View {
     let title: String
     var icon: String?
     var isStrong = true
@@ -44,10 +44,10 @@ private struct WideButton: View {
     @Environment(\.album) private var album
 
     var body: some View {
-        Button(action: action) { WideLabel(title: title, icon: icon, isStrong: isStrong, isBusy: isBusy) }.buttonStyle(Pressed()).disabled(isBusy)
+        Button(action: action) { SessionButtonLabel(title: title, icon: icon, isStrong: isStrong, isBusy: isBusy) }.buttonStyle(Pressed()).disabled(isBusy)
     }
 }
-private struct WideLabel: View {
+private struct SessionButtonLabel: View {
     let title: String
     var icon: String?
     var isStrong = true
@@ -108,7 +108,7 @@ private struct StartSheet: View {
                 .padding(.top, 16)
                 SessionField(title: "Show my name as", text: $name).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done).disabled(isBusy).padding(.top, 14)
                 if let trouble = sessions.trouble { Text(verbatim: trouble).stashFont(.body).foregroundStyle(Color(Palette.error)).padding(.top, 10) }
-                WideButton(title: "Start", isBusy: isBusy) {
+                SessionButton(title: "Start", isBusy: isBusy) {
                     sessions.name = name
                     sessions.start()
                 }
@@ -190,11 +190,11 @@ private struct InviteSheet: View {
                     .accessibilityLabel(room.code.map(String.init).joined(separator: " "))
                 Text("Scan it with a camera, or type the code in Stash.").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).padding(.top, 2)
                 HStack(spacing: 10) {
-                    WideButton(title: isCopied ? "Link copied" : "Copy link", icon: isCopied ? "checkmark" : "doc.on.doc", isStrong: false) {
+                    SessionButton(title: isCopied ? "Link copied" : "Copy link", icon: isCopied ? "checkmark" : "doc.on.doc", isStrong: false) {
                         UIPasteboard.general.string = room.link
                         isCopied = true
                     }
-                    ShareLink(item: "Listen with me on Stash: \(room.link)") { WideLabel(title: "Share", icon: "square.and.arrow.up") }.buttonStyle(Pressed())
+                    ShareLink(item: "Listen with me on Stash: \(room.link)") { SessionButtonLabel(title: "Share", icon: "square.and.arrow.up") }.buttonStyle(Pressed())
                 }
                 .padding(.top, 20)
             }
