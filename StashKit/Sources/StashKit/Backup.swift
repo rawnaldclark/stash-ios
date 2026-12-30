@@ -50,7 +50,7 @@ public enum Backup {
     // MARK: Making one
 
     /// Kept elsewhere, looked up again by itself, or nobody else's business.
-    private static let leftOut = ["accounts", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "sync_runs", "loves", "lyrics", "song_tags", "artist_genres", "skips", "finds", "mix_songs", "lost"]
+    private static let leftOut = ["accounts", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "sync_runs", "loves", "service_likes", "lyrics", "song_tags", "artist_genres", "skips", "finds", "mix_songs", "lost"]
 
     /// Writes one to [file]. [settings]: a property list. The library stays open for everything else meanwhile.
     public static func write(_ part: Part, of library: String, settings: Data?, to file: URL, at date: Date) throws {
@@ -154,7 +154,7 @@ extension LibraryStore {
             if replacing {
                 // Their links stay up: the backup may well have the same ones.
                 try db.run("UPDATE shared_mixes SET is_mine = 0")
-                for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "songs", "blocked"] { try db.run("DELETE FROM \(table)") }
+                for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "service_likes", "songs", "blocked"] { try db.run("DELETE FROM \(table)") }
                 try db.run("UPDATE tracks SET liked_at = NULL, play_count = 0")
             }
 
