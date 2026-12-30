@@ -291,7 +291,8 @@ final class DownloadsTests: XCTestCase {
         let streams = Streams(source: nil, defaults: defaults, watchesNetwork: false)
         let source = VersionSource(songs: { words in
             words.contains("Song b") ? [] : [SongVersion(song: RemoteTrack(id: "right", title: "Song a", artists: ["Ann"], durationMs: 12_500), isSong: true)]
-        }, videos: { _ in [SongVersion(song: RemoteTrack(id: "video", title: "Bob - Song b (live)", artists: ["Bob"], durationMs: 13_000), isSong: false)] })
+        }, videos: { _ in [SongVersion(song: RemoteTrack(id: "video", title: "Bob - Song b (live)", artists: ["Bob"], durationMs: 13_000), isSong: false)] },
+        album: { song in song.album.isEmpty ? [] : [SongVersion(song: RemoteTrack(id: "on " + song.album, title: song.title, artists: [song.artist]), isSong: true)] })
         return Review(source: source, player: Player(library: library, streams: streams), library: library, streams: streams, downloads: downloads)
     }
 
@@ -335,6 +336,9 @@ final class DownloadsTests: XCTestCase {
         library.toggleLike(track)
         library.flag(track)
         XCTAssertEqual(review.flagged.map(\.title), ["Song a"])
+        review.resync()
+        try await wait(for: "the search") { !review.isResyncing }
+        XCTAssertEqual(review.offers.values.map(\.id), [track.album.isEmpty ? "right" : "on " + track.album], "its own album is looked at first")
         // It can't be had: the old file stays, and the song stays on the list.
         await net.fail("right", [SoundProblem.botCheck])
         await downloads.swap(track, for: version)

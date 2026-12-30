@@ -34,6 +34,10 @@ final class Review {
             }
         }
         var words: String { YouTubeSound.words(for: title, by: artist) }
+        /// The album to look on first. A song that wasn't found was looked for there already.
+        var onAlbum: PageSong? {
+            if case .flagged(let track) = self, !track.album.isEmpty { PageSong(track.title, by: track.artist, album: track.album) } else { nil }
+        }
     }
 
     /// The versions that Resync offers, by item.
@@ -63,12 +67,14 @@ final class Review {
 
     // MARK: Resync
 
+    private struct Ask: Sendable { let id, words, title, artist: String, length: Int, wrong: String?, onAlbum: PageSong? }
+
     /// Looks for every song again, four at a time.
     func resync() {
         resyncing?.cancel()
         let asks = all.map { item in
             let wrong: String? = if case .flagged(let track) = item { library.video(of: track) } else { nil }
-            return (id: item.id, words: item.words, title: item.title, artist: item.artist, length: item.length, wrong: wrong)
+            return Ask(id: item.id, words: item.words, title: item.title, artist: item.artist, length: item.length, wrong: wrong, onAlbum: item.onAlbum)
         }
         guard !asks.isEmpty else { return }
         (offers, isResyncing, progress) = ([:], true, "0 of \(asks.count)")
@@ -78,7 +84,7 @@ final class Review {
                 while done < asks.count {
                     while next < asks.count, next - done < 4 {
                         let ask = asks[next]
-                        group.addTask { (ask.id, await Self.best(source, ask.words, ask.title, ask.artist, ask.length, but: ask.wrong)) }
+                        group.addTask { (ask.id, await Self.best(source, ask)) }
                         next += 1
                     }
                     guard let (id, version) = await group.next(), !Task.isCancelled else { return group.cancelAll() }
@@ -93,11 +99,15 @@ final class Review {
         }
     }
 
-    private nonisolated static func best(_ source: VersionSource, _ words: String, _ title: String, _ artist: String, _ length: Int, but wrong: String?) async -> SongVersion? {
-        let songs = (try? await source.songs(words)) ?? []
-        if let best = SongVersion.best(songs, of: title, by: artist, length: length, but: wrong) { return best }
+    /// The song's own album first, then YouTube Music's songs, then its videos (Android's findReplacement).
+    private nonisolated static func best(_ source: VersionSource, _ ask: Ask) async -> SongVersion? {
+        func best(_ found: [SongVersion]) -> SongVersion? { SongVersion.best(found, of: ask.title, by: ask.artist, length: ask.length, but: ask.wrong) }
+        if let album = ask.onAlbum, let found = best(await source.album(album)) { return found }
         guard !Task.isCancelled else { return nil }
-        return SongVersion.best(songs + ((try? await source.videos(words)) ?? []), of: title, by: artist, length: length, but: wrong)
+        let songs = (try? await source.songs(ask.words)) ?? []
+        if let found = best(songs) { return found }
+        guard !Task.isCancelled else { return nil }
+        return best(songs + ((try? await source.videos(ask.words)) ?? []))
     }
 
     // MARK: Find it yourself

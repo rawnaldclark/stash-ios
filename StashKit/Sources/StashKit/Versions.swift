@@ -64,6 +64,15 @@ extension YouTubeSound {
         Self.songs(try await ask(Self.web, "search", ["query": words, "params": Self.songsFilter])).map { SongVersion(song: $0, isSong: true) }
     }
 
+    /// The songs of the album that [song] is on: none when its name isn't known, or no page is surely that album.
+    public func versions(onAlbumOf song: PageSong) async -> [SongVersion] {
+        let name = SongMatch.fold(song.album)
+        // "Dreamland" also finds "Dreamland (+ Bonus Levels)".
+        guard !name.isEmpty, let album = await album(of: song), SongMatch.fold(album.title).hasPrefix(name) || name.hasPrefix(SongMatch.fold(album.title)),
+              let page = try? await self.album(album.id) else { return [] }
+        return page.songs.map { SongVersion(song: $0, isSong: true) }
+    }
+
     /// The videos, listeners' uploads among them.
     public func videoVersions(_ words: String) async throws -> [SongVersion] {
         Self.songs(try await ask(Self.web, "search", ["query": words, "params": Self.videosFilter]), uploads: true).map { SongVersion(song: $0, isSong: false) }
