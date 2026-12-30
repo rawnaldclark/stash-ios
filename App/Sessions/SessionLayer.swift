@@ -37,6 +37,7 @@ struct SessionBar<Songs: View>: View {
     let toggleArt: () -> Void
     @ViewBuilder let songs: Songs
     @Environment(Sessions.self) private var sessions
+    @Environment(OnAir.self) private var onAir
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
     @Environment(\.ground) private var ground
@@ -72,7 +73,10 @@ struct SessionBar<Songs: View>: View {
     /// Leaving and ending stand last, where a thumb that slips from Invite doesn't reach them.
     @ViewBuilder private var menu: some View {
         Button("Invite", systemImage: "person.badge.plus") { sessions.sheet = .invite }
-        if room.role == .cohost { Button("Skip this song", systemImage: "forward.end") { sessions.session.next() } }
+        if !room.isPrivate, let station = onAir.here {
+            if !station.isMine { Button(station.isFollowed ? "Unfollow" : "Follow", systemImage: station.isFollowed ? "checkmark" : "plus") { onAir.follow(station) } }
+            Button("About this station", systemImage: "info.circle") { sessions.sheet = .about }
+        }
         if room.song != nil, player.current != nil { Menu("Song options", systemImage: "music.note") { songs } }
         if let fullArt { Button(fullArt ? "Standard art" : "Full art", systemImage: fullArt ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", action: toggleArt) }
         Divider()
@@ -137,11 +141,25 @@ struct GuestControls: View {
             }
             .buttonStyle(Pressed())
             .accessibilityLabel(player.isPlaying ? "Pause on this phone" : "Play")
-            Button { sessions.sheet = .add } label: {
-                Label(room.isPrivate ? room.ask.title : room.ask.verb, systemImage: "plus").stashFont(.titleSmall).foregroundStyle(Color(palette.background))
-                    .frame(maxWidth: .infinity, minHeight: 52).background(Color(palette.text), in: Capsule())
+            Button {
+                switch room.way {
+                case .ask: sessions.sheet = .add
+                case .requests: sessions.sheet = .requests
+                case .joinDecks, .pick: sessions.sheet = .deck
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if room.way != .requests { Image(systemName: "plus").font(.system(size: 15, weight: .semibold)) }
+                    Text(verbatim: room.wayWords).stashFont(.titleSmall).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(Color(palette.background)).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 52).background(Color(palette.text), in: Capsule())
             }
             .buttonStyle(Pressed())
+            // The host's phone does it.
+            if room.role == .cohost {
+                Button { sessions.session.next() } label: { Image(systemName: "forward.end.fill").font(.system(size: 18)).frame(width: 52, height: 52).overlay { Circle().strokeBorder(Color(palette.text).opacity(0.35)) }.contentShape(Circle()) }
+                    .buttonStyle(Pressed()).accessibilityLabel("Skip this song")
+            }
         }
         .frame(height: 64)
     }
@@ -382,6 +400,7 @@ private struct RoomBody: View {
     @Environment(OnAir.self) private var onAir
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
     @State private var said = 0
 
     var body: some View {
@@ -395,6 +414,10 @@ private struct RoomBody: View {
             label("IN THE ROOM")
             if sessions.feed.lines.isEmpty { Text("Quiet so far. Send a face or say hi.").stashFont(.body).foregroundStyle(quiet).padding(.vertical, 6) } else {
                 TimelineView(.periodic(from: .now, by: 15)) { _ in VStack(spacing: 0) { ForEach(sessions.feed.lines, content: line) } }
+            }
+            // A face is gone after seconds and the lines above are few.
+            if room.isHost, !sessions.log.lines.isEmpty {
+                Button { sessions.sheet = .all } label: { Text(verbatim: "See all \(sessions.log.lines.count)").stashFont(.bodyStrong).frame(minHeight: 48).contentShape(Rectangle()) }.buttonStyle(Pressed())
             }
             if !room.isPrivate || room.isLively {
                 label("SAY SOMETHING")
@@ -413,14 +436,29 @@ private struct RoomBody: View {
                 }
                 .sensoryFeedback(.selection, trigger: said)
             }
+            if let crowd = room.crowd, crowd.song == room.number, crowd.isFavorite || crowd.keeps > 0 { said(of: crowd).padding(.top, 14) }
             upNext.padding(.top, 14)
+            if !room.isPrivate, !room.isHost, let words = room.ask.line { Text(verbatim: words).stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 6).padding(.leading, 2) }
             if let words = room.guestSongs { Text(verbatim: words).stashFont(.bodySmall).foregroundStyle(quiet).padding(.top, 6).padding(.leading, 2) }
             if room.isPrivate ? room.isHost : room.role == .host || room.role == .cohost { guests.padding(.top, 4) }
+            if let decks = room.decksLook { DecksCard(decks: decks).padding(.top, 10) }
             CrowdBand(room: room) { sessions.sheet = .everyone }.padding(.top, 10)
             if room.isPrivate, !isAlone { InviteCard(code: room.code) { sessions.sheet = .invite }.padding(.top, 10) }
             if !room.isPrivate, let station = onAir.here { RoomStation(station: station) { sessions.sheet = .about }.padding(.top, 10) }
         }
         .foregroundStyle(Color(palette.text))
+    }
+
+    /// What the room makes of the song.
+    private func said(of crowd: RoomCrowd) -> some View {
+        HStack(spacing: 8) {
+            if crowd.isFavorite {
+                Label("Crowd favourite", systemImage: "star.fill").font(.custom("Inter-SemiBold", size: 12, relativeTo: .caption)).foregroundStyle(album.accent).padding(.horizontal, 10).padding(.vertical, 4)
+                    .overlay { Capsule().strokeBorder(album.accent.opacity(0.5)) }
+            }
+            if crowd.keeps > 0 { Text(verbatim: "\(crowd.keeps) saved this").stashFont(.label).foregroundStyle(Color(palette.textSecondary)) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func label(_ words: LocalizedStringKey) -> some View {
@@ -466,6 +504,12 @@ private struct RoomBody: View {
                 let quiet = room.isPrivate ? (room.guestsAdd ? "Guests' songs go straight in" : "You approve guests' songs first") : room.air?.takesAll == true ? "Requests play automatically" : "No requests waiting"
                 Text(verbatim: words ?? quiet).font(words != nil ? StashFont.bodyStrong.font : StashFont.body.font).foregroundStyle(Color(words != nil ? palette.text : palette.textSecondary))
                 Spacer(minLength: 0)
+                if !room.isPrivate {
+                    TimelineView(.periodic(from: .now, by: 10)) { _ in
+                        let energy = sessions.energy
+                        if energy > 0 { Text(verbatim: energy == 1 ? "1 reaction this minute" : "\(energy) reactions this minute").stashFont(.label).foregroundStyle(Color(palette.textSecondary)).lineLimit(1) }
+                    }
+                }
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.textSecondary))
             }
             .padding(.horizontal, 10).frame(minHeight: 48).contentShape(Rectangle())

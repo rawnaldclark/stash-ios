@@ -128,6 +128,7 @@ private struct ShowsSessions: ViewModifier {
         @Bindable var sessions = sessions
         @Bindable var onAir = onAir
         content
+            .background { Color.clear.sheet(item: $onAir.recap) { RecapSheet(recap: $0).followsAlbum(of: player).stashTheme() } }
             .background { Color.clear.sheet(item: $onAir.parting) { PartingSheet(leaving: $0).followsAlbum(of: player).stashTheme() } }
             // The first time ever that this phone tunes in.
             .onChange(of: onAir.naming) { _, now in if now != nil { name = sessions.name } }
