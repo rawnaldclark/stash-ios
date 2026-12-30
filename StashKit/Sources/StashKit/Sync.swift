@@ -142,7 +142,7 @@ public actor Syncer {
                     : try await service.tracks(of: playlist.ref, from: place, keep: keep)
                 try Task.checkCancellation()
                 // Liked Songs in an order that holds still from one sync to the next.
-                if playlist.kind == .liked { read.items = likedOrder(read.items, before: try store.songs(in: playlist.id).map(\.song.id)) }
+                if playlist.kind == .liked { read.items = likedOrder(read.items, before: try store.songs(in: playlist.id, asListed: true).map(\.song.id)) }
                 report.newSongs += try store.fill(playlist, with: read, at: now())
                 if !read.isComplete { report.troubled.append(playlist.name) }
             } catch let error where !(error is DatabaseError) {

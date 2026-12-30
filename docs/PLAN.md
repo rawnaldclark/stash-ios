@@ -81,6 +81,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 21. **Playlist files (built).** Library's "+" has "Import a playlist file": spreadsheets from Exportify, TuneMyMusic and Soundiiz, Apple Music's exported text, M3U, PLS and XSPF from players, and
     plain "Artist - Title" lists. It opens the page a link does. A playlist's and a mix's menu have "Save as text file". A song's ISRC isn't kept: nothing here looks for songs by it.
 
+22. **A playlist's own order (built).** A playlist's page has a sort of its own, "Edit order" with a handle on each song, and "Filter tracks". The listener's order stays through every sync: songs that
+    come later stand last, and "Use Spotify order" goes back. Not there: sorting by the last play and by file size, and an order for mixes.
+
 Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.

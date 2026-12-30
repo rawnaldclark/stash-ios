@@ -20,6 +20,10 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public var stacks = false
     /// One the listener made wears the cover of its first song that has one: this file, or `artURL`.
     public var artName: String?
+    /// The listener put its songs into an order of their own (`PlaylistOrder.swift`).
+    public var isReordered = false
+    /// An album that was added from a link: it keeps the album's order.
+    public var isAlbum: Bool { isOwn && ref.hasPrefix("album:") }
 }
 
 /// A song in a synced playlist, whether or not it is on the phone yet.
@@ -29,6 +33,12 @@ public struct SyncedSong: Identifiable, Equatable, Sendable {
     public let song: RemoteTrack
     /// Its file here: a `Track`'s id, nil until it is downloaded.
     public let trackID: Int64?
+    /// When it came into the playlist it was read from; nil when that isn't known.
+    public var joinedAt: Date?
+
+    public init(id: Int64, service: String, song: RemoteTrack, trackID: Int64?, joinedAt: Date? = nil) {
+        self.id = id; self.service = service; self.song = song; self.trackID = trackID; self.joinedAt = joinedAt
+    }
 }
 
 extension LibraryStore {
@@ -41,27 +51,32 @@ extension LibraryStore {
             SELECT id, service, ref, name, kind, COALESCE(art_url, (SELECT s.art_url \(Self.cover))), is_on, synced_at,
                 CASE WHEN synced_at IS NULL THEN listed_count ELSE (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = playlists.id) END,
                 (SELECT COUNT(*) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = playlists.id AND s.track_id IS NOT NULL), stacks,
-                (SELECT t.art_name \(Self.cover))
+                (SELECT t.art_name \(Self.cover)), EXISTS (SELECT 1 FROM playlist_order WHERE playlist_id = playlists.id)
             FROM playlists WHERE is_gone = 0 AND service <> 'stash'
             ORDER BY service, CASE kind WHEN 'liked' THEN 0 WHEN 'playlist' THEN 1 ELSE 2 END, id
             """) { r in
             Playlist(id: r.int(0), service: r.text(1) ?? "", ref: r.text(2) ?? "", name: r.text(3) ?? "", kind: r.text(4).flatMap(Playlist.Kind.init) ?? .playlist,
                      artURL: r.text(5), count: Int(r.int(8)), onPhone: Int(r.int(9)), isOn: r.int(6) == 1, syncedAt: r.real(7).map(Date.init(timeIntervalSince1970:)),
-                     stacks: r.int(10) == 1, artName: r.text(11))
+                     stacks: r.int(10) == 1, artName: r.text(11), isReordered: r.int(12) == 1)
         }
     }
 
     /// The first song with a picture in a playlist the listener made.
     private static let cover = """
-        FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id AND t.art_name IS NOT NULL
-        WHERE l.playlist_id = playlists.id AND playlists.service = '\(Playlist.ownService)' AND (s.art_url IS NOT NULL OR t.id IS NOT NULL) ORDER BY l.position LIMIT 1
+        FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id AND t.art_name IS NOT NULL \(ranked)
+        WHERE l.playlist_id = playlists.id AND playlists.service = '\(Playlist.ownService)' AND (s.art_url IS NOT NULL OR t.id IS NOT NULL) ORDER BY \(inOrder) LIMIT 1
         """
 
-    public func songs(in playlist: Int64) throws -> [SyncedSong] {
+    /// In the listener's own order where there is one. [asListed]: in the service's all the same.
+    public func songs(in playlist: Int64, asListed: Bool = false) throws -> [SyncedSong] {
         try db.query("""
-            SELECT s.id, s.service, s.ref, s.title, s.artists, s.album, s.art_url, s.duration_ms, s.explicit, s.added_at, s.track_id
-            FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = ? ORDER BY p.position
-            """, [.int(playlist)]) { Self.syncedSong($0) }
+            SELECT s.id, s.service, s.ref, s.title, s.artists, s.album, s.art_url, s.duration_ms, s.explicit, s.added_at, s.track_id, l.added_at
+            FROM playlist_songs l JOIN songs s ON s.id = l.song_id \(Self.ranked) WHERE l.playlist_id = ? ORDER BY \(asListed ? "l.position" : Self.inOrder)
+            """, [.int(playlist)]) { r in
+            var song = Self.syncedSong(r)
+            song.joinedAt = r.real(11).map(Date.init(timeIntervalSince1970:))
+            return song
+        }
     }
 
     /// The songs here from the liked songs kept of a service, in the service's order: `Track` ids.
@@ -114,7 +129,9 @@ extension LibraryStore {
     func fill(_ playlist: Playlist, with read: Remote<RemoteTrack>, at date: Date) throws -> Int {
         try db.transaction {
             let before = try db.query("SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY position", [.int(playlist.id)]) { $0.int(0) }
-            let had = Set(before)
+            let had = Set(before), at = date.timeIntervalSince1970
+            var since: [Int64: Double?] = [:]
+            for (song, at) in try db.query("SELECT song_id, added_at FROM playlist_songs WHERE playlist_id = ?", [.int(playlist.id)], { ($0.int(0), $0.real(1)) }) { since[song] = .some(at) }
             var ids: [Int64] = []
             for s in read.items { ids.append(try file(s, of: playlist.service)) }
             let new = Set(ids).subtracting(had).count
@@ -125,7 +142,8 @@ extension LibraryStore {
             if ids != before {
                 try db.run("DELETE FROM playlist_songs WHERE playlist_id = ?", [.int(playlist.id)])
                 for (n, id) in ids.enumerated() {
-                    try db.run("INSERT INTO playlist_songs (playlist_id, position, song_id) VALUES (?, ?, ?)", [.int(playlist.id), .int(Int64(n)), .int(id)])
+                    try db.run("INSERT INTO playlist_songs (playlist_id, position, song_id, added_at) VALUES (?, ?, ?, ?)",
+                               [.int(playlist.id), .int(Int64(n)), .int(id), (since[id] ?? .some(at)).map { .real($0) } ?? .null])
                 }
             }
             let revision = read.isComplete ? read.revision : nil

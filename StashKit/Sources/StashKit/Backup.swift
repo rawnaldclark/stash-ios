@@ -221,9 +221,12 @@ extension LibraryStore {
                 }
                 var there = Set(try db.query("SELECT COALESCE(s.track_id, -s.id) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = ?", [.int(list)]) { $0.int(0) })
                 var place = try db.query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id = ?", [.int(list)]) { $0.int(0) }.first ?? 0
-                for song in try other.db.query("SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY position", [.int(id)], { $0.int(0) }) {
+                // A list that is new here keeps the listener's own order beside the service's. What one has more than the list here comes after that, as it stood there.
+                for (song, rank, since) in try other.db.query("SELECT l.song_id, o.rank, l.added_at FROM playlist_songs l \(Self.ranked) WHERE l.playlist_id = ? ORDER BY \(before == nil ? "l.position" : Self.inOrder)",
+                                                              [.int(id)], { ($0.int(0), $0.real(1), $0.real(2)) }) {
                     guard let here = songs[song]?.here, there.insert(here).inserted, let row = try self.song(of: here) else { continue }
-                    try db.run("INSERT INTO playlist_songs (playlist_id, position, song_id) VALUES (?, ?, ?)", [.int(list), .int(place), .int(row)])
+                    try db.run("INSERT INTO playlist_songs (playlist_id, position, song_id, added_at) VALUES (?, ?, ?, ?)", [.int(list), .int(place), .int(row), since.map { .real($0) } ?? .null])
+                    if before == nil, let rank { try db.run("INSERT OR IGNORE INTO playlist_order (playlist_id, song_id, rank) VALUES (?, ?, ?)", [.int(list), .int(row), .int(Int64(rank))]) }
                     place += 1
                 }
             }

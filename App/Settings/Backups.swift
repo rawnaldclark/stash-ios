@@ -33,7 +33,7 @@ final class Backups {
         "online", "streamOnCellular", "streamLossless", "streamWifiHiRes", "streamCellularHiRes", "streamSaveData", "streamPrefersAac", "songCacheLimit",
         "downloadQuality", "downloadHiRes", "downloadTidalAac", "downloadYouTubeFallback", "schedule", "stashMixes", "historyPaused",
         "crossfade", "crossfadeSeconds", "loudness", "equalizer", "lyricsOnCover", "lyricsOutputOffsets", "radioReach", "autoplayRadio", "radioAtOnce",
-        "lastFmFirstArtist", "lastFmLoves", "listenBrainzNow",
+        "playlistSorts", "lastFmFirstArtist", "lastFmLoves", "listenBrainzNow",
     ]
 
     /// Those that are here now.
