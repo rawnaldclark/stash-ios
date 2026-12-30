@@ -347,7 +347,9 @@ struct DayPicker: View {
     /// A day's level by the quarters of this listener's own days, so that a light listener's busy day still reads as busy.
     static func level(_ plays: Int, _ sorted: [Int]) -> Int {
         guard plays > 0, !sorted.isEmpty else { return 0 }
-        return 1 + [0.25, 0.5, 0.75].filter { plays > sorted[Int(Double(sorted.count - 1) * $0)] }.count
+        let last = Double(sorted.count - 1), quarters: [Double] = [0.25, 0.5, 0.75]
+        let bounds: [Int] = quarters.map { sorted[Int(last * $0)] }
+        return 1 + bounds.filter { plays > $0 }.count
     }
 
     var body: some View {
