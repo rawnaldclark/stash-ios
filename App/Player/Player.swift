@@ -364,6 +364,12 @@ final class Player {
         for e in queue.entries where e.track.id == track.id { removeFromQueue(e.id) }
     }
 
+    /// Nothing plays and nothing follows: the library the songs were from has gone.
+    func empty() {
+        stop()
+        keepQueue()
+    }
+
     // MARK: The engine
 
     private func stop() {

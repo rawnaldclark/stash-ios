@@ -47,6 +47,7 @@ struct StoragePage: View {
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
                     .glassCard()
+                    BackupCard()
                     SettingsLabel("Song cache")
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 2) {

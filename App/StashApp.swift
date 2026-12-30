@@ -25,6 +25,7 @@ struct StashApp: App {
     @State private var lyrics: LyricsModel
     @State private var scrobbling: Scrobbling
     @State private var links: Links
+    @State private var backups: Backups
     @State private var search: Search
     @State private var moods: Moods
     @State private var because: Because
@@ -201,6 +202,42 @@ struct StashApp: App {
         }
         Task { await sync.loadStreams() }
         downloads.onArrival = { Task { await sync.load() } }
+        let readSettings = {
+            downloadSettings.read()
+            streams.read()
+            search.read()
+            moods.read()
+            sound.read()
+            crossfading.read()
+            evenness.read()
+            fullArt.read()
+            buttons.read()
+            theme.read()
+            stations.read()
+            listening.read()
+        }
+        let backups = Backups(library: library)
+        backups.isBusy = { sync.isSyncing }
+        backups.onReplace = { player.empty() }
+        backups.onRestore = { hasLibrary, hasSettings in
+            if hasSettings {
+                readSettings()
+                mixes.read()
+                sync.read()
+                lyrics.read()
+                scrobbling.read()
+            }
+            guard hasLibrary else { return }
+            library.readAgain()
+            await sync.load()
+            await sync.loadStreams()
+            await mixes.load()
+            await because.forget()
+            await releases.forget()
+            listening.changed()
+            downloads.start()
+        }
+        _backups = State(initialValue: backups)
         openAgain = {
             let isBack = library.open()
             if isBack { UserDefaults.standard.fallBack(on: UserDefaults.file) }
@@ -217,19 +254,8 @@ struct StashApp: App {
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
-            downloadSettings.read()
-            streams.read()
-            search.read()
-            moods.read()
-            sound.read()
-            crossfading.read()
             evenness.open()
-            evenness.read()
-            fullArt.read()
-            buttons.read()
-            theme.read()
-            stations.read()
-            listening.read()
+            readSettings()
             player.restore()
         }
         sync.openAgain = openAgain
@@ -250,6 +276,7 @@ struct StashApp: App {
                 .environment(fullArt)
                 .environment(buttons)
                 .environment(links)
+                .environment(backups)
                 .environment(theme)
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
