@@ -342,7 +342,7 @@ enum DebugLaunch {
         // Every screenshot names its tab. None of them may look for the made-up songs on the real YouTube.
         guard UserDefaults.standard.string(forKey: "tab") != nil else { return nil }
         let comesIn = pretend != nil
-        let downloads = Downloads(library: library, settings: settings, sound: { song in
+        let downloads = Downloads(library: library, settings: settings, sound: { song, _ in
             // `-youtube busy`: YouTube asks to wait.
             if UserDefaults.standard.string(forKey: "youtube") == "busy" { throw SoundProblem.busy }
             if song.song.id.hasSuffix("3") { throw SoundProblem.noMatch }

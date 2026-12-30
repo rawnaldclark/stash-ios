@@ -26,7 +26,8 @@ final class Downloads {
     }
     enum Reach { case none, metered, free }
 
-    typealias Sound = @Sendable (SyncedSong) async throws -> SoundFile
+    /// [again]: the last file broke off, so another address is wanted.
+    typealias Sound = @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile
     typealias Fetch = @Sendable (URLRequest, @escaping @Sendable (Double) async -> Void) async throws -> URL
 
     private(set) var active: [Active] = []
@@ -86,7 +87,7 @@ final class Downloads {
         self.defaults = defaults
         self.settings = settings ?? DownloadSettings(source: nil, defaults: defaults)
         let youtube = YouTubeSound(send: Self.youTube)
-        self.sound = sound ?? { try await youtube.file(of: youtube.video(of: $0)) }
+        self.sound = sound ?? { try await youtube.file(of: youtube.video(of: $0), again: $1) }
         self.fetch = fetch ?? { try await Fetcher.shared.fetch($0, progress: $1) }
         open()
         guard watchesNetwork else { return }
@@ -394,7 +395,7 @@ final class Downloads {
                 set(id, .matching)
             }
         }
-        let found = try await sound(item.song)
+        let found = try await sound(item.song, breaks[id, default: 0] > 0)
         set(id, .downloading, 0)
         var request = found.request
         request.allowsCellularAccess = anyNetwork

@@ -120,7 +120,7 @@ final class LosslessDownloadsTests: XCTestCase {
 
     private func downloads() -> Downloads {
         let net = net!
-        return Downloads(library: library, defaults: defaults, settings: settings, sound: { await net.sound($0) }, fetch: { request, _ in try await net.fetch(request) },
+        return Downloads(library: library, defaults: defaults, settings: settings, sound: { song, _ in await net.sound(song) }, fetch: { request, _ in try await net.fetch(request) },
                          watchesNetwork: false)
     }
 

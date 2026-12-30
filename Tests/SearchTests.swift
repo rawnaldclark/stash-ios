@@ -98,7 +98,7 @@ final class SearchTests: XCTestCase {
     func testAPickedSongWaitsComesInAndIsThenOnThePhone() async throws {
         let library = Library(folder: .temporaryDirectory.appending(path: UUID().uuidString))
         let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fragments.m4a", withExtension: nil))
-        let downloads = Downloads(library: library, defaults: defaults, sound: { song in
+        let downloads = Downloads(library: library, defaults: defaults, sound: { song, _ in
             if song.song.id == "aaaaaaaaaa2" { throw SoundProblem.noMatch }
             return SoundFile(url: URL(string: "https://stash.invalid/\(song.song.id)")!, length: nil)
         }, fetch: { _, _ in

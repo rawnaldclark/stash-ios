@@ -7,6 +7,10 @@ import XCTest
 private actor PretendNet {
     let file: URL
     private(set) var asked: [String] = []
+    /// Those that were asked for because their file broke off.
+    private(set) var again: [String] = []
+    /// Songs whose first address gives only the front of the file.
+    private var short: Set<String> = []
     private var problems: [String: [any Error]] = [:]
     private var waits = false
     private(set) var most = 0
@@ -15,14 +19,17 @@ private actor PretendNet {
     init(_ file: URL) { self.file = file }
     func set(waits: Bool) { self.waits = waits }
     func fail(_ ref: String, _ errors: [any Error]) { problems[ref] = errors }
+    func cut(_ ref: String) { short.insert(ref) }
 
-    func sound(_ song: SyncedSong) throws -> SoundFile {
+    func sound(_ song: SyncedSong, _ again: Bool) throws -> SoundFile {
         asked.append(song.song.id)
+        if again { self.again.append(song.song.id) }
         if let first = problems[song.song.id]?.first {
             problems[song.song.id]?.removeFirst()
             throw first
         }
-        return SoundFile(url: URL(string: "https://stash.invalid/\(song.song.id)")!, length: try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let length = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        return SoundFile(url: URL(string: "https://stash.invalid/\(song.song.id)")!, length: !again && short.contains(song.song.id) ? length.map { $0 + 1 } : length)
     }
 
     func fetch(_ progress: @Sendable (Double) async -> Void) async throws -> URL {
@@ -74,7 +81,7 @@ final class DownloadsTests: XCTestCase {
 
     private func downloads() -> Downloads {
         let net = net!
-        return Downloads(library: library, defaults: defaults, sound: { try await net.sound($0) }, fetch: { try await net.fetch($1) }, watchesNetwork: false)
+        return Downloads(library: library, defaults: defaults, sound: { try await net.sound($0, $1) }, fetch: { try await net.fetch($1) }, watchesNetwork: false)
     }
 
     private func wait(for what: String, _ met: () async -> Bool) async throws {
@@ -145,6 +152,18 @@ final class DownloadsTests: XCTestCase {
         downloads.retry()
         try await wait(for: "both to come in") { library.tracks.count == 4 }
         await downloads.finish()
+        XCTAssertEqual(downloads.failedCount, 0)
+    }
+
+    /// stash-desktop #93: an address that gives only the front of a song. The next try asks for another one.
+    func testAFileThatEndsEarlyIsAskedForElsewhere() async throws {
+        await net.cut("a")
+        try await keep(["a"])
+        let downloads = downloads()
+        downloads.start()
+        try await wait(for: "the song") { !library.tracks.isEmpty }
+        let again = await net.again
+        XCTAssertEqual(again, ["a"])
         XCTAssertEqual(downloads.failedCount, 0)
     }
 
