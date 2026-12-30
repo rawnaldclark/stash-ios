@@ -127,7 +127,7 @@ private func assertThrows<E: Error & Equatable>(_ wanted: E, file: StaticString 
 }
 
 final class StashTidalTests: XCTestCase {
-    private let stash = FakeStash(), clock = Clock(), kept = Kept()
+    private let stash = FakeStash(), clock = Clock(), kept = Kept(), keptPass = Kept()
     private let install = "11111111-2222-4333-8444-555555555555"
     private let tidalManifest = FakeStash.Answer(body: #"{"stash":1,"id":"tidal","name":"Tidal","resources":["search","resolve","stream","download","quota"]}"#)
     private let flac = FakeStash.Answer(body: """
@@ -137,7 +137,8 @@ final class StashTidalTests: XCTestCase {
 
     private func tidal(install: (@Sendable () -> String)? = nil) -> StashTidal {
         StashTidal(config: URL(string: "https://stash.example/c/config.json")!, key: key, install: install ?? { [install = self.install] in install }, agent: "Stash/0.1.0 (iPhone)",
-                   tools: .init(send: { [stash] in try await stash.answer($0) }, verify: verify, now: { [clock] in clock.now }, kept: { [kept] in kept.data }, keep: { [kept] in kept.keep($0) }))
+                   tools: .init(send: { [stash] in try await stash.answer($0) }, verify: verify, now: { [clock] in clock.now }, kept: { [kept] in kept.data }, keep: { [kept] in kept.keep($0) },
+                                keptPass: { [keptPass] in keptPass.data }, keepPass: { [keptPass] in keptPass.keep($0) }))
     }
 
     /// A config, another first-party source that isn't Tidal, and Tidal's own.
@@ -150,6 +151,119 @@ final class StashTidalTests: XCTestCase {
 
     private func query(_ r: URLRequest?) -> [String: String] {
         Dictionary(uniqueKeysWithValues: (URLComponents(url: r!.url!, resolvingAgainstBaseURL: true)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+    }
+
+    // MARK: The quick check
+
+    private let register = "tidal.example/register"
+
+    func testThePassFromTheCheckTakesTheTokensPlace() async throws {
+        await serve()
+        await stash.set(register, .init(body: "<html>"), .init(body: #"{"pass":"abc-1.De_2","install":"x"}"#))
+        await stash.set("tidal.example/v1/abc-1.De_2/manifest.json", tidalManifest)
+        await stash.set("stream", flac)
+        let tidal = tidal()
+        let page = await tidal.checkPage()
+        XCTAssertEqual(page?.absoluteString, "https://tidal.example/register")
+        // Nothing changes until it is passed.
+        _ = try await tidal.sound(of: "td:5", DownloadChoice())
+        var last = await stash.last("stream")
+        XCTAssertEqual(last?.url?.path, "/v1/tok/stream/td:5")
+
+        try await tidal.register(solved: "0.solved")
+        let sent = await stash.last(register), body = try XCTUnwrap(sent?.httpBody.flatMap { JSON($0) })
+        XCTAssertEqual(sent?.httpMethod, "POST")
+        XCTAssertEqual(body, JSON(Data(#"{"app":"ios","proof":{"kind":"turnstile","token":"0.solved"}}"#.utf8)))
+        _ = try await tidal.sound(of: "td:5", DownloadChoice())
+        last = await stash.last("stream")
+        XCTAssertEqual(last?.url?.path, "/v1/abc-1.De_2/stream/td:5")
+        XCTAssertNotNil(last?.value(forHTTPHeaderField: "X-Stash-Auth"), "signed as before")
+        let again = await tidal.checkPage()
+        XCTAssertNil(again, "asked only once")
+
+        // The next run has it too.
+        let next = self.tidal()
+        _ = try await next.sound(of: "td:6", DownloadChoice())
+        last = await stash.last("stream")
+        XCTAssertEqual(last?.url?.path, "/v1/abc-1.De_2/stream/td:6")
+    }
+
+    func testAPassThatIsRefusedIsLetGoAndTheCheckOfferedAgain() async throws {
+        await serve()
+        keptPass.keep(try JSONEncoder().encode(StashPass(origin: "https://tidal.example", pass: "a.b")))
+        await stash.set("tidal.example/v1/a.b/manifest.json", tidalManifest)
+        await stash.set("stream", .init(status: 401, body: #"{"error":{"code":"unauthorized"}}"#), flac)
+        await stash.set(register, .init(body: "<html>"))
+        let one = tidal()
+        let none = await one.checkPage()
+        XCTAssertNil(none, "it has a pass")
+        _ = try await one.sound(of: "td:5", DownloadChoice())
+        let last = await stash.last("stream")
+        XCTAssertEqual(last?.url?.path, "/v1/tok/stream/td:5")
+        XCTAssertNil(keptPass.data)
+        let page = await one.checkPage()
+        XCTAssertNotNil(page)
+
+        // The source may say so to its manifest already.
+        keptPass.keep(try JSONEncoder().encode(StashPass(origin: "https://tidal.example", pass: "a.b")))
+        await stash.set("tidal.example/v1/a.b/manifest.json", .init(status: 401, body: "{}"))
+        _ = try await tidal().sound(of: "td:5", DownloadChoice())
+        XCTAssertNil(keptPass.data)
+        // A pass goes to the source that gave it alone.
+        let elsewhere = try JSONEncoder().encode(StashPass(origin: "https://other.example", pass: "a.b"))
+        keptPass.keep(elsewhere)
+        _ = try await tidal().sound(of: "td:5", DownloadChoice())
+        let asked = await stash.last("stream")
+        XCTAssertEqual(asked?.url?.path, "/v1/tok/stream/td:5")
+    }
+
+    func testNoCheckIsOfferedUntilTheSourceGivesOne() async throws {
+        await serve()
+        await stash.set(register, .init(status: 503, body: ""), .init(body: "<html>"))
+        let tidal = tidal()
+        for _ in 0..<2 {
+            let page = await tidal.checkPage()
+            XCTAssertNil(page)
+        }
+        let asked = await stash.count(register)
+        XCTAssertEqual(asked, 1)
+        await assertThrows(StashPass.Problem.notAvailable) { try await tidal.register(solved: "x") }
+        clock.pass(1800)
+        let page = await tidal.checkPage()
+        XCTAssertNotNil(page)
+    }
+
+    func testWhyTheCheckGaveNoPass() async throws {
+        await serve()
+        await stash.set(register, .init(body: "<html>"))
+        let tidal = tidal()
+        _ = await tidal.checkPage()
+        let refusals: [(FakeStash.Answer, StashPass.Problem)] = [
+            (.init(status: 403, body: #"{"error":{"code":"proof_refused","reason":"turnstile"}}"#), .refused), (.init(status: 403, body: "<html>"), .unreachable),
+            (.init(status: 404, body: ""), .cantAdd), (.init(status: 429, body: "{}"), .tooManyToday), (.init(status: 503, body: ""), .cantAdd),
+            (.init(status: 503, body: "", headers: ["Retry-After": "30"]), .busy), (.init(status: 500, body: ""), .unreachable), (.init(body: #"{"pass":"a/b.c"}"#), .unreadable),
+        ]
+        for (answer, why) in refusals {
+            await stash.set(register, answer)
+            await assertThrows(why) { try await tidal.register(solved: "x") }
+        }
+        await stash.remove(register)
+        await assertThrows(StashPass.Problem.unreachable) { try await tidal.register(solved: "x") }
+        XCTAssertNil(keptPass.data)
+    }
+
+    func testOnlyTheChecksOwnPageHandsItBack() throws {
+        let page = try XCTUnwrap(URL(string: "https://tidal.example/register"))
+        func solved(_ url: String) -> String? { URL(string: url).flatMap { StashPass.solved(in: $0, from: page) } }
+        XCTAssertEqual(solved("https://tidal.example/register/done#turnstile=0.AbC_d-e.f"), "0.AbC_d-e.f")
+        XCTAssertEqual(solved("https://TIDAL.example:443/register/done#turnstile=a%2Bb%3D"), "a+b=")
+        for url in ["https://evil.example/register/done#turnstile=abc", "http://tidal.example/register/done#turnstile=abc", "https://tidal.example:8443/register/done#turnstile=abc",
+                    "https://tidal.example/register#turnstile=abc", "https://tidal.example/register/done", "https://tidal.example/register/done#turnstile=",
+                    "https://tidal.example/register/done#x=abc", "https://tidal.example/register/done#turnstile=a%20b", "https://tidal.example/register/done#turnstile=" + String(repeating: "a", count: 2049)] {
+            XCTAssertNil(solved(url), url)
+        }
+        for pass in ["a.b", "A-z_0.9"] { XCTAssertTrue(StashPass.isPass(pass)) }
+        for pass in ["", "a", "a.", ".b", "a.b.c", "a/b.c", "é.b", String(repeating: "a", count: 399) + ".b"] { XCTAssertFalse(StashPass.isPass(pass), pass) }
     }
 
     /// Before the first unlock after a restart of the phone its own id can't be read. It is counted under that one as soon as it can be.

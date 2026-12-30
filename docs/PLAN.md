@@ -31,7 +31,8 @@ Later: sound (equalizer, crossfade, loudness, sleep timer, speed), Full art and 
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 
-**Before Stash's Tidal asks every phone for a pass:** Android gets one by itself, or through a quick check on a page. The iPhone has neither yet, and would be left with YouTube.
+**Before Stash's Tidal asks every phone for a pass:** Android gets one by itself, or through a quick check on a page. The iPhone can only do the second (built): Settings › Audio & Quality offers
+it once the server gives the check's page. The server has to take `"app": "ios"` with the solved check first; without that the card says "The check didn't go through."
 
 ### What a build is given
 

@@ -95,10 +95,14 @@ public actor StashTidal {
         /// The config as it was last read, kept between runs.
         public var kept: @Sendable () -> Data?
         public var keep: @Sendable (Data) -> Void
+        /// This phone's own pass (`StashPass`), kept likewise; nil takes it away.
+        public var keptPass: @Sendable () -> Data?
+        public var keepPass: @Sendable (Data?) -> Void
 
         public init(send: @escaping Send, verify: @escaping StashConfig.Verify, now: @escaping @Sendable () -> Date = { Date() },
-                    kept: @escaping @Sendable () -> Data? = { nil }, keep: @escaping @Sendable (Data) -> Void = { _ in }) {
-            self.send = send; self.verify = verify; self.now = now; self.kept = kept; self.keep = keep
+                    kept: @escaping @Sendable () -> Data? = { nil }, keep: @escaping @Sendable (Data) -> Void = { _ in },
+                    keptPass: @escaping @Sendable () -> Data? = { nil }, keepPass: @escaping @Sendable (Data?) -> Void = { _ in }) {
+            self.send = send; self.verify = verify; self.now = now; self.kept = kept; self.keep = keep; self.keptPass = keptPass; self.keepPass = keepPass
         }
     }
 
@@ -113,6 +117,10 @@ public actor StashTidal {
     private var askedAgainAt = Date.distantPast
     /// The source's address, ending in a slash: its manifest is `manifest.json` there.
     private var source: URL?
+    private var pass: StashPass?
+    /// The check's page, once the source gave it, and when it was last asked for one.
+    private var page: URL?
+    private var askedPageAt = Date.distantPast
     /// The server's clock less this phone's, in seconds, learned from a refusal that gave its time.
     private var ahead = 0
     private var told: Allowance?
@@ -179,6 +187,61 @@ public actor StashTidal {
         return allowance
     }
 
+    // MARK: The quick check
+
+    /// The page of the source's quick check, where this phone has no pass yet and the source gives one. A source that gives none is asked again after half an
+    /// hour, as on Android.
+    public func checkPage() async -> URL? {
+        guard let source = try? await found(), pass == nil, let origin = StashPass.origin(ofLink: source.appendingPathComponent("manifest.json")),
+              let there = StashPass.page(of: origin) else { return nil }
+        if page == there { return page }
+        guard tools.now().timeIntervalSince(askedPageAt) >= 1800 else { return nil }
+        askedPageAt = tools.now()
+        guard let (_, response) = try? await tools.send(request(there)) else { return nil }
+        page = response.statusCode == 200 ? there : nil
+        return page
+    }
+
+    /// Hands in the check that was solved on `checkPage`: from here on this phone has a pass of its own.
+    public func register(solved token: String) async throws(StashPass.Problem) {
+        guard let page, let origin = StashPass.origin(of: page) else { throw .notAvailable }
+        var r = request(page)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["app": "ios", "proof": ["kind": "turnstile", "token": token]], options: .sortedKeys)
+        guard let (data, response) = try? await tools.send(r) else { throw .unreachable }
+        let body = JSON(data)
+        switch response.statusCode {
+        case 200:
+            guard let given = body?["pass"]?.text, StashPass.isPass(given) else { throw .unreadable }
+            let new = StashPass(origin: origin, pass: given)
+            pass = new
+            tools.keepPass(try? JSONEncoder().encode(new))
+            // Looked for again, with the pass.
+            source = nil
+            self.page = nil
+        case 403 where body?["error"]?["code"]?.text == "proof_refused": throw .refused
+        case 404: throw .cantAdd
+        case 429: throw .tooManyToday
+        case 503: throw response.value(forHTTPHeaderField: "Retry-After") == nil ? .cantAdd : .busy
+        default: throw .unreachable
+        }
+    }
+
+    /// The source doesn't take this phone's pass any more: the access token is used again, and the check offered.
+    private func dropPass() {
+        pass = nil
+        tools.keepPass(nil)
+        source = nil
+        askedPageAt = .distantPast
+    }
+
+    private func request(_ url: URL) -> URLRequest {
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.setValue(agent, forHTTPHeaderField: "User-Agent")
+        return r
+    }
+
     // MARK: Answers
 
     static func track(_ row: JSON) -> TidalTrack? {
@@ -225,8 +288,7 @@ public actor StashTidal {
         while true {
             let source = try await found()
             guard let url = path.url(relativeTo: source)?.absoluteURL else { throw ServiceProblem.unreadable }
-            var r = URLRequest(url: url, timeoutInterval: 20)
-            r.setValue(agent, forHTTPHeaderField: "User-Agent")
+            var r = request(url)
             r.setValue("application/json", forHTTPHeaderField: "Accept")
             if let what, let relayKey = config?.relayKey {
                 let ts = Int(tools.now().timeIntervalSince1970) + ahead, install = self.install()
@@ -240,6 +302,10 @@ public actor StashTidal {
                 if what != nil, !hasCorrected, let theirs = response.value(forHTTPHeaderField: "X-Stash-Server-Time").flatMap({ Int($0) }) {
                     ahead = theirs - Int(tools.now().timeIntervalSince1970)
                     hasCorrected = true
+                    continue
+                }
+                if let pass, source.absoluteString.hasPrefix("\(pass.origin)/v1/\(pass.pass)/") {
+                    dropPass()
                     continue
                 }
                 // The access token was refused: the config may be newer than the one here. Asked for at most every ten minutes.
@@ -263,12 +329,17 @@ public actor StashTidal {
             } catch { if config == nil { throw error } else { readAt = tools.now().addingTimeInterval(-6 * 3600 + 600) } }
         }
         if let source { return source }
+        if pass == nil, let kept = tools.keptPass().flatMap({ try? JSONDecoder().decode(StashPass.self, from: $0) }), StashPass.isPass(kept.pass) { pass = kept }
         var failure: (any Error)?
-        for link in config?.tidalLinks ?? [] {
-            var r = URLRequest(url: link, timeoutInterval: 20)
-            r.setValue(agent, forHTTPHeaderField: "User-Agent")
+        for plain in config?.tidalLinks ?? [] {
+            var link = pass?.put(into: plain) ?? plain
             do {
-                let (data, response) = try await tools.send(r)
+                var (data, response) = try await tools.send(request(link))
+                if response.statusCode == 401, link != plain {
+                    dropPass()
+                    link = plain
+                    (data, response) = try await tools.send(request(link))
+                }
                 if response.statusCode >= 500 { failure = ServiceProblem.refused(response.statusCode) }
                 guard response.statusCode == 200, let manifest = JSON(data) else { continue }
                 // The one whose manifest is Tidal's and that gives sound.

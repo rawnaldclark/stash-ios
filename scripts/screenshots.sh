@@ -69,6 +69,7 @@ shot dark-accounts-profile 5 -tab settings -page accounts -accounts YES -connect
 shot dark-accounts-profiles 5 -tab settings -page accounts -accounts YES -connected YES -sheet profile
 shot dark-settings-lossless 5 -tab settings -lossless YES
 shot dark-audio 5 -tab settings -page audio -lossless YES
+shot dark-audio-check 5 -tab settings -page audio -lossless check
 shot dark-audio-quality 5 -tab settings -page audio -sheet quality -lossless YES
 shot dark-audio-flac 5 -tab settings -page audio -sheet flac -lossless YES
 shot dark-about 5 -tab settings -page about
