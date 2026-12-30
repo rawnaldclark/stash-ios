@@ -128,9 +128,10 @@ public actor MixMaker {
         try Task.checkCancellation()
         // What the listener has isn't new, and what they keep skipping isn't wanted.
         let have = Set(try store.owned(streaming: await isOnline()).map(\.key)), banned = try store.skipped(since: now().addingTimeInterval(-90 * 86_400), early: true).filter { $0.value >= 3 }
+        let blocks = try store.blocks()
         let new = finds.filter { f in
             let key = SongWords.key(f.artist, f.title)
-            return !have.contains(key) && banned[key] == nil
+            return !have.contains(key) && banned[key] == nil && !blocks.has(f.artist, f.title)
         }
         if try store.add(new, to: mix.id, aDay: Self.aDay, at: now()) > 0 { try await arrange(mix, chance) }
     }

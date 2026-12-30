@@ -62,7 +62,7 @@ public enum Backup {
             for table in leftOut { try db.run("DELETE FROM \(table)") }
             try db.run("DELETE FROM playlists WHERE is_gone <> 0")
             if part == .likes {
-                for sql in ["DELETE FROM playlists WHERE kind <> 'liked'", "DELETE FROM mixes", "DELETE FROM plays", "DELETE FROM left_out",
+                for sql in ["DELETE FROM playlists WHERE kind <> 'liked'", "DELETE FROM mixes", "DELETE FROM plays", "DELETE FROM left_out", "DELETE FROM blocked",
                             """
                             DELETE FROM songs WHERE liked_at IS NULL AND id NOT IN (SELECT song_id FROM playlist_songs) AND (track_id IS NULL OR track_id NOT IN (SELECT id FROM tracks WHERE liked_at IS NOT NULL))
                             """,
@@ -137,7 +137,7 @@ extension LibraryStore {
     /// Adds what [other] has and this library lacks. Nothing here is taken away, but when [replacing] everything goes first except the audio files that are on this phone.
     /// Adding the same backup twice does nothing the second time.
     func bring(from other: LibraryStore, replacing: Bool) throws -> Backup.Brought {
-        let tracks = try other.tracks()
+        let tracks = try other.everyTrack()
         struct Row { let id: Int64, service, ref: String, track: Int64?, liked, downloaded: Double?, plays: Int64, isOff: Bool, isPicked: Bool }
         let rows = try other.db.query("""
             SELECT s.id, s.service, s.ref, s.track_id, s.liked_at, s.downloaded_at, s.play_count, EXISTS (SELECT 1 FROM left_out o WHERE o.song_id = s.id AND o.detail IS NULL),
@@ -150,17 +150,23 @@ extension LibraryStore {
         var brought = Backup.Brought()
         try db.transaction {
             if replacing {
-                for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "songs"] { try db.run("DELETE FROM \(table)") }
+                for table in ["playlists", "mixes", "plays", "skips", "left_out", "lost", "half_read", "undo_point", "undo_playlists", "undo_songs", "undo_read", "loves", "songs", "blocked"] { try db.run("DELETE FROM \(table)") }
                 try db.run("UPDATE tracks SET liked_at = NULL, play_count = 0")
             }
 
             // MARK: Files that are here, by their name or their words
-            let mine = try self.tracks(), files = Dictionary(mine.map { ($0.fileName, $0) }, uniquingKeysWith: { a, _ in a }), known = SongsHere(mine)
-            var streaming = SongsHere([])
-            for song in try streams() { streaming.add(song) }
+            let mine = try everyTrack(), files = Dictionary(mine.map { ($0.fileName, $0) }, uniquingKeysWith: { a, _ in a }), known = SongsHere(mine)
+            let streams = try streams(), streaming = SongsHere(streams)
             var file: [Int64: Int64] = [:]
             for t in tracks {
                 file[t.id] = files[t.fileName]?.id ?? known.find(RemoteTrack(id: "", title: t.title, artists: [t.artist], album: t.album, durationMs: t.durationMs))
+            }
+
+            // MARK: Blocked songs. What is blocked here stays out, and what was blocked there is here too unless this library has it
+            let blocks = try blocks(), theirs = try other.blocked()
+            let held = replacing || theirs.isEmpty ? [] : Set((mine + streams).map { SongWords.key($0.artist, $0.title) })
+            for song in theirs where !held.contains(song.id) {
+                try db.run("INSERT OR IGNORE INTO blocked (key, title, artist, at) VALUES (?, ?, ?, ?)", [.text(song.id), .text(song.title), .text(song.artist), .real(song.at.timeIntervalSince1970)])
             }
 
             // MARK: Songs
@@ -168,7 +174,7 @@ extension LibraryStore {
             var songs: [Int64: Theirs] = [:], theirFiles: [Int64: Theirs] = [:], new = Set<Int64>()
             for row in rows where row.service != Self.fileService || row.track == nil {
                 let track = row.track.flatMap { byID[$0] }
-                guard track != nil || row.isPicked || row.liked != nil || row.plays > 0, let song = remote[row.id] else { continue }
+                guard track != nil || row.isPicked || row.liked != nil || row.plays > 0, let song = remote[row.id], !blocks.has(song) else { continue }
                 let before = try db.query("SELECT id, track_id FROM songs WHERE service = ? AND ref = ?", [.text(row.service), .text(row.ref)]) { ($0.int(0), $0.real(1).map { Int64($0) }) }.first
                 let id = try before?.0 ?? self.file(song, of: row.service)
                 var here = before?.1
@@ -186,7 +192,7 @@ extension LibraryStore {
             }
             // Files of the listener's own. One that isn't here becomes a song to stream, where a list or a heart has it.
             let used = Set(rows.filter { $0.service == Self.fileService && $0.isPicked }.compactMap(\.track))
-            for t in tracks where theirFiles[t.id] == nil {
+            for t in tracks where theirFiles[t.id] == nil && !blocks.has(t.artist, t.title) {
                 let words = RemoteTrack(id: "", title: t.title, artists: [t.artist], album: t.album, durationMs: t.durationMs)
                 var here = file[t.id] ?? streaming.find(words)
                 if here == nil {

@@ -239,6 +239,7 @@ struct SyncHistoryPage: View {
             .padding(.vertical, 8)
             ScrollView {
                 if let point = sync.undoPoint, !sync.isSyncing { undoCard(point) }
+                BlockedSongsCard()
                 if sync.isPaused {
                     Text("Auto-sync paused after Undo. Tap Sync to resume.")
                         .stashFont(.bodySmall)

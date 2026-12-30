@@ -118,7 +118,8 @@ extension LibraryStore {
             let now = date.timeIntervalSince1970, month = now - 30 * 86_400
             try db.run("DELETE FROM finds WHERE song_id IS NULL AND found_at < ?", [.real(month)])
             var known = Set(try db.query("SELECT words FROM finds WHERE mix_id = ? AND found_at >= ?", [.int(mix), .real(month)]) { $0.text(0) ?? "" })
-            for f in finds {
+            let blocks = try blocks()
+            for f in finds where !blocks.has(f.artist, f.title) {
                 let words = SongWords.key(f.artist, f.title)
                 guard !SongWords.isBlank(words), known.insert(words).inserted else { continue }
                 try db.run("INSERT INTO finds (mix_id, words, artist, title, found_at) VALUES (?, ?, ?, ?, ?)", [.int(mix), .text(words), .text(f.artist), .text(f.title), .real(now)])

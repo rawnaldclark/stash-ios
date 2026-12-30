@@ -83,10 +83,11 @@ public enum BecauseYouLike {
         }
     }
 
-    /// Without what Home shows elsewhere, by its keys.
-    public static func without(_ rows: [BecauseRow], _ shown: Set<String>) -> [BecauseRow] {
-        shown.isEmpty ? rows : rows.compactMap { row in
-            let songs = row.songs.filter { !shown.contains(act(of: $0) + "|" + SongWords.title($0.title)) }
+    /// Without what Home shows elsewhere, by its keys, and without what was blocked since they were made.
+    public static func without(_ rows: [BecauseRow], _ shown: Set<String>, blocked: [BlockedSong] = []) -> [BecauseRow] {
+        let blocks = Blocks(blocked)
+        return shown.isEmpty && blocks.isEmpty ? rows : rows.compactMap { row in
+            let songs = row.songs.filter { !shown.contains(act(of: $0) + "|" + SongWords.title($0.title)) && !blocks.has($0) }
             return songs.count < fewest ? nil : BecauseRow(seed: row.seed, songs: songs)
         }
     }
@@ -265,9 +266,11 @@ public actor BecauseMaker {
             for await found in group { if let found { pages[found.0] = (found.1, found.2) } }
         }
         let seeds = pages.sorted { $0.key < $1.key }.map(\.value.seed).filter { !$0.video.isEmpty }.unique(\.video)
-        let heard = (try? store.everHeard()) ?? []
+        let heard = (try? store.everHeard()) ?? [], blocks = try? store.blocks()
         // Every start is left out of the rows, also one that has none.
-        let made = BecauseYouLike.rows(seeds, Dictionary(pages.values.map { ($0.seed.video, $0.songs) }, uniquingKeysWith: { a, _ in a })) { heard.contains(BecauseYouLike.key($0.title, $0.artists.first ?? "")) }
+        let made = BecauseYouLike.rows(seeds, Dictionary(pages.values.map { ($0.seed.video, $0.songs) }, uniquingKeysWith: { a, _ in a })) {
+            heard.contains(BecauseYouLike.key($0.title, $0.artists.first ?? "")) || blocks?.has($0) == true
+        }
         guard turn == forgotten else { return [] }
         let isEnough = pages.count * 2 >= drawn.count
         let staysOld = !old.rows.isEmpty && (!isEnough || (made.isEmpty && pages.count < drawn.count))

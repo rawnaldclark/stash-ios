@@ -232,6 +232,14 @@ shot dark-home-own 6 -tab home -demo YES -own YES
 xcrun simctl ui "$PHONE" appearance light
 shot light-save 7 -tab library -demo YES -own save
 shot light-playlist-own 6 -tab library -chip playlists -demo YES -own YES -playlist 'Late Drives'
+# "Delete & Block", and the songs that stay out. These come late: what is blocked stays so.
+xcrun simctl ui "$PHONE" appearance dark
+shot dark-blocked-none 6 -tab sync -accounts YES -connected YES -page blocked
+shot dark-delete-songs 7 -tab library -demo YES -select 3 -ask delete
+shot dark-blocked 9 -tab sync -accounts YES -connected YES -pretend YES -block YES -page blocked
+shot dark-sync-history-blocked 6 -tab sync -accounts YES -connected YES -page history
+xcrun simctl ui "$PHONE" appearance light
+shot light-blocked 6 -tab sync -accounts YES -connected YES -page blocked
 shot light-after-restart 5 -tab library
 # A start that can't read its files, as before the first unlock of a phone that was turned off. The same start has them once it is shown again.
 DB="$DATA/Library/Application Support/Stash/library.db"

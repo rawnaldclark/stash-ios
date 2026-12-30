@@ -101,7 +101,8 @@ extension LibraryStore {
     /// Adds the file downloaded for [song]. Nil when the song has left the library meanwhile, or has its file already.
     func finish(_ song: Int64, with track: Track, at date: Date) throws -> Track? {
         try db.transaction {
-            guard try db.query("SELECT 1 FROM songs WHERE id = ? AND track_id IS NULL", [.int(song)], { $0.int(0) }).first != nil else { return nil }
+            // Nor when it was blocked while it came in.
+            guard try db.query("SELECT 1 FROM songs WHERE id = ? AND track_id IS NULL", [.int(song)], { $0.int(0) }).first != nil, try !isBlocked(song, blocks()) else { return nil }
             var track = track
             _ = try db.query("SELECT added_at, liked_at, play_count FROM lost WHERE song_id = ?", [.int(song)]) { r in
                 track.addedAt = Date(timeIntervalSince1970: r.real(0) ?? 0)
