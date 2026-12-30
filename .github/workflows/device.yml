@@ -13,9 +13,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # GitHub's Intel Macs, which are easier to get at night than the others.
+  tests:
+    name: Every test
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -version
+      - name: Build for the simulator, with the tests
+        run: |
+          set -o pipefail
+          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=x86_64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*\.swift|\.swift:.*warning:|BUILD|\*\*' | sort -u | tail -80
+      - name: Tests in the simulator
+        run: |
+          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
+          grep -E "error:|Executed|TEST|crash" tests.log | grep -v ProcessSuspension | tail -60
+          exit ${failed:-0}
+
   pack:
     name: Pack
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +48,7 @@ jobs:
         run: |
           PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           TEST_RUNNER_SHOTS=4 xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=arm64 CODE_SIGN_IDENTITY=- -collect-test-diagnostics never test > walk.log || failed=1
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- -collect-test-diagnostics never test > walk.log || failed=1
           grep -E "error:|Executed|TEST|\*\*" walk.log | sort -u | tail -40
           exit ${failed:-0}
       - run: scripts/device_zip.sh Stash stash-tests.zip
