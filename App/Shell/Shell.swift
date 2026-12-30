@@ -30,6 +30,7 @@ struct Shell: View {
                         .accessibilityHidden(t != tab)
                 }
             }
+            .environment(\.openPlayer, { playerOpen = true })
             .environment(\.bottomChrome, TabBar.height + (playing ? MiniPlayer.height + MiniPlayer.margin : 0))
             VStack(spacing: 0) {
                 if !playerOpen, let message = library.message { Notice(message: message) { library.message = nil } }
@@ -85,12 +86,18 @@ struct Shell: View {
 }
 
 private struct BottomChromeKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private struct OpenPlayerKey: EnvironmentKey { static let defaultValue: @MainActor () -> Void = {} }
 
 extension EnvironmentValues {
     /// How much of a page's bottom the mini player and the tab bar cover.
     var bottomChrome: CGFloat {
         get { self[BottomChromeKey.self] }
         set { self[BottomChromeKey.self] = newValue }
+    }
+    /// Opens Now Playing.
+    var openPlayer: @MainActor () -> Void {
+        get { self[OpenPlayerKey.self] }
+        set { self[OpenPlayerKey.self] = newValue }
     }
 }
 

@@ -1,18 +1,23 @@
 import StashKit
 import SwiftUI
 
-/// Home's "Your listening" (Android's YourListeningSection): the songs heard last, the last 7 days, and the doors to the top songs and to History.
+/// Home's "Your listening" (Android's YourListeningSection): the albums, playlists and songs heard last, the last 7 days, and the doors to the top songs and to History.
 /// There from the first play on.
 struct ListeningSection: View {
     @Binding var place: Listening.Place?
     @Environment(Listening.self) private var listening
     @Environment(Player.self) private var player
     @Environment(Streams.self) private var streams
+    @Environment(SyncModel.self) private var sync
+    @Environment(Mixes.self) private var mixes
+    @Environment(Search.self) private var search
     @Environment(\.palette) private var palette
+    @Environment(\.openPlayer) private var openPlayer
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if let glance = listening.glance {
+            let cards = listening.cards(sync.shown, mixes, likes: sync.serviceLikes), playing = player.isPlaying ? Recent.playing(cards.map(\.recent), player.queue.current) : nil
             VStack(alignment: .leading, spacing: 0) {
                 Button { place = .numbers(.month) } label: {
                     HStack(spacing: 4) {
@@ -28,11 +33,15 @@ struct ListeningSection: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Your listening")
                 .accessibilityAddTraits([.isHeader, .isButton])
-                if !listening.recent.isEmpty {
+                if !cards.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(listening.recent.enumerated()), id: \.element.id) { n, track in
-                                Button { listening.play(listening.recent, tapped: n, isOnline: streams.isOnline, on: player) } label: { RecentCard(track: track, isPlaying: player.isPlaying && player.current?.id == track.id) }
+                            ForEach(cards) { card in
+                                Button {
+                                    // What plays already would only begin again.
+                                    if card.id == playing { return openPlayer() }
+                                    Task { await listening.play(card, among: cards, sync, mixes, search.catalog, isOnline: streams.isOnline, on: player) }
+                                } label: { RecentCard(card: card, isPlaying: card.id == playing) }
                                     .buttonStyle(Pressed())
                             }
                         }
@@ -53,37 +62,65 @@ struct ListeningSection: View {
     private func doors(_ glance: ListeningReader.Glance) -> some View {
         let top = Door(name: "Top songs", span: "30 days", title: glance.top?.title ?? "Nothing in 30 days", lines: 2, cover: listening.top) { place = .top(.songs, .month) }
         let line = listening.isPaused ? "Paused" : glance.today > 0 ? "\(HeardWords.count(glance.today, "play")) today" : "Last played \(HeardWords.ago(glance.latest))"
-        let history = Door(name: "History", span: nil, title: line, lines: nil, cover: listening.recent.first) { place = .history(nil) }
+        let history = Door(name: "History", span: nil, title: line, lines: nil, cover: listening.latest) { place = .history(nil) }
         // Side by side, or one under the other where big text would squeeze them.
         return (textSize > .xxLarge ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) { top; history }.fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A song on the rail: its cover, its name, and whose it is.
+/// A card on the rail: its cover, its name, and what it is. A list has two sleeves behind its cover.
 private struct RecentCard: View {
-    let track: Track
+    let card: Listening.Card
     let isPlaying: Bool
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SongCover(track: track, side: 120, corner: 10)
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(palette.glassBorder)) }
-                .overlay(alignment: .topLeading) {
-                    if isPlaying {
-                        Label("Playing", systemImage: "waveform").font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).foregroundStyle(.white)
-                            .padding(.horizontal, 8).frame(minHeight: 24).background(.black.opacity(0.66), in: Capsule()).padding(8)
-                    }
+            // Every card keeps the sleeves' room, so that the covers line up.
+            ZStack(alignment: .top) {
+                if card.isList {
+                    sleeve(0.08).padding(.horizontal, 16)
+                    sleeve(0.16).padding(.horizontal, 8).padding(.top, 5)
                 }
-                .padding(.bottom, 6)
-            Text(track.title).stashFont(.label)
-            Text("Song · \(track.artist)").font(.custom("Inter-Regular", size: 11, relativeTo: .caption2)).foregroundStyle(Color(palette.textSecondary))
+                cover
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(palette.glassBorder)) }
+                    .overlay(alignment: .topLeading) {
+                        if isPlaying {
+                            Label("Playing", systemImage: "waveform").font(.custom("Inter-SemiBold", size: 11, relativeTo: .caption2)).foregroundStyle(.white)
+                                .padding(.horizontal, 8).frame(minHeight: 24).background(.black.opacity(0.66), in: Capsule()).padding(8)
+                        }
+                    }
+                    .padding(.top, 10)
+            }
+            .padding(.bottom, 6)
+            Text(card.title).stashFont(.label)
+            Text(card.line).font(.custom("Inter-Regular", size: 11, relativeTo: .caption2)).foregroundStyle(Color(palette.textSecondary))
         }
         .lineLimit(1)
         .frame(width: 120, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+    }
+
+    private func sleeve(_ strength: Double) -> some View {
+        UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6).fill(Color(palette.text).opacity(strength)).frame(height: 10).accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var cover: some View {
+        if card.covers.count == 4 {
+            VStack(spacing: 0) {
+                ForEach([0, 2], id: \.self) { row in
+                    HStack(spacing: 0) { ForEach(card.covers[row..<row + 2]) { SongCover(track: $0, side: 60, corner: 0) } }
+                }
+            }
+            .background(Color(palette.elevated))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityHidden(true)
+        } else {
+            // Under it nothing shows through: a sleeve ends where the cover begins.
+            SongCover(track: card.covers.first ?? card.track, side: 120, corner: 10).background(Color(palette.elevated), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 }
 

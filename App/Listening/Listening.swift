@@ -7,8 +7,8 @@ import StashKit
 final class Listening {
     /// What Home shows; nil while nothing has been played.
     private(set) var glance: ListeningReader.Glance?
-    /// The songs heard last, each once.
-    private(set) var recent: [Track] = []
+    /// The songs that Home shows of it, by their ids.
+    private var songs: [Int64: Track] = [:]
     /// The most played song of the last 30 days, for its cover.
     private(set) var top: Track?
     /// Goes up each time a play comes or goes, so that a page that is open reads again.
@@ -60,14 +60,14 @@ final class Listening {
     /// Reads what Home shows.
     func load() async {
         let found = await ask { try await $0.glance(today: $1) } ?? nil
-        guard found != glance || recent.isEmpty else { return }
-        let songs = library.songs(Array((found?.recent ?? []).prefix(60)) + [found?.top?.track].compactMap { $0 })
-        // One song can be in the library twice, as two services have it.
-        var seen = Set<String>()
-        recent = Array((found?.recent ?? []).compactMap { songs[$0] }.filter { seen.insert("\($0.artist)\u{1}\($0.title)".lowercased()).inserted }.prefix(Self.railLimit))
+        guard found != glance || songs.isEmpty else { return }
+        songs = library.songs((found?.last ?? []).compactMap(\.track) + (found?.covers.values.flatMap { $0 } ?? []) + [found?.top?.track].compactMap { $0 })
         top = found?.top?.track.flatMap { songs[$0] }
         glance = found
     }
+
+    /// The song heard last that is still there.
+    var latest: Track? { glance?.last.lazy.compactMap { $0.track.flatMap { self.songs[$0] } }.first }
 
     func numbers(_ span: Span) async -> ListeningReader.Numbers? { await ask { try await $0.numbers(span, today: $1) } }
     func listened(_ span: Span) async -> Listened? { await ask { try await $0.listened(span, today: $1) } }
@@ -105,14 +105,88 @@ final class Listening {
 
     /// Plays what was heard, from one of the songs or from the top. Offline only what is on this phone plays, and the reason is said when nothing does.
     /// [tapped]: the listener chose this very place in the list, so no other song plays instead.
-    func play(_ tracks: [Track], tapped: Int? = nil, isOnline: Bool, isShuffled: Bool = false, none: String = Listening.noneHere, on player: Player) {
+    func play(_ tracks: [Track], tapped: Int? = nil, isOnline: Bool, isShuffled: Bool = false, none: String = Listening.noneHere, as list: PlayedFrom = .alone, on player: Player) {
         func isHere(_ track: Track) -> Bool { isOnline || track.stream == nil }
         if let tapped, !isHere(tracks[tapped]) { return library.message = "No internet connection, and this song isn't downloaded." }
         let here = tracks.filter(isHere)
         guard !here.isEmpty else { return library.message = none }
         if isShuffled { return player.shuffle(here) }
         player.setShuffled(false)
-        player.play(here, from: tapped.map { tracks[..<$0].filter(isHere).count } ?? 0)
+        player.play(here, from: tapped.map { tracks[..<$0].filter(isHere).count } ?? 0, as: list)
+    }
+
+    // MARK: Home's rail
+
+    /// One of the things heard last: an album, a playlist, a mix, Liked Songs or a song.
+    struct Card: Identifiable {
+        let recent: Recent
+        /// The song of its latest play.
+        let track: Track
+        let title, line: String
+        /// A list's first covers, no two the same: four make a mosaic.
+        var covers: [Track] = []
+        var isList = false
+        var id: String { recent.id }
+    }
+
+    /// [playlists] and [mixes]: those that are there now. What was heard from others counts by its songs.
+    func cards(_ playlists: [Playlist], _ mixes: Mixes, likes: [Int64]) -> [Card] {
+        let lists = Dictionary(playlists.map { (String($0.id), $0) }, uniquingKeysWith: { a, _ in a }), made = Dictionary(mixes.all.map { (PlayedFrom.mix($0).id ?? "", $0) }, uniquingKeysWith: { a, _ in a })
+        let found = Recent.cards(glance?.last ?? [], most: 40) { from in
+            from.kind == .playlist || from.kind == .mix ? from.id.map { lists[$0] != nil || made[$0] != nil } == true : true
+        }
+        func line(_ count: Int) -> String { "Playlist · \(HeardWords.count(count, "song"))" }
+        return Array(found.compactMap { one -> Card? in
+            guard let track = songs[one.track] else { return nil }
+            switch one.from.kind {
+            case .album:
+                let artist = one.from.artist ?? ""
+                return Card(recent: one, track: track, title: one.from.name ?? track.album, line: "Album · \(artist.isEmpty ? track.artist : artist)")
+            case .liked:
+                let all = library.songs.liked(and: likes)
+                return Card(recent: one, track: track, title: "Liked Songs", line: line(all.count), covers: Self.covers(all), isList: true)
+            case .playlist, .mix:
+                if let list = one.from.id.flatMap({ lists[$0] }) {
+                    return Card(recent: one, track: track, title: list.name, line: line(list.count), covers: (glance?.covers[list.id] ?? []).compactMap { songs[$0] }, isList: true)
+                }
+                guard let mix = one.from.id.flatMap({ made[$0] }) else { return nil }
+                return Card(recent: one, track: track, title: mix.name, line: line(mix.songs.count), covers: Self.covers(mixes.tracks(of: mix)), isList: true)
+            default: return Card(recent: one, track: track, title: track.title, line: "Song · \(track.artist)")
+            }
+        }.prefix(Self.railLimit))
+    }
+
+    static func covers(_ tracks: [Track]) -> [Track] {
+        var seen = Set<String>(), covers: [Track] = []
+        for track in tracks where covers.count < 4 { if let art = track.art, seen.insert(art).inserted { covers.append(track) } }
+        return covers
+    }
+
+    /// A tap on one that doesn't play now. A list plays from its start, or goes on where it was paused; a song has the rail's other songs around it.
+    func play(_ card: Card, among cards: [Card], _ sync: SyncModel, _ mixes: Mixes, _ catalog: Catalog, isOnline: Bool, on player: Player) async {
+        guard let key = card.recent.from.key else {
+            let songs = cards.filter { $0.recent.from.key == nil }
+            return play(songs.map(\.track), tapped: songs.firstIndex { $0.id == card.id }, isOnline: isOnline, on: player)
+        }
+        if player.queue.current?.from.key == key { return player.resume() }
+        let found = await songs(of: card.recent.from, sync, mixes, catalog, isOnline: isOnline)
+        play(found, isOnline: isOnline, none: isOnline ? "Its songs aren't available anymore." : Self.noneHere, as: card.recent.from, on: player)
+    }
+
+    /// What a list has now, in its page's order.
+    func songs(of list: PlayedFrom, _ sync: SyncModel, _ mixes: Mixes, _ catalog: Catalog, isOnline: Bool) async -> [Track] {
+        switch list.kind {
+        case .album:
+            if isOnline, let page = list.page, let found = try? await catalog.album(page), !found.songs.isEmpty { return library.file(found.songs) }
+            return library.songs.byAlbum().first { PlayedFrom.album($0.name, $0.artist ?? "").key == list.key }?.tracks.sorted(by: .album) ?? []
+        case .liked: return library.songs.liked(and: sync.serviceLikes)
+        case .playlist, .mix:
+            if let mix = mixes.all.first(where: { PlayedFrom.mix($0).id == list.id }) { return mixes.tracks(of: mix) }
+            guard let id = list.id.flatMap({ Int64($0) }) else { return [] }
+            let found = await sync.songs(in: id), here = Dictionary(library.songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            return found.compactMap { song in song.trackID.flatMap { here[$0] } ?? (isOnline ? here[-song.id] ?? Track(streaming: song) : nil) }
+        default: return []
+        }
     }
 
     /// The library's own page of an artist or an album that was heard; nil when none of its songs are there any more.

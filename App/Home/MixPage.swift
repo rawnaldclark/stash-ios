@@ -57,7 +57,7 @@ struct MixPage: View {
                 }
                 ForEach(tracks) { track in
                     if isOnline || track.stream == nil {
-                        SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0) }
+                        SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0, as: .mix(now)) }
                     } else { WaitingRow(title: track.title, artist: track.artist, art: track.stream?.artURL).songRow() }
                 }
             }
@@ -73,7 +73,7 @@ struct MixPage: View {
             SongCover(track: mixes.cover(of: now), side: 200, corner: 12)
             Text(now.name).stashFont(.headline).multilineTextAlignment(.center).padding(.top, 10).accessibilityAddTraits(.isHeader)
             Text(now.isDaily && !streams.isOnline ? "Go Online for today's finds" : now.isDaily ? "Updated daily · \(now.line)" : now.line).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            if !here.isEmpty { PlayButtons(tracks: here) }
+            if !here.isEmpty { PlayButtons(tracks: here, list: .mix(now)) }
         }
         .frame(maxWidth: .infinity)
     }

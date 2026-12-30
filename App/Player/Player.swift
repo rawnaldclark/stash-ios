@@ -180,18 +180,19 @@ final class Player {
 
     // MARK: What the screens ask for
 
-    func play(_ tracks: [Track], from start: Int = 0) {
+    /// [list]: what they are played from, for Your listening.
+    func play(_ tracks: [Track], from start: Int = 0, as list: PlayedFrom = .alone) {
         guard !tracks.isEmpty else { return }
         var rng = SystemRandomNumberGenerator()
-        queue.play(tracks.map(library.arrival), from: start, using: &rng)
+        queue.play(tracks.map(library.arrival), from: start, as: list, using: &rng)
         queueNumber += 1
         misses = 0
         load(playing: true, isAsked: true)
     }
 
-    func shuffle(_ tracks: [Track]) {
+    func shuffle(_ tracks: [Track], as list: PlayedFrom = .alone) {
         setShuffled(true)
-        play(tracks, from: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count))
+        play(tracks, from: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count), as: list)
     }
 
     func toggle() { isPlaying ? pause() : resume() }
@@ -277,15 +278,15 @@ final class Player {
     func playNext(_ track: Track) { current == nil ? play([track]) : edit { $0.playNext(track) } }
     func addToQueue(_ track: Track) { current == nil ? play([track]) : edit { $0.append(track) } }
     /// The song goes on, and [tracks] follow it in place of the rest of the queue.
-    func lead(_ tracks: [Track]) {
+    func lead(_ tracks: [Track], as list: PlayedFrom) {
         queueNumber += 1
-        edit { $0.lead(tracks.map(library.arrival)) }
+        edit { $0.lead(tracks.map(library.arrival), as: list) }
     }
     /// Adds a station's songs at the end. Returns how many weren't in the queue yet.
     @discardableResult
-    func join(_ tracks: [Track]) -> Int {
+    func join(_ tracks: [Track], as list: PlayedFrom) -> Int {
         var count = 0
-        edit { count = $0.join(tracks.map(library.arrival)) }
+        edit { count = $0.join(tracks.map(library.arrival), as: list) }
         return count
     }
     func removeFromQueue(_ id: UUID) { edit { $0.remove(id) } }
@@ -652,7 +653,7 @@ final class Player {
         let time = ProcessInfo.processInfo.systemUptime, isSounding = isPlaying && !isBuffering && sounding != nil
         defer { soundsSince = isSounding ? time : nil }
         if begins, hearing == nil, isSounding, let entry = queue.current {
-            hearing = Hearing(id: entry.id, listen: Listen(library.current(entry.track), length: duration, at: Date(), rule: rule))
+            hearing = Hearing(id: entry.id, listen: Listen(library.current(entry.track), length: duration, at: Date(), rule: rule, from: entry.from))
             library.onStart(entry.track, duration)
         }
         guard let since = soundsSince, hearing != nil else { return }

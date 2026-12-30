@@ -4,8 +4,10 @@ import Foundation
 public actor ListeningReader {
     /// What Home shows: the last 7 days, and what the two doors under them say.
     public struct Glance: Equatable, Sendable {
-        /// The songs heard last, each once, the latest first: ids of the library's.
-        public var recent: [Int64] = []
+        /// What was played last, the latest first.
+        public var last: [Play] = []
+        /// By a playlist's number, the songs whose covers it wears: for those that were heard last.
+        public var covers: [Int64: [Int64]] = [:]
         public var today = 0
         public var latest: Date
         /// The last 7 days, with a bar for each.
@@ -46,8 +48,9 @@ public actor ListeningReader {
         let last = try store.plays(limit: 240)
         guard let latest = last.first else { return nil }
         let days = Span.week.days(to: today, first: nil, calendar), week = try store.listened(days), counts = try store.dayCounts()
-        var seen = Set<Int64>()
-        return Glance(recent: last.compactMap(\.track).filter { seen.insert($0).inserted }, today: counts.first { $0.day == today }?.plays ?? 0, latest: latest.startedAt,
+        var covers: [Int64: [Int64]] = [:]
+        for id in Set(last.compactMap { $0.from.id.flatMap { Int64($0) } }) { covers[id] = try store.coverSongs(of: id) }
+        return Glance(last: last, covers: covers, today: counts.first { $0.day == today }?.plays ?? 0, latest: latest.startedAt,
                       plays: week.plays, songs: week.songs.count, ms: week.ms, isAbout: week.isAbout, bars: Days.bars(counts, days, calendar), streak: Days.streak(counts, today: today)?.length ?? 0,
                       top: try store.listened(Span.month.days(to: today, first: nil, calendar)).songs.first)
     }

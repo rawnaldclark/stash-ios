@@ -26,10 +26,26 @@ final class ListeningTests: XCTestCase {
 
     private var calendar: Calendar { .current }
 
+    private struct NoSignIns: SignInStore {
+        func read(_ name: String) -> Data? { nil }
+        func save(_ data: Data, as name: String) {}
+        func remove(_ name: String) {}
+    }
+    private lazy var sync = SyncModel(folder: folder, accounts: Accounts(store: NoSignIns(), isFresh: false) { _, _ in fatalError("nobody signs in here") }, defaults: defaults, client: { _ in nil })
+    private lazy var mixes = Mixes(library: library, defaults: defaults, make: nil)
+    /// One album of two songs.
+    private let catalog = Catalog(search: { _ in Found() }, album: { id in
+        guard id == "pretendpage" else { throw URLError(.notConnectedToInternet) }
+        let album = FoundAlbum(id: id, title: "Far Off", artist: "Someone")
+        return AlbumPage(album: album, artistID: nil, songs: ["pretend0011", "pretend0012"].map { RemoteTrack(id: $0, title: $0, artists: ["Someone"], album: "Far Off", artURL: nil, durationMs: 100_000) }, length: nil, about: nil)
+    }, artist: { _ in throw URLError(.notConnectedToInternet) })
+
+    private func cards() -> [Listening.Card] { listening.cards(sync.shown, mixes, likes: sync.serviceLikes) }
+
     /// [track] is heard for a minute, so many days ago at noon and [n] minutes.
     @discardableResult
-    private func play(_ track: Track, _ daysAgo: Int, _ n: Int = 0) -> Int64? {
-        var listen = Listen(track, length: 100, at: calendar.noon(of: listening.today - daysAgo).addingTimeInterval(Double(n) * 60))
+    private func play(_ track: Track, _ daysAgo: Int, _ n: Int = 0, from list: PlayedFrom = .alone) -> Int64? {
+        var listen = Listen(track, length: 100, at: calendar.noon(of: listening.today - daysAgo).addingTimeInterval(Double(n) * 60), from: list)
         XCTAssertTrue(listen.sounded(60))
         return library.add(listen)
     }
@@ -40,12 +56,68 @@ final class ListeningTests: XCTestCase {
         let songs = library.tracks
         for (track, day) in [(songs[0], 9), (songs[1], 2), (songs[0], 1), (songs[2], 1), (songs[2], 0)] { play(track, day) }
         await listening.load()
-        XCTAssertEqual(Set(listening.recent.map(\.id)), Set(songs.map(\.id)))
-        XCTAssertEqual(listening.recent.first?.id, songs[2].id)
-        XCTAssertEqual(listening.recent.last?.id, songs[1].id)
+        let recent = cards()
+        XCTAssertEqual(Set(recent.map(\.track.id)), Set(songs.map(\.id)))
+        XCTAssertEqual(recent.first?.track.id, songs[2].id)
+        XCTAssertEqual(recent.last?.track.id, songs[1].id)
+        XCTAssertEqual(recent.first?.line, "Song · \(songs[2].artist)")
+        XCTAssertEqual(listening.latest?.id, songs[2].id)
         let glance = try XCTUnwrap(listening.glance)
         XCTAssertEqual([glance.plays, glance.today, glance.streak, glance.ms], [4, 1, 3, 240_000])
         XCTAssertNotNil(listening.top)
+    }
+
+    func testAPlaylistAnAlbumAndLikedSongsAreCardsOfTheirOwn() async throws {
+        let songs = library.tracks
+        let made = await sync.make("Late Drives", with: songs), playlist = try XCTUnwrap(made)
+        library.toggleLike(songs[1])
+        play(songs[2], 3)
+        play(songs[0], 2, from: .liked)
+        play(songs[1], 1, from: .album(songs[1].album, songs[1].artist))
+        play(songs[0], 0, 0, from: .playlist(playlist))
+        play(songs[1], 0, 1, from: .playlist(playlist))
+        await listening.load()
+        XCTAssertEqual(cards().map(\.title), ["Late Drives", songs[1].album, "Liked Songs", songs[2].title])
+        XCTAssertEqual(cards().map(\.line), ["Playlist · 3 songs", "Album · \(songs[1].artist)", "Playlist · 1 song", "Song · \(songs[2].artist)"])
+        XCTAssertEqual(cards().map(\.isList), [true, false, true, false])
+        // Renamed, it has its new name; removed, its songs count one by one.
+        _ = await sync.rename(playlist, to: "Early Drives")
+        XCTAssertEqual(cards().first?.title, "Early Drives")
+        _ = await sync.remove(playlist)
+        XCTAssertEqual(cards().map(\.title), [songs[1].title, songs[0].title, songs[1].album, "Liked Songs", songs[2].title])
+    }
+
+    func testACardPlaysItsListAndThenGoesOn() async throws {
+        let songs = library.tracks, player = Player(library: library, rule: PlaybackTests.rule)
+        defer { player.pause() }
+        let made = await sync.make("Late Drives", with: [songs[2], songs[0]]), playlist = try XCTUnwrap(made)
+        play(songs[1], 1)
+        play(songs[0], 0, from: .playlist(playlist))
+        await listening.load()
+        let shown = cards()
+        await listening.play(shown[0], among: shown, sync, mixes, catalog, isOnline: false, on: player)
+        XCTAssertEqual(player.queue.entries.map(\.track.id), [songs[2].id, songs[0].id], "from its start, in its order")
+        XCTAssertEqual(player.queue.current?.from, .playlist(playlist))
+        XCTAssertEqual(Recent.playing(shown.map(\.recent), player.queue.current), shown[0].id)
+        player.next()
+        player.pause()
+        await listening.play(shown[0], among: shown, sync, mixes, catalog, isOnline: false, on: player)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.current?.id, songs[0].id, "it goes on where it was")
+        await listening.play(shown[1], among: shown, sync, mixes, catalog, isOnline: false, on: player)
+        XCTAssertEqual(player.queue.entries.map(\.track.id), [songs[1].id], "the rail's songs, without its lists")
+    }
+
+    func testAnAlbumThatWasLookedUpIsLoadedAgain() async throws {
+        let far = PlayedFrom.album("Far Off", "Someone", page: "pretendpage")
+        var found = await listening.songs(of: far, sync, mixes, catalog, isOnline: true)
+        XCTAssertEqual(found.map(\.title), ["pretend0011", "pretend0012"])
+        found = await listening.songs(of: far, sync, mixes, catalog, isOnline: false)
+        XCTAssertTrue(found.isEmpty, "nothing of it is here")
+        // Its page doesn't load: then what the library has of it.
+        let song = library.tracks[0]
+        found = await listening.songs(of: .album(song.album, song.artist, page: "gone"), sync, mixes, catalog, isOnline: true)
+        XCTAssertEqual(Set(found.map(\.id)), Set(library.tracks.filter { $0.album == song.album && $0.artist == song.artist }.map(\.id)))
     }
 
     func testPausedNothingIsKept() async throws {

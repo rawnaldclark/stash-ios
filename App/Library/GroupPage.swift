@@ -28,6 +28,7 @@ struct GroupRow: View {
 /// An artist's or an album's songs.
 struct GroupPage: View {
     let group: SongGroup
+    private var list: PlayedFrom { group.artist.map { .album(group.name, $0) } ?? .artist(group.name) }
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
@@ -50,7 +51,7 @@ struct GroupPage: View {
             List {
                 header(tracks).songRow()
                 ForEach(tracks) { track in
-                    SongRow(track: track) { player.play(tracks, from: tracks.firstIndex(of: track) ?? 0) }
+                    SongRow(track: track) { player.play(tracks, from: tracks.firstIndex(of: track) ?? 0, as: list) }
                 }
             }
             .stashList()
@@ -69,7 +70,7 @@ struct GroupPage: View {
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
             Text(describe(group, count: tracks.count)).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            PlayButtons(tracks: tracks, radio: group.artist == nil ? { .artist(group.name, track: tracks.first { $0.art != nil }) } : nil)
+            PlayButtons(tracks: tracks, list: list, radio: group.artist == nil ? { .artist(group.name, track: tracks.first { $0.art != nil }) } : nil)
         }
         .frame(maxWidth: .infinity)
     }
@@ -78,6 +79,7 @@ struct GroupPage: View {
 /// Play and Shuffle, over a list of songs.
 struct PlayButtons: View {
     let tracks: () -> [Track]
+    let list: PlayedFrom
     /// What a station from here starts from; nil where there is no button for one.
     let radio: (() async -> Stations.Pick)?
     @Environment(Player.self) private var player
@@ -85,17 +87,17 @@ struct PlayButtons: View {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
 
-    init(tracks: [Track], radio: (() async -> Stations.Pick)? = nil) { self.init(found: { tracks }, radio: radio) }
+    init(tracks: [Track], list: PlayedFrom, radio: (() async -> Stations.Pick)? = nil) { self.init(found: { tracks }, list: list, radio: radio) }
     /// [found]: songs that are looked up in the library only when they are to play.
-    init(found: @escaping () -> [Track], radio: (() async -> Stations.Pick)? = nil) { tracks = found; self.radio = radio }
+    init(found: @escaping () -> [Track], list: PlayedFrom, radio: (() async -> Stations.Pick)? = nil) { tracks = found; self.list = list; self.radio = radio }
 
     var body: some View {
         HStack(spacing: 12) {
             button("Play", "play.fill", fill: album.accent, ink: album.onAccent) {
                 player.setShuffled(false)
-                player.play(tracks())
+                player.play(tracks(), as: list)
             }
-            button("Shuffle", "shuffle", fill: Color(palette.elevated), ink: Color(palette.text)) { player.shuffle(tracks()) }
+            button("Shuffle", "shuffle", fill: Color(palette.elevated), ink: Color(palette.text)) { player.shuffle(tracks(), as: list) }
             if let radio, stations.isPossible {
                 IconButton("dot.radiowaves.left.and.right", "Start radio", size: 18) { Task { stations.ask(await radio()) } }
                     .frame(width: 44, height: 44)

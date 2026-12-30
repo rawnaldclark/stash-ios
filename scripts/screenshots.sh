@@ -140,7 +140,7 @@ shot dark-radio-adding 9 -tab library -demo YES -online YES -radio sheet -ask ad
 shot dark-radio-player 9 -tab library -demo YES -online YES -radio YES -sheet player
 shot dark-settings-radio 5 -tab settings -page playback -online YES -radio none
 # Your listening.
-shot dark-home-listening 14 -tab home -demo YES -heard YES
+shot dark-home-listening 14 -tab home -demo YES -own YES -heard YES
 shot dark-listening 7 -tab home -demo YES -page numbers
 shot dark-top-songs 7 -tab home -demo YES -page top
 shot dark-top-artists 7 -tab home -demo YES -page top -list Artists
