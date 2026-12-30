@@ -36,7 +36,7 @@ final class BetterMatchTests: XCTestCase {
         streams.isOnline = true
         player = Player(library: library, streams: streams, rule: PlaybackTests.rule)
         list = library.file([("One", "streamed-long.m4a"), ("Two", "streamed.m4a")].map { RemoteTrack(id: "video-" + $0, title: $0, artists: ["Ann"], album: $1, durationMs: 30_000) })
-        match = BetterMatch(source: BetterMatch.Source(songs: { words in
+        match = BetterMatch(source: VersionSource(songs: { words in
             if words == "nothing" { throw URLError(.notConnectedToInternet) }
             return [Self.version("song", "One", "streamed.flac"), Self.version("other", "Something Else", "streamed.flac")]
         }, videos: { words in
@@ -67,7 +67,7 @@ final class BetterMatchTests: XCTestCase {
         player.play(list)
         try await wait(for: "sound") { !player.isBuffering && player.position > 0.3 }
         match.open(list[0])
-        try await wait(for: "the search") { match.looking == .no }
+        try await wait(for: "the search") { match.search.looking == .no }
     }
 
     func testWhatTheSheetLists() async throws {
@@ -76,18 +76,18 @@ final class BetterMatchTests: XCTestCase {
         XCTAssertEqual(match.rows.playing?.id, "video-One", "the one that is on, by itself")
         XCTAssertEqual(match.rows.others.map(\.id), ["song", "gone"], "and only versions of this song")
         // Typed words find what they find.
-        match.search("anything")
-        try await wait(for: "the typed search") { match.looking == .no && !match.found.isEmpty }
+        match.look(for: "anything")
+        try await wait(for: "the typed search") { match.search.looking == .no && !match.search.found.isEmpty }
         XCTAssertEqual(match.rows.others.map(\.id), ["song", "other", "gone"])
-        match.search("nothing")
-        try await wait(for: "the refusal") { match.hasFailed }
-        XCTAssertEqual(match.found, [])
+        match.look(for: "nothing")
+        try await wait(for: "the refusal") { match.search.hasFailed }
+        XCTAssertEqual(match.search.found, [])
     }
 
     func testAPickPlaysInTheSongsPlaceAndCanBeTakenBack() async throws {
         try await start()
         let whole = player.duration, queue = player.queue.entries.map(\.id)
-        let song = try XCTUnwrap(match.found.first { $0.id == "song" })
+        let song = try XCTUnwrap(match.search.found.first { $0.id == "song" })
         let went = await match.pick(song)
         XCTAssertTrue(went)
         try await wait(for: "the version") { !player.isBuffering && player.about?.video == "song" }
@@ -111,28 +111,28 @@ final class BetterMatchTests: XCTestCase {
 
     func testAVersionThatCantBeHadLeavesTheSongAlone() async throws {
         try await start()
-        let went = await match.pick(try XCTUnwrap(match.found.first { $0.id == "gone" }))
+        let went = await match.pick(try XCTUnwrap(match.search.found.first { $0.id == "gone" }))
         XCTAssertFalse(went)
         XCTAssertEqual(library.message, "Couldn't play that version. Your song keeps playing.")
         XCTAssertNil(player.version)
         XCTAssertTrue(player.isPlaying)
         XCTAssertEqual(player.about?.video, "video-One")
         // The original is there again however many picks ago, and the next song never hears of it.
-        for id in ["song", "song"] { _ = await match.pick(try XCTUnwrap(match.found.first { $0.id == id })) }
+        for id in ["song", "song"] { _ = await match.pick(try XCTUnwrap(match.search.found.first { $0.id == id })) }
         XCTAssertEqual(player.version?.id, "song")
         let back = await match.restore()
         XCTAssertTrue(back)
         XCTAssertNil(player.version)
         player.next()
         try await wait(for: "the next song") { player.about?.video == "video-Two" }
-        let late = await match.pick(try XCTUnwrap(match.found.first { $0.id == "song" }))
+        let late = await match.pick(try XCTUnwrap(match.search.found.first { $0.id == "song" }))
         XCTAssertFalse(late, "another song is on")
         XCTAssertEqual(player.about?.video, "video-Two")
     }
 
     func testAListenPausesTheSongAndGivesItBack() async throws {
         try await start()
-        let song = try XCTUnwrap(match.found.first { $0.id == "song" })
+        let song = try XCTUnwrap(match.search.found.first { $0.id == "song" })
         match.preview.play(song)
         XCTAssertEqual(match.preview.loading, "song")
         XCTAssertFalse(player.isPlaying)
@@ -140,7 +140,7 @@ final class BetterMatchTests: XCTestCase {
         match.preview.stop()
         XCTAssertNil(match.preview.sounding)
         try await wait(for: "the song again") { player.isPlaying }
-        match.preview.play(try XCTUnwrap(match.found.first { $0.id == "gone" }))
+        match.preview.play(try XCTUnwrap(match.search.found.first { $0.id == "gone" }))
         try await wait(for: "the refusal") { library.message == "Couldn't load that preview. Try again." }
         try await wait(for: "the song again") { player.isPlaying }
         XCTAssertEqual(player.current?.id, list[0].id)

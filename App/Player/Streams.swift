@@ -124,7 +124,7 @@ final class Streams {
 
     /// A song's sound, opened. One that is all in the cache needs no network.
     func open(_ track: Track) async throws -> StreamReader {
-        guard let song = track.asked else { throw SoundProblem.noMatch }
+        guard let song = track.asked.map(asPicked) else { throw SoundProblem.noMatch }
         guard isOnline else { throw Refusal.offline }
         guard let refusal else { return try await StreamReader(finder.stream(song, choice)) }
         guard let kept = try await finder.kept(song) else { throw refusal }
@@ -140,11 +140,23 @@ final class Streams {
 
     /// A song's sound for a few seconds of it: a recap plays one under each card.
     func taste(_ track: Track) async throws -> StreamReader {
-        guard let song = track.asked else { throw SoundProblem.noMatch }
+        guard let song = track.asked.map(asPicked) else { throw SoundProblem.noMatch }
         guard isOnline else { throw Refusal.offline }
         if let refusal { throw refusal }
         return try await StreamReader(finder.taste(of: song))
     }
+
+    /// A version before it is picked: the listener asks to hear it, so Offline is no reason not to.
+    func preview(_ track: Track) async throws -> StreamReader {
+        guard let song = track.asked else { throw SoundProblem.noMatch }
+        if let refusal { throw refusal }
+        return try await StreamReader(finder.taste(of: song))
+    }
+
+    /// The video that the listener chose for a song that wasn't found.
+    @ObservationIgnored var picked: @MainActor (Int64) -> String? = { _ in nil }
+
+    private func asPicked(_ song: SyncedSong) -> SyncedSong { picked(song.id).map(song.played(as:)) ?? song }
 
     // MARK: The song cache
 

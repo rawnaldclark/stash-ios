@@ -1,64 +1,35 @@
 import StashKit
 import SwiftUI
 
-/// The player's Find a better match (Android's BetterMatchViewModel): the other versions that YouTube has of the song that is on, a listen to each, and
-/// the one that is picked playing in the song's place. What is picked lasts for this play: the library keeps its own match.
-@MainActor @Observable
-final class BetterMatch {
-    /// Where the versions come from.
-    struct Source: Sendable {
-        var songs: @Sendable (String) async throws -> [SongVersion]
-        var videos: @Sendable (String) async throws -> [SongVersion]
+/// Where the versions of a song come from.
+struct VersionSource: Sendable {
+    var songs: @Sendable (String) async throws -> [SongVersion]
+    var videos: @Sendable (String) async throws -> [SongVersion]
 
-        static func youTube(send: @escaping Send) -> Source {
-            let youtube = YouTubeSound(send: send)
-            return Source(songs: { try await youtube.songVersions($0) }, videos: { try await youtube.videoVersions($0) })
-        }
+    static func youTube(send: @escaping Send) -> VersionSource {
+        let youtube = YouTubeSound(send: send)
+        return VersionSource(songs: { try await youtube.songVersions($0) }, videos: { try await youtube.videoVersions($0) })
     }
+}
 
+/// A search for versions of a song: YouTube Music's songs first, then its videos.
+@MainActor @Observable
+final class VersionSearch {
     enum Looking { case no, music, youTube }
 
-    /// The song that the sheet is about.
-    private(set) var track: Track?
     private(set) var found: [SongVersion] = []
     private(set) var looking = Looking.no
     private(set) var hasFailed = false
-    /// The version that is being put in the song's place; an empty one is the song's own.
-    private(set) var picking: String?
+    @ObservationIgnored let source: VersionSource
+    @ObservationIgnored private var work: Task<Void, Never>?
 
-    @ObservationIgnored private let source: Source, player: Player, library: Library, streams: Streams
-    @ObservationIgnored private var search: Task<Void, Never>?
-    /// A listen before the pick.
-    let preview: VersionPreview
+    init(_ source: VersionSource) { self.source = source }
 
-    init(source: Source, player: Player, library: Library, streams: Streams) {
-        (self.source, self.player, self.library, self.streams) = (source, player, library, streams)
-        preview = VersionPreview(player: player, library: library, streams: streams)
-    }
-
-    /// Only a song that streams has other versions to choose from: one that is on this phone is what it is.
-    func isPossible(for track: Track) -> Bool { !track.isHere && streams.isOnline }
-
-    var rows: VersionRows { VersionRows(found, length: track?.durationMs ?? 0, now: player.about?.video, nowLength: Int(player.duration * 1000)) }
-
-    func open(_ track: Track) {
-        guard track.id != self.track?.id else { return }
-        close()
-        self.track = track
-        look(YouTubeSound.words(for: track.title, by: track.artist), only: track)
-    }
-
-    /// What was typed: whatever it finds, since the song may go by another name there.
-    func search(_ typed: String) {
-        let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, track != nil else { return }
-        look(words, only: nil)
-    }
-
-    private func look(_ words: String, only track: Track?) {
-        search?.cancel()
+    /// [track]: only versions of that song; nil is whatever the words find.
+    func look(_ words: String, only track: Track? = nil) {
+        work?.cancel()
         (found, looking, hasFailed) = ([], .music, false)
-        search = Task { [source] in
+        work = Task { [source] in
             var failures = 0
             for (step, ask) in [(Looking.music, source.songs), (.youTube, source.videos)] {
                 looking = step
@@ -75,11 +46,56 @@ final class BetterMatch {
         }
     }
 
+    func stop() {
+        work?.cancel()
+        (found, looking, hasFailed) = ([], .no, false)
+    }
+}
+
+/// The player's Find a better match (Android's BetterMatchViewModel): the other versions that YouTube has of the song that is on, a listen to each, and
+/// the one that is picked playing in the song's place. What is picked lasts for this play: the library keeps its own match.
+@MainActor @Observable
+final class BetterMatch {
+    /// The song that the sheet is about.
+    private(set) var track: Track?
+    /// The version that is being put in the song's place; an empty one is the song's own.
+    private(set) var picking: String?
+
+    let search: VersionSearch
+    @ObservationIgnored private let player: Player, library: Library, streams: Streams
+    /// A listen before the pick.
+    let preview: VersionPreview
+
+    init(source: VersionSource, player: Player, library: Library, streams: Streams) {
+        (self.player, self.library, self.streams) = (player, library, streams)
+        search = VersionSearch(source)
+        preview = VersionPreview(player: player, library: library, streams: streams)
+    }
+
+    /// Only a song that streams has other versions to choose from: one that is on this phone is what it is.
+    func isPossible(for track: Track) -> Bool { !track.isHere && streams.isOnline }
+
+    var rows: VersionRows { VersionRows(search.found, length: track?.durationMs ?? 0, now: player.about?.video, nowLength: Int(player.duration * 1000)) }
+
+    func open(_ track: Track) {
+        guard track.id != self.track?.id else { return }
+        close()
+        self.track = track
+        search.look(YouTubeSound.words(for: track.title, by: track.artist), only: track)
+    }
+
+    /// What was typed: whatever it finds, since the song may go by another name there.
+    func look(for typed: String) {
+        let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, track != nil else { return }
+        search.look(words)
+    }
+
     /// The sheet is gone, or another song is on: what was playing goes on.
     func close() {
-        search?.cancel()
+        search.stop()
         preview.stop()
-        (track, found, looking, hasFailed) = (nil, [], .no, false)
+        track = nil
     }
 
     // MARK: The pick
@@ -141,7 +157,7 @@ final class VersionPreview {
         guard loading != version.id else { return }
         // After a call, or with the headphones pulled out, it stays silent: a new press is a new start.
         if music?.isSilenced == true { music?.end(); music = nil }
-        let music = music ?? RecapMusic(library: library, streams: streams, player: player, from: { _ in 0 })
+        let music = music ?? RecapMusic(library: library, streams: streams, player: player, from: { _ in 0 }, open: { [streams] in try await streams.preview($0) })
         self.music = music
         music.onBegin = { [weak self] worked in
             guard let self, loading == version.id else { return }
@@ -302,11 +318,11 @@ struct BetterMatchSheet: View {
     }
 
     @ViewBuilder private func status(_ rows: VersionRows) -> some View {
-        switch match.looking {
+        switch match.search.looking {
         case .music: busy("Searching…")
         case .youTube: busy("Searching all of YouTube…")
         case .no:
-            if match.hasFailed { note("Couldn't search right now. Check your connection, then try again.") }
+            if match.search.hasFailed { note("Couldn't search right now. Check your connection, then try again.") }
             else if rows.others.isEmpty, match.track != nil { note("No other versions found. Try other words.") }
         }
     }
@@ -327,7 +343,7 @@ struct BetterMatchSheet: View {
             Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(soft).accessibilityHidden(true)
             TextField("", text: $typed, prompt: Text("Not here? Search YouTube").foregroundStyle(soft)).stashFont(.body).autocorrectionDisabled().submitLabel(.search)
                 .accessibilityLabel("Not here? Search YouTube")
-                .onSubmit { match.search(typed) }
+                .onSubmit { match.look(for: typed) }
             if !typed.isEmpty {
                 Button { typed = "" } label: { Image(systemName: "xmark").font(.system(size: 13)).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(soft).accessibilityLabel("Clear search")

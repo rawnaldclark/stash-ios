@@ -12,7 +12,7 @@ final class RecapMusic {
     private(set) var isSilenced = false
     private(set) var isOn = false
 
-    private let library: Library, streams: Streams, player: Player
+    private let library: Library, player: Player
     private let engine = AVAudioEngine(), node = AVAudioPlayerNode()
     /// Stash was playing when the story began.
     private var goesOn = false
@@ -30,13 +30,16 @@ final class RecapMusic {
     private var observers: [NSObjectProtocol] = []
     /// Where in a song of so many seconds it begins.
     private let start: (Double) -> Double
+    /// Opens a song that isn't on this phone.
+    private let open: (Track) async throws -> StreamReader
     /// Told when a song begins to sound, or that it can't be had.
     var onBegin: (_ worked: Bool) -> Void = { _ in }
 
     private static let fadeSeconds = 0.4
 
-    init(library: Library, streams: Streams, player: Player, from start: @escaping (Double) -> Double = { Recaps.start(in: $0) }) {
-        (self.library, self.streams, self.player, self.start) = (library, streams, player, start)
+    init(library: Library, streams: Streams, player: Player, from start: @escaping (Double) -> Double = { Recaps.start(in: $0) }, open: ((Track) async throws -> StreamReader)? = nil) {
+        (self.library, self.player, self.start) = (library, player, start)
+        self.open = open ?? { try await streams.taste($0) }
         engine.attach(node)
     }
 
@@ -106,7 +109,7 @@ final class RecapMusic {
             node.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil, completionHandler: nil)
             return begins()
         }
-        guard let reader = try? await streams.taste(track) else {
+        guard let reader = try? await open(track) else {
             if !Task.isCancelled { onBegin(false) }
             return
         }

@@ -42,6 +42,8 @@ shot dark-sync-mixes 6 -tab sync -accounts YES -connected YES -pretend YES -choo
 shot dark-sync-schedule 5 -tab sync -accounts YES -connected YES -sheet schedule
 shot dark-sync-history 5 -tab sync -accounts YES -connected YES -page history
 shot dark-downloads 5 -tab sync -accounts YES -connected YES -pretend slow -page downloads
+shot dark-review 8 -tab sync -accounts YES -connected YES -pretend slow -page review
+shot dark-review-find 9 -tab sync -accounts YES -connected YES -pretend slow -page review -ask find
 shot dark-downloads-history 5 -tab sync -accounts YES -connected YES -pretend slow -page downloads -list history
 shot dark-playlists 5 -tab library -chip playlists
 shot dark-playlist 5 -tab library -chip playlists -playlist 'Night Drive'

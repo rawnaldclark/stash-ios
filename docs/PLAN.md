@@ -104,6 +104,10 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 28. **Find a better match** (`StashKit/Versions.swift`, `App/Player/BetterMatch.swift`): the first row of the player's menu for a song that streams. It lists the
    versions that YouTube Music's songs and videos have, with how far each is from the song's length, a listen to each on `RecapMusic`'s own engine, and a
    search. A pick plays in the song's place from where it is (`Player.play(version:of:)`), for as long as that queue; the library keeps its match.
+29. **Songs to Review** (`StashKit/Review.swift`, `App/Downloads/Review.swift`): the songs that weren't found, and the downloads that were flagged as wrong in
+   the player. Resync looks for all of them again, a tap opens a search under one. The video that is picked stays with the song (`songs.picked`), for its download
+   and its stream. A flagged song's file is replaced in its place once the new one is here (`Downloads.swap`).
+   Not here: Android's "Find in FLAC" in the same dialog, and the search in the song's own album.
 
 Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

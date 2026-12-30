@@ -12,6 +12,9 @@ final class Library {
     private(set) var songs: [Track] = []
     /// What went wrong or what was done, for the notice at the bottom of the screen.
     var message: String?
+    /// Songs that need the listener's eye: those that weren't found, and those that came in as another song (see `StashKit/Review.swift`).
+    private(set) var unmatched: [SyncedSong] = []
+    private(set) var flagged: [Track] = []
     /// What the button beside that notice does: Undo. It counts for the notice it came with alone.
     @ObservationIgnored private var undoing: (message: String, act: @MainActor () -> Void)?
     func say(_ message: String, undo act: @escaping @MainActor () -> Void) { (undoing, self.message) = ((message, act), message) }
@@ -234,6 +237,31 @@ final class Library {
             Journal.shared.note("sync", "\(gone.count) downloads deleted: no playlist has them any more")
             onDelete()
         }
+    }
+
+    func readReviews() {
+        let (songs, files) = ((try? store?.unmatched()) ?? [], (try? store?.flagged()) ?? [])
+        if songs != unmatched { unmatched = songs }
+        if files != flagged { flagged = files }
+    }
+
+    /// "Flag as Wrong Match": the file is another song. false: it is right after all.
+    func flag(_ track: Track, _ isWrong: Bool = true) {
+        change { try $0.flag(track.id, at: isWrong ? Date() : nil) }
+        readReviews()
+    }
+
+    /// Whether Stash brought the file in: only then can it have been the wrong one.
+    func isDownload(_ track: Track) -> Bool { track.isHere && (try? store?.isDownload(track.id)) == true }
+    /// The videos that a song's file or its stream is from, where that is known.
+    func video(of track: Track) -> String? { (try? store?.video(of: track.id)) ?? nil }
+    func picked(for song: Int64) -> String? { (try? store?.picked(for: song)) ?? nil }
+
+    /// Another file stands in the song's place.
+    func swapped(_ track: Track, for old: String) {
+        if let n = tracks.firstIndex(where: { $0.id == track.id }) { tracks[n] = track }
+        files.deleteMusic(old)
+        readReviews()
     }
 
     private func clear(_ track: Track, in store: LibraryStore) {

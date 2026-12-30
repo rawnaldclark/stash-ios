@@ -54,6 +54,7 @@ public final class LibraryStore {
         orderSchema,
         blockedSchema,
         tuningSchema,
+        reviewSchema,
     ]
 
     let db: Database
