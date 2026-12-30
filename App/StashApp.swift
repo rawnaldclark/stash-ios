@@ -749,8 +749,16 @@ enum PretendLastFm {
 enum PretendLinks {
     static func file(_ what: String) -> URL {
         let file = URL.temporaryDirectory.appending(path: "road_trip.csv")
-        let songs = (0..<40).map { "\(PretendRadio.artists[$0 * 7 % PretendRadio.artists.count]),Song \($0 + 1),\(150_000 + $0 * 4_000)" }
-        let text = what == "links" ? "https://open.spotify.com/playlist/0000000000000000000000\nhttps://open.spotify.com/playlist/A000000000000000000000" : what == "none" ? "Milk\nBread" : (["Artist,Title,Duration (ms)"] + songs).joined(separator: "\n")
+        let songs: [String] = (0..<40).map { n in
+            let artist = PretendRadio.artists[(n * 7) % PretendRadio.artists.count], ms = 150_000 + n * 4_000
+            return "\(artist),Song \(n + 1),\(ms)"
+        }
+        let text: String
+        switch what {
+        case "links": text = "https://open.spotify.com/playlist/0000000000000000000000\nhttps://open.spotify.com/playlist/A000000000000000000000"
+        case "none": text = "Milk\nBread"
+        default: text = "Artist,Title,Duration (ms)\n" + songs.joined(separator: "\n")
+        }
         try? Data(text.utf8).write(to: file)
         return file
     }
