@@ -35,6 +35,9 @@ struct LibraryPage: View {
     /// The songs that are picked to do one thing with.
     @State private var selection = Picking()
     @State private var isNaming = false
+    // `-sheet link` and `-link <address>`: for the screenshots.
+    @State private var isPasting = UserDefaults.standard.string(forKey: "sheet") == "link"
+    @State private var link = UserDefaults.standard.string(forKey: "link").flatMap(MusicLink.init)
     /// Nil until they've been worked out the first time.
     @State private var lists: Lists?
     @State private var opened: SongGroup?
@@ -95,6 +98,8 @@ struct LibraryPage: View {
         .navigationDestination(item: $opened) { GroupPage(group: $0) }
         .navigationDestination(item: $openedPlaylist) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
+        .navigationDestination(item: $link) { LinkPage(link: $0) }
+        .sheet(isPresented: $isPasting) { PasteLinkSheet { link = $0 }.stashTheme() }
         .onChange(of: library.show, initial: true) { _, wanted in
             if let wanted { chip = wanted; library.show = nil }
         }
@@ -114,6 +119,7 @@ struct LibraryPage: View {
                 .disabled(library.songs.isEmpty)
             Menu {
                 Button("New playlist", systemImage: "music.note.list") { isNaming = true }
+                Button("Add from a link", systemImage: "link") { isPasting = true }
                 Button("Import audio files", systemImage: "square.and.arrow.down") { picking = true }.disabled(library.importing != nil)
             } label: {
                 Image(systemName: "plus").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())

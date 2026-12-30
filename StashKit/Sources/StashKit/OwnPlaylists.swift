@@ -43,7 +43,7 @@ extension LibraryStore {
     func save(_ tracks: [Int64], to playlist: Int64, at date: Date) throws { try db.transaction { try add(tracks, to: playlist, at: .real(date.timeIntervalSince1970)) } }
 
     /// Inside the caller's transaction.
-    private func add(_ tracks: [Int64], to playlist: Int64, at date: Database.Value) throws {
+    func add(_ tracks: [Int64], to playlist: Int64, at date: Database.Value) throws {
         guard let isOn = try db.query("SELECT is_on FROM playlists WHERE id = ? AND service = ?", [.int(playlist), .text(Playlist.ownService)], { $0.int(0) == 1 }).first else { return }
         for track in tracks {
             guard let song = try song(of: track) else { continue }

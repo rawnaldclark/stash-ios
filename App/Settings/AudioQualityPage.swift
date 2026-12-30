@@ -155,7 +155,7 @@ struct ChoiceSheet<Value: Hashable>: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(choice.title).stashFont(.body).foregroundStyle(Color(palette.text))
-                                Text(choice.note).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary))
+                                if !choice.note.isEmpty { Text(choice.note).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)) }
                             }
                             Spacer(minLength: 0)
                         }
