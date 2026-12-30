@@ -188,6 +188,26 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(asked.filter { $0 == "a" }.count, 1)
     }
 
+    func testADownloadThatNoPlaylistHoldsGoesWithItsFile() async throws {
+        try await keep(["a", "b"])
+        let downloads = downloads()
+        downloads.start()
+        await downloads.finish()
+        XCTAssertEqual(library.tracks.count, 2)
+        let b = try XCTUnwrap(library.tracks.first { $0.title == "Song b" }), file = folder.appending(path: "Music").appending(path: b.fileName).path(percentEncoded: false)
+        library.clearLeft(sparing: [])
+        XCTAssertEqual(library.tracks.count, 2, "both are in the playlist")
+        _ = try await syncer.sync(Songs(ids: ["a"]), named: "spotify")
+        // It plays now: its turn comes later.
+        library.clearLeft(sparing: [b.id])
+        XCTAssertEqual(library.tracks.count, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file))
+        library.clearLeft(sparing: [])
+        XCTAssertEqual(library.tracks.map(\.title), ["Song a"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        XCTAssertNil(library.message)
+    }
+
     func testTheNetworkHoldsTheQueueBack() async throws {
         try await keep(["a"])
         let downloads = downloads()

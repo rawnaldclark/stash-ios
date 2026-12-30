@@ -12,6 +12,9 @@ private actor PretendLibrary: MusicService {
     /// The service's playlists.
     private var names = ["p", "q"]
     func set(names: [String]) { self.names = names }
+    /// What every playlist has, in place of a song of its own.
+    private var songs: [String]?
+    func set(songs: [String]) { self.songs = songs }
 
     func profile() throws -> AccountProfile { AccountProfile(id: "a", name: "A") }
     func playlists() throws -> Remote<RemotePlaylist> {
@@ -24,6 +27,7 @@ private actor PretendLibrary: MusicService {
         read.append(playlist)
         while waits { try await Task.sleep(for: .milliseconds(10)) }
         if fails { throw ServiceProblem.refused(500) }
+        if let songs { return Remote(songs.map { RemoteTrack(id: $0, title: $0, artists: ["A"], durationMs: 1) }, isComplete: true) }
         return Remote([RemoteTrack(id: "s" + playlist, title: "S", artists: ["A"], album: "", artURL: nil, durationMs: 1, explicit: nil)], isComplete: true)
     }
 }
@@ -79,6 +83,42 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(again.lastSync?.timeIntervalSince1970 ?? 0, m.lastSync?.timeIntervalSince1970 ?? 1, accuracy: 0.01)
         let songs = await again.songs(in: q)
         XCTAssertEqual(songs.map(\.song.id), ["sq"])
+    }
+
+    /// Accumulate, which it starts with, keeps what left a playlist. Refresh lets it go, and its download only once no service keeps songs.
+    func testASongThatLeftItsPlaylistStaysUntilRefreshIsPicked() async throws {
+        await service.set(names: ["p"])
+        await service.set(songs: ["a", "b"])
+        let m = model()
+        var refreshed = 0
+        m.isOnline = { true }
+        m.onRefreshed = { refreshed += 1 }
+        XCTAssertEqual(m.counting, [])
+        m.start()
+        await m.finish()
+        let p = try id("p", m)
+        await service.set(songs: ["b", "c"])
+        m.start()
+        await m.finish()
+        var songs = await m.songs(in: p)
+        XCTAssertEqual(songs.map(\.song.id), ["a", "b", "c"])
+        XCTAssertEqual(refreshed, 0)
+        XCTAssertEqual(m.counting, [.spotify])
+
+        m.setMode(.refresh, of: .spotify)
+        m.start()
+        await m.finish()
+        songs = await m.songs(in: p)
+        XCTAssertEqual(songs.map(\.song.id), ["b", "c"])
+        XCTAssertEqual(refreshed, 1)
+        // The other service isn't connected and has nothing here, so its Accumulate doesn't count.
+        XCTAssertEqual(m.mode(of: .youtubeMusic), .accumulate)
+        XCTAssertEqual(model().mode(of: .spotify), .refresh, "still so after a restart")
+        // A sync that was stopped may not have seen everything.
+        m.start()
+        m.stop()
+        await m.finish()
+        XCTAssertEqual(refreshed, 1)
     }
 
     /// Online every playlist shows and is read; Offline only what is kept on this phone does.

@@ -14,6 +14,7 @@ struct StashApp: App {
     @State private var fullArt: FullArtChoice
     @State private var buttons: PlayerButtons
     @State private var theme: ThemeChoice
+    @State private var layout: HomeLayout
     @State private var stations: Stations
     @State private var listening: Listening
     @State private var accounts: Accounts
@@ -127,6 +128,8 @@ struct StashApp: App {
         _buttons = State(initialValue: buttons)
         let theme = ThemeChoice()
         _theme = State(initialValue: theme)
+        let layout = HomeLayout()
+        _layout = State(initialValue: layout)
         #if DEBUG
         let stations = DebugLaunch.stations(player, library, streams) ?? .built(player, library, streams)
         #else
@@ -183,6 +186,7 @@ struct StashApp: App {
             Task { await mixes.catchUp() }
         }
         sync.onLeave = { downloads.letGo() }
+        sync.onRefreshed = { library.clearLeft(sparing: Set(player.queue.entries.map(\.track.id))) }
         sync.isOnline = { streams.isOnline }
         sync.onStreams = {
             library.show(streams: $0)
@@ -217,6 +221,7 @@ struct StashApp: App {
             fullArt.read()
             buttons.read()
             theme.read()
+            layout.read()
             stations.read()
             listening.read()
         }
@@ -289,6 +294,7 @@ struct StashApp: App {
                 .environment(backups)
                 .environment(autoBackups)
                 .environment(theme)
+                .environment(layout)
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
                 .environment(listening)

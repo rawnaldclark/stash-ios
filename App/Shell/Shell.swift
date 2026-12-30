@@ -92,7 +92,7 @@ struct Shell: View {
 
     /// `-tab library -sheet player` opens there: the screenshots in CI use it.
     private static var firstTab: StashTab {
-        UserDefaults.standard.string(forKey: "tab").flatMap(StashTab.init) ?? .home
+        UserDefaults.standard.string(forKey: "tab").flatMap(StashTab.init) ?? HomeLayout().firstTab
     }
     private static var firstSheet: String? { UserDefaults.standard.string(forKey: "sheet") }
 }

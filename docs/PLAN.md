@@ -89,6 +89,13 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 24. **The Library's sorts and filters (built).** Each list has a sort of its own, with only what its rows have: songs also by the last play, file size and genre, artists by most songs, plays or total length,
     albums and playlists by most songs. Songs can show only YouTube, Spotify, FLAC (also of one sample rate), what isn't FLAC and, Online, what is downloaded or isn't. An artist's page has a sort too, and
     artists with one song are folded away. Not there: "In your library" for artists, since the iPhone lists no songs beyond the library.
+25. **Edit Home (built).** The end of Home, and Settings › Appearance › Home layout: each part of Home has a switch and a handle. Your listening stands above the playlists now, as on Android. Made for you and
+    Mood & decades bring other mixes to the front each midnight, every 3 days, weekly or never, and mixes that were hardly played can come first. "Reorder cards" is in the menu of the big cards, and
+    Stash can open on Library or Search. Not there: favourite mixes, and what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
+    Home" starts on, since it was always there on the iPhone.
+26. **Refresh or Accumulate (built).** Sync tab › History, under "Your playlists": for each service, whether a song that was removed from a playlist or from Liked Songs there goes here too. It starts with
+    Accumulate, as on Android; before, the iPhone always removed it. A song that stays keeps its place. Once every service that counts is on Refresh, a sync also deletes downloads that no playlist or mix
+    has any more, but never a liked song, one that was picked by hand, a file the listener added, or what plays now. Mixes keep their own Stack switch.
 
 Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

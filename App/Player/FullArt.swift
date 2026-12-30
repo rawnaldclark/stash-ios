@@ -233,14 +233,17 @@ struct AppearancePage: View {
     @Environment(ThemeChoice.self) private var theme
     @Environment(Moods.self) private var moods
     @Environment(PlayerButtons.self) private var buttons
+    @Environment(HomeLayout.self) private var layout
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var isChoosing = false
+    @State private var isArranging = ["layout", "rotation"].contains(UserDefaults.standard.string(forKey: "sheet") ?? "")
 
     var body: some View {
         @Bindable var choice = choice
         @Bindable var theme = theme
         @Bindable var moods = moods
+        @Bindable var layout = layout
         let zoom = choice.zoom
         VStack(spacing: 0) {
             PageHeader(title: "Appearance")
@@ -259,6 +262,10 @@ struct AppearancePage: View {
                         }
                     }
                     .glassCard()
+                    SettingsLabel("Home")
+                    SettingsValueRow(title: "Home layout", now: layout.summary) { isArranging = true }.glassCard()
+                    SettingsLabel("Open Stash on")
+                    SettingsSegments(choices: HomeLayout.firstTabs.map { ($0, $0.rawValue.capitalized) }, picked: $layout.firstTab).padding(10).glassCard()
                     SettingsLabel("Search")
                     SettingsToggleRow("Moods & genres in Search", "Tiles to browse before you type", $moods.isOn).glassCard()
                     SettingsLabel("Now Playing")
@@ -289,6 +296,7 @@ struct AppearancePage: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
+        .navigationDestination(isPresented: $isArranging) { HomeLayoutPage() }
         .sheet(isPresented: $isChoosing) {
             ChoiceSheet(title: "Button beside the title", choices: TitleButton.all.map { .init($0, $0.name, "") }, selected: buttons.title) { buttons.title = $0 }.stashTheme()
         }
