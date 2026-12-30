@@ -727,7 +727,12 @@ enum PretendLastFm {
             if how == "waits", page > 1 { try await Task.sleep(for: .seconds(600)) }
             var all: [(at: Int, song: Int)] = []
             for day in from / 86_400...to / 86_400 {
-                for n in 0..<(6 + day * 7 % 6) { all.append((day * 86_400 + [13, 17, 22, 23, 2, 3][(day + n) % 6] * 3600 + n * 240, (day * 3 + n * n) % (n % 2 == 0 ? 3 : 10))) }
+                let hours = [13, 17, 22, 23, 2, 3], count = 6 + day * 7 % 6
+                for n in 0..<count {
+                    let hour: Int = hours[(day + n) % 6], most: Int = n % 2 == 0 ? 3 : 10
+                    let at: Int = day * 86_400 + hour * 3600 + n * 240, song: Int = (day * 3 + n * n) % most
+                    all.append((at, song))
+                }
             }
             all = all.filter { (from...to).contains($0.at) }.sorted { $0.at > $1.at }
             let shown = all.dropFirst((page - 1) * limit).prefix(limit).map { play -> [String: Any] in
@@ -741,27 +746,50 @@ enum PretendLastFm {
 }
 
 enum PretendLinks {
+    static func file(_ what: String) -> URL {
+        let file = URL.temporaryDirectory.appending(path: "road_trip.csv")
+        let songs = (0..<40).map { "\(PretendRadio.artists[$0 * 7 % PretendRadio.artists.count]),Song \($0 + 1),\(150_000 + $0 * 4_000)" }
+        let text = what == "links" ? "https://open.spotify.com/playlist/0000000000000000000000\nhttps://open.spotify.com/playlist/A000000000000000000000" : what == "none" ? "Milk\nBread" : (["Artist,Title,Duration (ms)"] + songs).joined(separator: "\n")
+        try? Data(text.utf8).write(to: file)
+        return file
+    }
+
     /// Spotify's embed pages, for a playlist with an A in front as long as the page can hold, one with a B that is private, and one song at Deezer.
-    static let send: Send = { request in
-        func answer(_ text: String, _ status: Int = 200) -> (Data, HTTPURLResponse) { (Data(text.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!) }
-        func json(_ object: Any) throws -> String { String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self) }
-        let id = request.url!.lastPathComponent, names = PretendRadio.artists, titles = ["Paper Moon", "Second Sun", "Low Tide", "Salt Flats", "Ferry Lights", "Tin Roof", "Sundial", "Cold Harbor", "Long Division"]
-        if request.url?.host == "api.deezer.com" {
-            return answer(try json(["id": 7, "title": "Night Ferry", "duration": 214, "artist": ["name": "Vesper Line"], "contributors": [["name": "Vesper Line"], ["name": "Ada Voss"]],
-                                    "album": ["title": "Harbour", "cover_xl": PretendService.art(66)]] as [String: Any]))
+    // Written out one step at a time: all of it at once is more than the compiler can take.
+    static let send: Send = { request in try answer(request) }
+
+    private static func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        if url.host == "api.deezer.com" {
+            let people: [[String: Any]] = [["name": "Vesper Line"], ["name": "Ada Voss"]], album: [String: Any] = ["title": "Harbour", "cover_xl": PretendService.art(66)]
+            let song: [String: Any] = ["id": 7, "title": "Night Ferry", "duration": 214, "artist": people[0], "contributors": people, "album": album]
+            return (try JSONSerialization.data(withJSONObject: song), response)
         }
-        guard request.url?.host == "open.spotify.com", !id.hasPrefix("B") else { throw URLError(.notConnectedToInternet) }
-        let isAlbum = request.url!.path.contains("/album/"), rows = (0..<(isAlbum ? 9 : id.hasPrefix("A") ? 100 : 14)).map { n in
-            ["uri": "spotify:track:\(String(format: "%022d", n + (isAlbum ? 500 : 0)))", "title": n < 9 ? titles[n] : "\(titles[n % 9]) \(n / 9 + 1)", "subtitle": isAlbum ? "Halden Row" : names[n * 5 % names.count],
-             "duration": 171_000 + n * 9_000 % 100_000, "entityType": "track"] as [String: Any]
-        }
+        let id = url.lastPathComponent
+        guard url.host == "open.spotify.com", !id.hasPrefix("B") else { throw URLError(.notConnectedToInternet) }
+        let isAlbum = url.path.contains("/album/"), count = isAlbum ? 9 : id.hasPrefix("A") ? 100 : 14
+        let rows: [[String: Any]] = (0..<count).map { row($0, isAlbum) }, picture: [String: Any] = ["url": PretendService.art(63), "width": 640]
         let entity: [String: Any] = ["type": isAlbum ? "album" : "playlist", "name": isAlbum ? "Switchboard" : "Songs for the drive home", "subtitle": isAlbum ? "Halden Row" : "Ines", "trackList": rows,
-                                     "coverArt": ["sources": [["url": PretendService.art(63), "width": 640]]]]
-        return answer("<script id=\"__NEXT_DATA__\" type=\"application/json\">" + (try json(["props": ["pageProps": ["state": ["data": ["entity": entity]]]]])) + "</script>")
+                                     "coverArt": ["sources": [picture]] as [String: Any]]
+        let data: [String: Any] = ["entity": entity], state: [String: Any] = ["data": data], page: [String: Any] = ["state": state], props: [String: Any] = ["pageProps": page], all: [String: Any] = ["props": props]
+        let words = String(decoding: try JSONSerialization.data(withJSONObject: all), as: UTF8.self)
+        return (Data("<script id=\"__NEXT_DATA__\" type=\"application/json\">\(words)</script>".utf8), response)
+    }
+
+    private static let titles = ["Paper Moon", "Second Sun", "Low Tide", "Salt Flats", "Ferry Lights", "Tin Roof", "Sundial", "Cold Harbor", "Long Division"]
+
+    private static func row(_ n: Int, _ isAlbum: Bool) -> [String: Any] {
+        let number = String(format: "%022d", isAlbum ? n + 500 : n), title = n < 9 ? titles[n] : "\(titles[n % 9]) \(n / 9 + 1)"
+        let artist = isAlbum ? "Halden Row" : PretendRadio.artists[(n * 5) % PretendRadio.artists.count], ms = 171_000 + (n * 9_000) % 100_000
+        return ["uri": "spotify:track:\(number)", "title": title, "subtitle": artist, "duration": ms, "entityType": "track"]
     }
 
     static func weekly(_ request: URLRequest, isNone: Bool) throws -> (Data, HTTPURLResponse) {
-        let lists = ["Weekly Jams", "Weekly Exploration"].enumerated().map { n, name in ["playlist": ["title": "\(name) for demo", "identifier": "https://listenbrainz.org/playlist/00000000-0000-4000-8000-00000000000\(n)", "date": "2026-12-28"]] }
+        let lists: [[String: Any]] = ["Weekly Jams", "Weekly Exploration"].enumerated().map { n, name in
+            let playlist: [String: Any] = ["title": "\(name) for demo", "identifier": "https://listenbrainz.org/playlist/00000000-0000-4000-8000-00000000000\(n)", "date": "2026-12-28"]
+            return ["playlist": playlist]
+        }
         let answer: [String: Any] = request.url!.path.contains("createdfor") ? ["playlists": isNone ? [] : lists] : ["valid": true, "user_name": "demo"]
         return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }

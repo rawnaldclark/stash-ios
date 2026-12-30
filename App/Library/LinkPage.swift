@@ -18,6 +18,12 @@ final class Links {
 
 extension MusicLink: Identifiable { public var id: Self { self } }
 
+/// What the page is opened with: a link, or a playlist file that was picked.
+enum LinkSource: Hashable, Identifiable {
+    case link(MusicLink), file(URL)
+    var id: Self { self }
+}
+
 /// "+" › Add from a link (Android's PasteLinkDialog).
 struct PasteLinkSheet: View {
     let open: (MusicLink) -> Void
@@ -73,9 +79,9 @@ struct PasteLinkSheet: View {
     }
 }
 
-/// What a link has, and Add to library (Android's LinkImportScreen).
+/// What a link or a playlist file has, and Add to library (Android's LinkImportScreen).
 struct LinkPage: View {
-    @State var link: MusicLink
+    @State var source: LinkSource
     @Environment(Links.self) private var links
     @Environment(SyncModel.self) private var sync
     @Environment(\.palette) private var palette
@@ -93,7 +99,7 @@ struct LinkPage: View {
     /// Goes up with each try.
     @State private var tries = 0
 
-    private struct Try: Equatable { let link: MusicLink, number: Int }
+    private struct Try: Equatable { let source: LinkSource, number: Int }
 
     var body: some View {
         Group {
@@ -104,7 +110,7 @@ struct LinkPage: View {
                     if let trouble {
                         Text(trouble.text).stashFont(.titleSmall).multilineTextAlignment(.center).padding(.horizontal, 32)
                         if trouble.isPassing { button("Retry") { tries += 1 }.frame(width: 160).padding(.top, 16) }
-                    } else { ProgressView().accessibilityLabel("Opening the link") }
+                    } else { ProgressView().accessibilityLabel("Opening") }
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
@@ -114,7 +120,7 @@ struct LinkPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
-        .task(id: Try(link: link, number: tries)) { await read() }
+        .task(id: Try(source: source, number: tries)) { await read() }
     }
 
     private func read() async {
@@ -122,7 +128,17 @@ struct LinkPage: View {
         guard found == nil else { return }
         trouble = nil
         do {
-            let new = try await links.read(link)
+            let new: FoundLink
+            switch source {
+            case .link(let link): new = try await links.read(link)
+            case .file(let file):
+                switch await Self.open(file) {
+                case .success(.songs(let list)): new = list
+                // It holds one link and nothing else: that one, as if it were pasted.
+                case .success(.link(let link)): return source = .link(link)
+                case .failure(let problem): throw problem
+                }
+            }
             before = await sync.playlist(of: new)
             found = new
             #if DEBUG
@@ -130,6 +146,12 @@ struct LinkPage: View {
             if UserDefaults.standard.bool(forKey: "adds") { add(new) }
             #endif
         } catch let problem as LinkTrouble { trouble = problem } catch {}
+    }
+
+    private static func open(_ file: URL) async -> Result<PlaylistFile.Found, LinkTrouble> {
+        await Task.detached(priority: .userInitiated) {
+            do { return .success(try file.lent { try PlaylistFile.open($0) }) } catch { return .failure(error as? LinkTrouble ?? .cantOpenFile) }
+        }.value
     }
 
     private func page(_ link: FoundLink) -> some View {
@@ -155,7 +177,7 @@ struct LinkPage: View {
         VStack(alignment: .leading, spacing: 0) {
             cover(link)
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(link.service) \(link.kind.rawValue)").stashFont(.label).foregroundStyle(album.ink)
+                Text(link.service.isEmpty ? "Playlist" : "\(link.service) \(link.kind.rawValue)").stashFont(.label).foregroundStyle(album.ink)
                 Text(link.name).stashFont(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
                 Text(about(link)).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
                 if link.isPartial {
@@ -173,7 +195,7 @@ struct LinkPage: View {
                 if let list = link.list, added == nil, !isAdding {
                     Button("Add the whole playlist instead") {
                         found = nil
-                        self.link = list
+                        source = .link(list)
                     }
                     .stashFont(.label).foregroundStyle(album.ink).buttonStyle(Pressed()).frame(minHeight: 44)
                 }

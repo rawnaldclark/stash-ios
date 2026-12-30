@@ -10,7 +10,7 @@ public struct FoundLink: Equatable, Sendable {
     /// Who made the playlist, or whose album or song it is.
     public var by: String?
     public var cover: String?
-    /// "Spotify", "YouTube Music", "Deezer" or "ListenBrainz".
+    /// "Spotify", "YouTube Music", "Deezer" or "ListenBrainz". Empty for a playlist file.
     public var service: String
     public var songs: [RemoteTrack]
     /// Only the first songs could be read.
@@ -26,6 +26,8 @@ public struct FoundLink: Equatable, Sendable {
 
 public enum LinkTrouble: Error, Equatable, Sendable {
     case notMusic, cantOpen, isPrivate, empty
+    /// A playlist file's: it couldn't be opened, it names no song, or it is a list of links.
+    case cantOpenFile, fileSaysNothing, fileHasLinks
 
     public var text: String {
         switch self {
@@ -33,10 +35,13 @@ public enum LinkTrouble: Error, Equatable, Sendable {
         case .cantOpen: "Couldn't open this link. Check your connection and try again."
         case .isPrivate: "Couldn't open this playlist. It may be private."
         case .empty: "There are no songs here to add."
+        case .cantOpenFile: "Couldn't open this file."
+        case .fileSaysNothing: "Nothing in this file we could read"
+        case .fileHasLinks: "This file is a list of links. Add them one at a time with + › Add from a link."
         }
     }
     /// Another try may do better.
-    public var isPassing: Bool { self == .cantOpen }
+    public var isPassing: Bool { self == .cantOpen || self == .cantOpenFile }
 }
 
 /// Reads what a link has (Android's LinkImporter, SpotifyEmbedClient and DeezerLinkClient). Nothing needs an account: Spotify's embed pages, YouTube Music's own pages, Deezer's

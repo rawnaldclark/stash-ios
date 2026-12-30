@@ -225,6 +225,7 @@ struct PlaylistPage: View {
     @State private var songs: [SyncedSong]?
     @State private var selection = Picking()
     @State private var asked: OwnPlaylistActions.Ask?
+    @State private var text: TextFile?
 
     private struct Showing: Equatable { let playlist: Playlist, changes: Int }
 
@@ -238,8 +239,11 @@ struct PlaylistPage: View {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
                 Spacer()
                 SaveCircle(isOn: now.isOn, name: now.name) { Task { await sync.pick([now.id], !now.isOn) } }
-                if now.isOwn {
-                    Menu { OwnPlaylistActions(asked: $asked) } label: {
+                if now.isOwn || !rows.isEmpty {
+                    Menu {
+                        if !rows.isEmpty { SaveAsText(text: $text) { rows.map { $0.1 ?? Track(streaming: $0.0) } } }
+                        if now.isOwn { OwnPlaylistActions(asked: $asked) }
+                    } label: {
                         Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
                     }
                     .foregroundStyle(Color(palette.text))
@@ -268,6 +272,7 @@ struct PlaylistPage: View {
         .picks(here, with: selection)
         .stashPage()
         .managesOwn(now, $asked) { dismiss() }
+        .savesText($text, as: now.name)
         .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0)) {
             songs = await sync.songs(in: now.id)
             if isOnline, now.syncedAt == nil { await sync.read(now) }

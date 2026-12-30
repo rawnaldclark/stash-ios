@@ -37,7 +37,8 @@ struct LibraryPage: View {
     @State private var isNaming = false
     // `-sheet link` and `-link <address>`: for the screenshots.
     @State private var isPasting = UserDefaults.standard.string(forKey: "sheet") == "link"
-    @State private var link = UserDefaults.standard.string(forKey: "link").flatMap(MusicLink.init)
+    @State private var source = UserDefaults.standard.string(forKey: "link").flatMap(MusicLink.init).map(LinkSource.link)
+    @State private var isPickingList = false
     /// Nil until they've been worked out the first time.
     @State private var lists: Lists?
     @State private var opened: SongGroup?
@@ -91,6 +92,10 @@ struct LibraryPage: View {
             case .failure(let error): library.message = error.localizedDescription
             }
         }
+        .background {
+            // Not on the same view as the one above: only one of them would open. Any file may be picked, since iOS has no name for most kinds of playlist.
+            Color.clear.fileImporter(isPresented: $isPickingList, allowedContentTypes: [.data]) { result in if case .success(let file) = result { source = .file(file) } }
+        }
         .asksForName("Create Playlist", "Create", isPresented: $isNaming) { name in
             // It opens, and says there how songs get into it.
             Task { if let made = await sync.make(name) { openedPlaylist = made } else { library.message = "That couldn't be saved." } }
@@ -98,14 +103,16 @@ struct LibraryPage: View {
         .navigationDestination(item: $opened) { GroupPage(group: $0) }
         .navigationDestination(item: $openedPlaylist) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
-        .navigationDestination(item: $link) { LinkPage(link: $0) }
-        .sheet(isPresented: $isPasting) { PasteLinkSheet { link = $0 }.stashTheme() }
+        .navigationDestination(item: $source) { LinkPage(source: $0) }
+        .sheet(isPresented: $isPasting) { PasteLinkSheet { source = .link($0) }.stashTheme() }
         .onChange(of: library.show, initial: true) { _, wanted in
             if let wanted { chip = wanted; library.show = nil }
         }
         .task {
             await sync.load()
             #if DEBUG
+            // `-list songs`, `links` or `none`: a playlist file with that in it.
+            if let what = UserDefaults.standard.string(forKey: "list"), source == nil { source = .file(PretendLinks.file(what)) }
             if let name = UserDefaults.standard.string(forKey: "playlist") { openedPlaylist = sync.shown.first { $0.name == name } }
             #endif
         }
@@ -121,6 +128,7 @@ struct LibraryPage: View {
                 Button("New playlist", systemImage: "music.note.list") { isNaming = true }
                 Button("Add from a link", systemImage: "link") { isPasting = true }
                 Button("Import audio files", systemImage: "square.and.arrow.down") { picking = true }.disabled(library.importing != nil)
+                Button("Import a playlist file", systemImage: "doc.text") { isPickingList = true }
             } label: {
                 Image(systemName: "plus").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
             }
