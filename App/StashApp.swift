@@ -8,6 +8,7 @@ struct StashApp: App {
     @State private var library: Library
     @State private var player: Player
     @State private var sleep: Sleep
+    @State private var sound: Sound
     @State private var accounts: Accounts
     @State private var sync: SyncModel
     @State private var downloads: Downloads
@@ -73,6 +74,12 @@ struct StashApp: App {
         if UserDefaults.standard.integer(forKey: "sleep") > 0 { sleep.start(minutes: UserDefaults.standard.integer(forKey: "sleep")) }
         #endif
         _sleep = State(initialValue: sleep)
+        let sound = Sound(player: player)
+        // `-look bass`: the equalizer is on with this look, for the screenshots.
+        #if DEBUG
+        if let look = UserDefaults.standard.string(forKey: "look") { sound.edit { $0.pick(look) } }
+        #endif
+        _sound = State(initialValue: sound)
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
         #else
@@ -136,6 +143,7 @@ struct StashApp: App {
             downloadSettings.read()
             streams.read()
             search.read()
+            sound.read()
             player.restore()
         }
         sync.openAgain = openAgain
@@ -150,6 +158,7 @@ struct StashApp: App {
                 .environment(library)
                 .environment(player)
                 .environment(sleep)
+                .environment(sound)
                 .environment(accounts)
                 .environment(sync)
                 .environment(downloads)

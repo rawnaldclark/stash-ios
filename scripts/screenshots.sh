@@ -149,6 +149,9 @@ shot dark-player-sleep 6 -tab library -demo YES -sheet player -sleep 65
 shot dark-sleep 6 -tab library -demo YES -sheet player -sleep 65 -ask sleep
 shot dark-lyrics-sleep 6 -tab library -demo YES -sheet player -sleep 65 -lyrics words -reading YES
 shot dark-speed 6 -tab library -demo YES -sheet player -ask speed
+shot dark-sound 6 -tab library -demo YES -sheet player -ask sound -look bright
+shot dark-sound-off 6 -tab library -demo YES -sheet player -ask sound
+shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark
 shot dark-save 7 -tab library -demo YES -own save

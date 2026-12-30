@@ -25,9 +25,13 @@ final class Player {
     @ObservationIgnored private let streams: Streams?
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let node = AVAudioPlayerNode()
-    /// Between the two while the speed isn't 1. At 1 the sound goes past it, untouched.
+    /// Between the two while the speed isn't 1, and while the equalizer is on. Otherwise the sound goes past them, untouched.
     @ObservationIgnored private let stretch = AVAudioUnitTimePitch()
-    @ObservationIgnored private var isStretched = false
+    @ObservationIgnored private let shaper = SoundShaper()
+    private struct Way: Equatable { var isStretched = false, isShaped = false }
+    @ObservationIgnored private var way = Way()
+    @ObservationIgnored private var equalizer = Equalizer()
+    @ObservationIgnored private var isComparing = false
     @ObservationIgnored private var sounding: Voice?
     @ObservationIgnored private var handedOver: Voice?
     /// The song that streams next, being found while this one still plays.
@@ -126,7 +130,7 @@ final class Player {
         self.streams = streams
         self.rule = rule
         engine.attach(node)
-        engine.attach(stretch)
+        for unit in [stretch, shaper.filters, shaper.limiter] { engine.attach(unit) }
         engine.connect(node, to: engine.mainMixerNode, format: nil)
         listen()
         takeRemoteCommands()
@@ -219,8 +223,26 @@ final class Player {
         speed = wanted
         stretch.rate = Float(wanted)
         // The way through the engine changes only between 1 and any other.
-        if sounding != nil, isStretched != (wanted != 1) { seek(to: place) } else { publish() }
+        if !takeWay(from: place) { publish() }
     }
+
+    /// Takes the equalizer as it is now. [comparing]: the song as it was made, at the same loudness.
+    func setEqualizer(_ wanted: Equalizer, comparing: Bool = false) {
+        (equalizer, isComparing) = (wanted, comparing)
+        shape()
+        takeWay(from: now())
+    }
+    private func shape() { if equalizer.on { shaper.set(equalizer, comparing: isComparing, rate: node.outputFormat(forBus: 0).sampleRate) } }
+
+    private var wantedWay: Way { Way(isStretched: speed != 1, isShaped: equalizer.on) }
+    /// Where the sound's way through the engine isn't the wanted one, the song goes on by the new one from [place].
+    @discardableResult
+    private func takeWay(from place: Double) -> Bool {
+        guard sounding != nil, way != wantedWay else { return false }
+        seek(to: place)
+        return true
+    }
+
     /// Song that has to be ready, for as many seconds as [seconds] at this speed. Slower than 1, a second of song lasts longer anyway.
     private func ready(_ seconds: Double) -> Double { seconds * max(1, speed) }
 
@@ -337,14 +359,12 @@ final class Player {
     }
 
     private func connect(_ format: AVAudioFormat) {
-        guard node.outputFormat(forBus: 0) != format || isStretched != (speed != 1) else { return }
-        isStretched = speed != 1
-        engine.disconnectNodeOutput(node)
-        engine.disconnectNodeOutput(stretch)
-        if isStretched {
-            engine.connect(node, to: stretch, format: format)
-            engine.connect(stretch, to: engine.mainMixerNode, format: format)
-        } else { engine.connect(node, to: engine.mainMixerNode, format: format) }
+        guard node.outputFormat(forBus: 0) != format || way != wantedWay else { return }
+        way = wantedWay
+        let stops: [AVAudioNode] = [node] + (way.isStretched ? [stretch] : []) + (way.isShaped ? [shaper.filters, shaper.limiter] : [])
+        for unit in [node, stretch, shaper.filters, shaper.limiter] { engine.disconnectNodeOutput(unit) }
+        for (from, to) in zip(stops, stops.dropFirst() + [engine.mainMixerNode]) { engine.connect(from, to: to, format: format) }
+        shape()
     }
 
     /// The audio session and the engine, ready to play. In the background they also keep Stash going while a stream is fetched.

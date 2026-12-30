@@ -5,11 +5,12 @@ import SwiftUI
 struct AudioQualityPage: View {
     @Environment(DownloadSettings.self) private var settings
     @Environment(Streams.self) private var streams
+    @Environment(Sound.self) private var sound
     @Environment(\.palette) private var palette
     @State private var sheet = UserDefaults.standard.string(forKey: "sheet").flatMap(Sheet.init)
 
     private enum Sheet: String, Identifiable {
-        case quality, flac, wifi, cellular
+        case quality, flac, wifi, cellular, sound
         var id: Self { self }
     }
 
@@ -41,6 +42,8 @@ struct AudioQualityPage: View {
                     if choice.quality != .youtube, let today = settings.today() {
                         Text(today).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).padding(.horizontal, 4).padding(.top, 10)
                     }
+                    SettingsLabel("Output")
+                    SettingsValueRow(title: "Equalizer", now: sound.equalizer.on ? "On" : "Off") { sheet = .sound }.glassCard()
                 }
                 .padding(.horizontal, 16)
             }
@@ -61,6 +64,7 @@ struct AudioQualityPage: View {
                 case .flac: flac("FLAC quality", choice.hiRes) { settings.choice.hiRes = $0 }
                 case .wifi: flac("Streaming on Wi-Fi", streams.wifiHiRes) { streams.wifiHiRes = $0 }
                 case .cellular: flac("Streaming on cellular", streams.cellularHiRes) { streams.cellularHiRes = $0 }
+                case .sound: SoundSheet()
                 }
             }
             .stashTheme()

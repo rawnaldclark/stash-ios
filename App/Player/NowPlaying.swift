@@ -17,6 +17,7 @@ struct NowPlaying: View {
     @State private var isReading = NowPlaying.opensReading
     /// `-ask speed`: for the screenshots.
     @State private var isSettingSpeed = UserDefaults.standard.string(forKey: "ask") == "speed"
+    @State private var isShapingSound = UserDefaults.standard.string(forKey: "ask") == "sound"
 
     var body: some View {
         if let queued = player.current {
@@ -42,6 +43,7 @@ struct NowPlaying: View {
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { isReading ? read(false) : close() }
             .sheet(isPresented: $isSettingSpeed) { SpeedSheet().followsAlbum(of: player).stashTheme() }
+            .sheet(isPresented: $isShapingSound) { SoundSheet().followsAlbum(of: player).stashTheme() }
         }
     }
 
@@ -49,6 +51,7 @@ struct NowPlaying: View {
     @ViewBuilder private func actions(_ track: Track) -> some View {
         SaveButton { sync.saving = track }
         Button(player.speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(player.speed))", systemImage: "gauge.with.dots.needle.67percent") { isSettingSpeed = true }
+        Button("Equalizer", systemImage: "slider.vertical.3") { isShapingSound = true }
         if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
     }
 

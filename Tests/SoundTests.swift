@@ -107,4 +107,58 @@ final class SoundTests: XCTestCase {
         XCTAssertEqual(shaper.filters.bands.map(\.bypass), [Bool](repeating: false, count: 9) + [true, false, false])
         for heard in try measured(shaper, at: [100, 1000, 8000], rate: 22_050) { XCTAssertEqual(heard, 0, accuracy: 1.5) }
     }
+
+    // MARK: In the player
+
+    private func wait(_ seconds: Double = 12, for what: String, _ met: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !met() {
+            guard Date() < end else { return XCTFail("Waited \(seconds) s for: \(what)") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testTheSongGoesOnWhenTheEqualizerComesAndGoes() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), library = Library(folder: folder), player = Player(library: library, rule: PlaybackTests.rule)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "sound-tests"))
+        defaults.removePersistentDomain(forName: "sound-tests")
+        let sound = Sound(player: player, defaults: defaults)
+        defer {
+            player.pause()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        await library.add(try ["tagged.flac", "tagged.m4a"].map { try XCTUnwrap(Bundle(for: Self.self).url(forResource: $0, withExtension: nil), $0) })
+        XCTAssertFalse(sound.equalizer.on)
+        player.play(library.tracks)
+        let first = try XCTUnwrap(player.current?.title)
+        try await wait(for: "the song to begin") { player.heard > 0.3 }
+        // Changing anything turns it on.
+        sound.edit { $0.pick("bass") }
+        XCTAssertTrue(sound.equalizer.on && player.isPlaying)
+        XCTAssertGreaterThan(player.heard, 0.25)
+        try await wait(for: "the song to go on with it") { player.heard > 0.7 }
+        sound.compare(true)
+        XCTAssertTrue(sound.isComparing)
+        player.setSpeed(1.25)
+        sound.setOn(false)
+        XCTAssertFalse(sound.isComparing)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.current?.title, first)
+        // Off, there is nothing to compare.
+        sound.compare(true)
+        XCTAssertFalse(sound.isComparing)
+        sound.setOn(true)
+        try await wait(for: "the next song") { player.current?.title != first && player.position > 0.1 }
+        try await wait(for: "the end") { !player.isPlaying }
+
+        // The next run has it as it was.
+        sound.edit { $0.save(as: "Mine") }
+        let next = Sound(player: player, defaults: defaults)
+        XCTAssertEqual(next.equalizer, sound.equalizer)
+        XCTAssertEqual(next.equalizer.savedLook?.name, "Mine")
+        next.rename(try XCTUnwrap(next.equalizer.look), "Ours")
+        XCTAssertEqual(next.equalizer.savedLook?.name, "Ours")
+        next.delete(try XCTUnwrap(next.equalizer.look))
+        XCTAssertEqual(next.equalizer.look, "bass")
+    }
 }
