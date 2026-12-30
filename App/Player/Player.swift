@@ -98,10 +98,10 @@ final class Player {
         init(_ seconds: Double) { self.seconds = seconds }
         var past: Double { ProcessInfo.processInfo.systemUptime - began }
     }
-    /// How loud the song that is on and the next one are, during a fade: for the tests.
     /// The volume of the song that is on, and whether its sound goes by a mixer of its own: for the tests.
     var songVolume: Float { node.volume }
     var isMixed: Bool { way.isBlended }
+    /// How loud the song that is on and the next one are, during a fade: for the tests.
     var levels: (Float, Float)? { fade.map { $0.hasTakenOver ? (0, node.volume) : (node.volume, spare.volume) } }
 
     /// A song in the engine, everything counted in its own samples.
