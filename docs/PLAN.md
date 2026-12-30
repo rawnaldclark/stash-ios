@@ -93,6 +93,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     Mood & decades bring other mixes to the front each midnight, every 3 days, weekly or never, and mixes that were hardly played can come first. "Reorder cards" is in the menu of the big cards, and
     Stash can open on Library or Search. Not there: favourite mixes, and what Android has on Home that the iPhone doesn't (new releases and top albums, the record, Community). "Show Liked Songs on
     Home" starts on, since it was always there on the iPhone.
+26. **Refresh or Accumulate (built).** Sync tab › History, under "Your playlists": for each service, whether a song that was removed from a playlist or from Liked Songs there goes here too. It starts with
+    Accumulate, as on Android; before, the iPhone always removed it. A song that stays keeps its place. Once every service that counts is on Refresh, a sync also deletes downloads that no playlist or mix
+    has any more, but never a liked song, one that was picked by hand, a file the listener added, or what plays now. Mixes keep their own Stack switch.
 
 Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

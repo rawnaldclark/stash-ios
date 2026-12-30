@@ -246,6 +246,7 @@ shot dark-blocked-none 6 -tab sync -accounts YES -connected YES -page blocked
 shot dark-delete-songs 7 -tab library -demo YES -select 3 -ask delete
 shot dark-blocked 9 -tab sync -accounts YES -connected YES -pretend YES -block YES -page blocked
 shot dark-sync-history-blocked 6 -tab sync -accounts YES -connected YES -page history
+shot dark-sync-refresh 6 -tab sync -accounts YES -connected YES -page history -ask refresh
 xcrun simctl ui "$PHONE" appearance light
 shot light-blocked 6 -tab sync -accounts YES -connected YES -page blocked
 shot light-after-restart 5 -tab library

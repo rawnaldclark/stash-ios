@@ -364,6 +364,7 @@ struct RankedRow<Cover: View>: View {
 struct ChipRow<Value: Hashable>: View {
     let choices: [(Value, String)]
     @Binding var picked: Value
+    var sides: CGFloat = 20
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -381,7 +382,7 @@ struct ChipRow<Value: Hashable>: View {
                     .accessibilityAddTraits(lit ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, sides)
             .padding(.vertical, 1)
         }
     }

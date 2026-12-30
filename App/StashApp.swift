@@ -186,6 +186,7 @@ struct StashApp: App {
             Task { await mixes.catchUp() }
         }
         sync.onLeave = { downloads.letGo() }
+        sync.onRefreshed = { library.clearLeft(sparing: Set(player.queue.entries.map(\.track.id))) }
         sync.isOnline = { streams.isOnline }
         sync.onStreams = {
             library.show(streams: $0)

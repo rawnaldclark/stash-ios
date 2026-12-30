@@ -76,6 +76,7 @@ final class SyncModel {
         self.isOnWifi = isOnWifi
         schedule = Self.schedule(in: defaults)
         isPaused = defaults.bool(forKey: "autoSyncPaused")
+        modes = Self.modes(in: defaults)
         self.client = client ?? { accounts.client($0) }
         syncer = Self.syncer(in: folder)
         lastSync = defaults.object(forKey: "lastSync") as? Date
@@ -95,6 +96,7 @@ final class SyncModel {
         schedule = Self.schedule(in: defaults)
         lastSync = defaults.object(forKey: "lastSync") as? Date
         isPaused = defaults.bool(forKey: "autoSyncPaused")
+        modes = Self.modes(in: defaults)
         trouble = nil
         tellAccounts()
         Task {
@@ -104,7 +106,10 @@ final class SyncModel {
     }
 
     /// Reads the schedule again: see `StashApp.readSettings`.
-    func read() { schedule = Self.schedule(in: defaults) }
+    func read() {
+        schedule = Self.schedule(in: defaults)
+        for (service, mode) in Self.modes(in: defaults) { setMode(mode, of: service) }
+    }
 
     /// `StashApp.openAgain`, for when iOS wakes Stash for a sync.
     @ObservationIgnored var openAgain: () -> Void = {}
@@ -149,7 +154,7 @@ final class SyncModel {
     /// Reads the songs of a playlist that was opened before a sync has come to it.
     func read(_ playlist: Playlist) async {
         guard let syncer, !isSyncing, playlist.syncedAt == nil, let service = Service(rawValue: playlist.service), await accounts.isReady(service), let client = client(service) else { return }
-        _ = try? await syncer.readNew(client, named: service.rawValue, only: playlist.id)
+        _ = try? await syncer.readNew(client, named: service.rawValue, only: playlist.id, mode: mode(of: service))
         await load()
         await loadStreams()
     }
@@ -249,6 +254,41 @@ final class SyncModel {
         if isSyncing { (isHeld, syncsAgain) = (false, true) } else { start() }
     }
 
+    // MARK: What becomes of a song that left its playlist
+
+    /// Each service's own. It starts with Accumulate, as on Android: nothing that was synced disappears.
+    private(set) var modes: [Service: SyncMode]
+    /// Told after a sync when no service keeps such songs: a download that nothing holds any more goes too.
+    @ObservationIgnored var onRefreshed: () -> Void = {}
+
+    private static func key(_ service: Service) -> String { "syncMode." + service.rawValue }
+    private static func modes(in defaults: UserDefaults) -> [Service: SyncMode] {
+        var all: [Service: SyncMode] = [:]
+        for service in Service.allCases { all[service] = defaults.string(forKey: key(service)).flatMap(SyncMode.init) ?? .accumulate }
+        return all
+    }
+
+    func mode(of service: Service) -> SyncMode { modes[service] ?? .accumulate }
+
+    func setMode(_ mode: SyncMode, of service: Service) {
+        guard mode != self.mode(of: service) else { return }
+        modes[service] = mode
+        defaults.set(mode.rawValue, forKey: Self.key(service))
+        Task { do { try await syncer?.readAgain(service.rawValue) } catch { trouble = "That couldn't be saved. \(error)" } }
+    }
+
+    /// The services whose mode counts: those that are connected, or whose playlists are still here.
+    var counting: [Service] {
+        let connected = accounts.connected
+        return Service.allCases.filter { connected.contains($0) || !playlists(of: $0).isEmpty }
+    }
+
+    /// One service that keeps its songs is enough for no download to be deleted.
+    private var isLettingGo: Bool {
+        let services = counting
+        return !services.isEmpty && services.allSatisfy { mode(of: $0) == .refresh }
+    }
+
     // MARK: Stacks and undo
 
     /// Whether a mix keeps every song it brings.
@@ -345,10 +385,11 @@ final class SyncModel {
                     await telling?.value
                     // Asked for only now: it may have been disconnected, or changed to another profile, since the sync began.
                     guard let client = client(service) else { continue }
+                    let mode = mode(of: service)
                     let step: @Sendable (Syncer.Progress) async -> Void = { [weak self] p in await self?.show(p, service: n, of: services.count) }
                     let work = Task {
-                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, all: all, progress: step)
-                            : try await syncer.sync(client, named: service.rawValue, since: started, all: all, progress: step)
+                        onlyPicked ? try await syncer.readNew(client, named: service.rawValue, all: all, mode: mode, progress: step)
+                            : try await syncer.sync(client, named: service.rawValue, since: started, all: all, mode: mode, progress: step)
                     }
                     reading = (service, work)
                     defer { reading = nil }
@@ -388,6 +429,7 @@ final class SyncModel {
             }
             phase = nil
             UIApplication.shared.isIdleTimerDisabled = false
+            if !onlyPicked, !stopped, isLettingGo { onRefreshed() }
             onChange()
             UIApplication.shared.endBackgroundTask(background)
             if syncsAgain {
