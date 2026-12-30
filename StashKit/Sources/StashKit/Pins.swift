@@ -43,5 +43,5 @@ extension Sequence where Element == Playlist {
 
 extension Array where Element == Playlist {
     /// What a row of Home shows before "See all": all of the listener's choice, and others up to [limit].
-    public func cut(_ limit: Int) -> [Playlist] { Array(prefix(Swift.max(limit, count { $0.firstSince != nil }))) }
+    public func cut(_ limit: Int) -> [Playlist] { Array(prefix(Swift.max(limit, filter { $0.firstSince != nil }.count))) }
 }
