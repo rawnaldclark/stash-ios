@@ -60,7 +60,7 @@ extension LibraryStore {
     }
 
     /// The song behind a `Track` id. A service's is still there to stream when its file goes, so it comes before the file's own.
-    private func song(of track: Int64) throws -> Int64? {
+    func song(of track: Int64) throws -> Int64? {
         if track < 0 { return try db.query("SELECT id FROM songs WHERE id = ?", [.int(-track)]) { $0.int(0) }.first }
         if let song = try db.query("SELECT id FROM songs WHERE track_id = ? ORDER BY service = ?, id LIMIT 1", [.int(track), .text(Self.fileService)], { $0.int(0) }).first { return song }
         return try db.query("""
