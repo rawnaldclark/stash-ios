@@ -90,6 +90,24 @@ public struct PlayQueue: Equatable, Sendable {
     }
     public mutating func append(_ track: Track) { insert(Entry(track), at: entries.count) }
 
+    /// Adds a station's songs after the last one, without those that are in the queue already. Returns how many came in.
+    @discardableResult
+    public mutating func join(_ tracks: [Track]) -> Int {
+        var ids = Set(entries.map(\.track.id)), words = Set(entries.map { SongWords.key($0.track.artist, $0.track.title) })
+        let new = tracks.filter { ids.insert($0.id).inserted && words.insert(SongWords.key($0.artist, $0.title)).inserted }
+        for track in new { append(track) }
+        return new.count
+    }
+
+    /// The song that plays stays where it is, and [tracks] take the place of all others.
+    public mutating func lead(_ tracks: [Track]) {
+        guard let playing = current else { return }
+        entries = [playing]
+        unshuffled = [playing.id]
+        index = 0
+        join(tracks)
+    }
+
     private mutating func insert(_ entry: Entry, at place: Int) {
         // In the order shuffle goes back to, it follows the same song it follows here.
         let after = place > 0 ? unshuffled.firstIndex(of: entries[place - 1].id) : nil

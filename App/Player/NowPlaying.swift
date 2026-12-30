@@ -10,6 +10,7 @@ struct NowPlaying: View {
     @Environment(LyricsModel.self) private var lyrics
     @Environment(SyncModel.self) private var sync
     @Environment(Downloads.self) private var downloads
+    @Environment(Stations.self) private var stations
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull: CGFloat = 0
@@ -26,6 +27,7 @@ struct NowPlaying: View {
                 HStack {
                     IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }
                     Spacer()
+                    RadioButton(track: track)
                     Menu { actions(track) } label: {
                         Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
                     }
@@ -49,6 +51,8 @@ struct NowPlaying: View {
 
     /// What Android has in this menu, as far as the iPhone can do it.
     @ViewBuilder private func actions(_ track: Track) -> some View {
+        // The button skips the sheet then: this is the way to it.
+        if stations.isPossible, stations.startsAtOnce { Button("Radio options", systemImage: "dot.radiowaves.left.and.right") { stations.show(.song(track), keepsPlaying: true) } }
         SaveButton { sync.saving = track }
         Button(player.speed == 1 ? "Playback speed" : "Playback speed · \(PlaybackSpeed.words(player.speed))", systemImage: "gauge.with.dots.needle.67percent") { isSettingSpeed = true }
         Button("Equalizer", systemImage: "slider.vertical.3") { isShapingSound = true }

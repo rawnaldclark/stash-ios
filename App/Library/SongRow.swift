@@ -69,6 +69,9 @@ struct SongRow: View {
     let track: Track
     /// Takes it out of the listener's own playlist whose page this is.
     var take: (() -> Void)?
+    /// When it was heard, in place of how long it is; and what takes that play out of History.
+    var time: String?
+    var forget: (() -> Void)?
     let play: () -> Void
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
@@ -87,7 +90,7 @@ struct SongRow: View {
                     if isCurrent {
                         Image(systemName: "waveform").foregroundStyle(album.ink).accessibilityLabel("Playing")
                     } else {
-                        Text(clock(Double(track.durationMs) / 1000)).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary))
+                        Text(time ?? clock(Double(track.durationMs) / 1000)).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary))
                     }
                 }
             }
@@ -120,8 +123,10 @@ struct SongRow: View {
         Button(track.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs", systemImage: track.isLiked ? "checkmark.circle.fill" : "plus.circle") {
             library.toggleLike(track)
         }
+        StartRadioButton { .song(track) }
         SaveButton { sync.saving = track }
         if let take { TakeButton(action: take) }
+        if let forget { ForgetButton(action: forget) }
         if let song = track.stream?.id {
             Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) }
         } else { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }

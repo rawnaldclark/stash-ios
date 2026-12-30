@@ -9,6 +9,8 @@ struct StashApp: App {
     @State private var player: Player
     @State private var sleep: Sleep
     @State private var sound: Sound
+    @State private var stations: Stations
+    @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
     @State private var downloads: Downloads
@@ -62,8 +64,14 @@ struct StashApp: App {
         let mixes = Mixes.built(library, streams) { scrobbling.user }
         #endif
         _scrobbling = State(initialValue: scrobbling)
-        library.onStart = { scrobbling.started($0, seconds: $1) }
-        library.onPlay = { Task { await scrobbling.send() } }
+        let listening = Listening(library: library)
+        _listening = State(initialValue: listening)
+        library.keepsPlays = { !listening.isPaused }
+        library.onStart = { if !listening.isPaused { scrobbling.started($0, seconds: $1) } }
+        library.onPlay = {
+            listening.changed()
+            Task { await scrobbling.send() }
+        }
         library.onHeart = { scrobbling.hearted($0, $1) }
         _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
@@ -80,6 +88,12 @@ struct StashApp: App {
         if let look = UserDefaults.standard.string(forKey: "look") { sound.edit { $0.pick(look) } }
         #endif
         _sound = State(initialValue: sound)
+        #if DEBUG
+        let stations = DebugLaunch.stations(player, library, streams) ?? .built(player, library, streams)
+        #else
+        let stations = Stations.built(player, library, streams)
+        #endif
+        _stations = State(initialValue: stations)
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
         #else
@@ -137,6 +151,8 @@ struct StashApp: App {
             mixes.open()
             lyrics.open()
             scrobbling.open()
+            stations.open()
+            listening.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
@@ -144,6 +160,8 @@ struct StashApp: App {
             streams.read()
             search.read()
             sound.read()
+            stations.read()
+            listening.read()
             player.restore()
         }
         sync.openAgain = openAgain
@@ -159,6 +177,8 @@ struct StashApp: App {
                 .environment(player)
                 .environment(sleep)
                 .environment(sound)
+                .environment(stations)
+                .environment(listening)
                 .environment(accounts)
                 .environment(sync)
                 .environment(downloads)
@@ -186,7 +206,13 @@ struct StashApp: App {
                     }
                 }
                 #if DEBUG
-                .task { await DebugLaunch.run(library, player, sync) }
+                .task {
+                    await DebugLaunch.run(library, player, sync)
+                    await DebugLaunch.heard(library, listening)
+                    // `-radio YES`: a station from the song playing. `-radio sheet`: the sheet it is started on.
+                    guard let how = UserDefaults.standard.string(forKey: "radio"), let track = player.current else { return }
+                    if how == "YES" { _ = await stations.start([.song(track)], keepsPlaying: true) } else { stations.show(.song(track), keepsPlaying: true) }
+                }
                 #endif
         }
         // iOS woke Stash because files have come in: time to file them and ask for the next ones.
@@ -302,6 +328,15 @@ enum DebugLaunch {
         }
     }
 
+    /// `-radio YES` or `sheet`: a made-up Last.fm and YouTube, where every artist is like sixteen others. Without it there is no radio, and no screenshot asks the real ones.
+    static func stations(_ player: Player, _ library: Library, _ streams: Streams) -> Stations? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.string(forKey: "radio") != nil else { return Stations(player: player, library: library, streams: streams, make: nil) }
+        return Stations(player: player, library: library, streams: streams) { path in
+            try Radio(path: path, keys: LastFmKeys(key: "pretend", secret: "", server: "", version: "0")!, send: PretendRadio.lastFm, youTube: PretendRadio.youTube)
+        }
+    }
+
     /// `-scrobbling YES`: both accounts connected. `-scrobbling new`: neither. `-scrobbling approve`: Last.fm waits to be approved. No screenshot and no test may ask the real ones.
     static func scrobbling(_ library: Library) -> Scrobbling? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
@@ -380,6 +415,25 @@ enum DebugLaunch {
         return downloads
     }
 
+    /// `-heard YES`: what was played in the last 130 days, made up, and the same each time.
+    static func heard(_ library: Library, _ listening: Listening) async {
+        await listening.load()
+        guard UserDefaults.standard.bool(forKey: "heard"), listening.glance == nil, !library.tracks.isEmpty else { return }
+        let songs = library.tracks.sorted { $0.title < $1.title }, now = Date(), midnight = Calendar.current.startOfDay(for: now), told = library.onPlay
+        library.onPlay = {}
+        for day in (0..<130).reversed() {
+            for n in 0..<[4, 7, 3, 0, 11, 6, 9][(day + day / 9) % 7] {
+                let track = songs[(day * 3 + n * n) % (n % 2 == 0 ? min(3, songs.count) : songs.count)], length = Double(track.durationMs) / 1000
+                let at = day == 0 ? now.addingTimeInterval(-600 * Double(n + 1)) : midnight.addingTimeInterval(-86_400 * Double(day) + 3600 * Double([8, 12, 18, 17, 21, 22][(day + n) % 6]) + 240 * Double(n))
+                var listen = Listen(track, length: length, at: at)
+                _ = listen.sounded(length * (n % 4 == 3 ? 0.6 : 1))
+                _ = library.add(listen)
+            }
+        }
+        library.onPlay = told
+        listening.changed()
+    }
+
     private static func pretendSync(_ sync: SyncModel) async {
         guard let how = pretend, how != "waits" else { return }
         sync.start()
@@ -422,6 +476,44 @@ enum DebugLaunch {
         await sync.load()
         await sync.pick(sync.playlists.filter { $0.kind == .mix && !$0.isOn }.map(\.id), true)
         if !library.tracks.contains(where: \.isLiked) { for t in library.tracks.prefix(2) { library.toggleLike(t) } }
+    }
+}
+
+/// A Last.fm and a YouTube Music that know sixteen artists, and have any song.
+enum PretendRadio {
+    static let artists = ["Ines Okoro", "The Lanterns", "Halden Row", "Vesper Line", "Coral Static", "Tomas Reyl", "Mira Solberg", "Low Harbour", "Night Ferry", "Otto Lund", "Paper Atlas",
+                          "June Calloway", "Fallow Fields", "Signal Hill", "Ada Voss", "Quiet Motors"]
+
+    private static func answer(_ request: URLRequest, _ object: [String: Any]) throws -> (Data, HTTPURLResponse) {
+        (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+
+    static let lastFm: Send = { request in
+        guard request.url?.host != "musicbrainz.org" else { return try answer(request, ["artists": [Any]()]) }
+        let asked = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String { asked.first { $0.name == name }?.value ?? "" }
+        switch value("method") {
+        case "artist.getSimilar": return try answer(request, ["similarartists": ["artist": artists.map { ["name": $0, "match": "0.8"] }]])
+        case "track.getSimilar": return try answer(request, ["similartracks": ["track": artists.flatMap { artist in ["Paper Moon", "Second Sun"].map { ["name": $0, "match": 0.7, "artist": ["name": artist]] } }]])
+        case "artist.getTopTracks":
+            return try answer(request, ["toptracks": ["track": ["Low Tide", "Harbour", "Slow Signal", "Salt and Wire", "Morning Room"].map { ["name": $0, "playcount": "900", "artist": ["name": value("artist")]] }]])
+        default: throw URLError(.notConnectedToInternet)
+        }
+    }
+
+    /// A search finds the song that was asked for: its artist is one of the sixteen, or whoever the first two words name.
+    static let youTube: Send = { request in
+        let body = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any], query = body?["query"] as? String ?? ""
+        let artist = artists.first { query.hasPrefix($0) } ?? query.split(separator: " ").prefix(2).joined(separator: " ")
+        let title = String(query.dropFirst(artist.count)).trimmingCharacters(in: .whitespaces), number = query.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 99_999_999 }
+        func column(_ runs: [[String: Any]]) -> [String: Any] { ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": runs]]] }
+        let row: [String: Any] = ["musicResponsiveListItemRenderer": [
+            "playlistItemData": ["videoId": "pr" + String(format: "%09d", number)],
+            "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": PretendService.art(number % 12 + 60), "width": 120]]]]],
+            "flexColumns": [column([["text": title]]), column([["text": artist, "navigationEndpoint": ["browseEndpoint": ["browseId": "UCpretend"]]]])],
+        ]]
+        let list = ["sectionListRenderer": ["contents": [["musicShelfRenderer": ["contents": title.isEmpty ? [] : [row]]]]]]
+        return try answer(request, ["contents": ["tabbedSearchResultsRenderer": ["tabs": [["tabRenderer": ["content": list]]]]]])
     }
 }
 

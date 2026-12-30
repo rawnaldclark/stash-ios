@@ -134,6 +134,22 @@ shot dark-lyrics-none 6 -tab library -demo YES -sheet player -lyrics none -readi
 shot dark-lyrics-fails 6 -tab library -demo YES -sheet player -lyrics fails -reading YES
 shot dark-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics words -lyricsOnCover YES
 shot dark-lyrics-offset 6 -tab library -demo YES -sheet player -lyrics words -reading YES -ask offset
+# Radio.
+shot dark-radio 9 -tab library -demo YES -online YES -radio sheet
+shot dark-radio-adding 9 -tab library -demo YES -online YES -radio sheet -ask adding
+shot dark-radio-player 9 -tab library -demo YES -online YES -radio YES -sheet player
+shot dark-settings-radio 5 -tab settings -page playback -online YES -radio none
+# Your listening.
+shot dark-home-listening 14 -tab home -demo YES -heard YES
+shot dark-listening 7 -tab home -demo YES -page numbers
+shot dark-top-songs 7 -tab home -demo YES -page top
+shot dark-top-artists 7 -tab home -demo YES -page top -list Artists
+shot dark-history 7 -tab home -demo YES -page plays
+shot dark-history-calendar 7 -tab home -demo YES -page plays -sheet calendar
+shot dark-settings-history 7 -tab settings -page storage -sheet history
+shot dark-settings-history-days 8 -tab settings -page storage -sheet history -ask days
+shot dark-settings-history-paused 7 -tab settings -page storage -sheet history -historyPaused YES
+shot dark-history-paused 7 -tab home -demo YES -page plays -historyPaused YES
 # Scrobbling.
 shot dark-accounts-scrobbling-new 5 -tab settings -page accounts -scrobbling new
 shot dark-accounts-scrobbling-approve 5 -tab settings -page accounts -scrobbling approve
@@ -143,6 +159,9 @@ xcrun simctl ui "$PHONE" appearance light
 shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
 shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES
 shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
+shot light-home-listening 7 -tab home -demo YES
+shot light-listening 7 -tab home -demo YES -page numbers
+shot light-history 7 -tab home -demo YES -page plays
 shot light-mix-genre 8 -tab home -demo YES -mixes YES -online YES -sheet mixes
 # The sleep timer.
 xcrun simctl ui "$PHONE" appearance dark

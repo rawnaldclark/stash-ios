@@ -20,6 +20,10 @@ final class Player {
     private(set) var speed = 1.0
 
     var current: Track? { queue.current?.track }
+    /// Raised with each queue that takes the place of the one before: a station belongs to one.
+    @ObservationIgnored private(set) var queueNumber = 0
+    /// Told when another song plays, when playing starts or stops, and when the queue has changed.
+    @ObservationIgnored var onChange: () -> Void = {}
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let streams: Streams?
@@ -180,6 +184,7 @@ final class Player {
         guard !tracks.isEmpty else { return }
         var rng = SystemRandomNumberGenerator()
         queue.play(tracks.map(library.arrival), from: start, using: &rng)
+        queueNumber += 1
         misses = 0
         load(playing: true, isAsked: true)
     }
@@ -271,6 +276,18 @@ final class Player {
 
     func playNext(_ track: Track) { current == nil ? play([track]) : edit { $0.playNext(track) } }
     func addToQueue(_ track: Track) { current == nil ? play([track]) : edit { $0.append(track) } }
+    /// The song goes on, and [tracks] follow it in place of the rest of the queue.
+    func lead(_ tracks: [Track]) {
+        queueNumber += 1
+        edit { $0.lead(tracks.map(library.arrival)) }
+    }
+    /// Adds a station's songs at the end. Returns how many weren't in the queue yet.
+    @discardableResult
+    func join(_ tracks: [Track]) -> Int {
+        var count = 0
+        edit { count = $0.join(tracks.map(library.arrival)) }
+        return count
+    }
     func removeFromQueue(_ id: UUID) { edit { $0.remove(id) } }
     func moveUpNext(from: Int, to: Int) { edit { $0.moveUpNext(from: from, to: to) } }
 
@@ -291,6 +308,7 @@ final class Player {
         discard()
         dropAhead()
         queue = PlayQueue()
+        queueNumber += 1
         isPlaying = false
         position = 0
         duration = 0
@@ -303,6 +321,7 @@ final class Player {
         change(&queue)
         keepQueue()
         if let handedOver, handedOver.id != queue.following()?.id { seek(to: now()) }
+        onChange()
     }
 
     private func discard() {
@@ -762,6 +781,7 @@ final class Player {
     private func publish() {
         keepQueue()
         keepPosition()
+        onChange()
         let center = MPNowPlayingInfoCenter.default()
         guard let track = current else { center.nowPlayingInfo = nil; return }
         var info: [String: Any] = [

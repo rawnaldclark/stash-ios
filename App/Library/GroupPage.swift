@@ -69,7 +69,7 @@ struct GroupPage: View {
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
             Text(describe(group, count: tracks.count)).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            PlayButtons(tracks: tracks)
+            PlayButtons(tracks: tracks, radio: group.artist == nil ? { .artist(group.name, track: tracks.first { $0.art != nil }) } : nil)
         }
         .frame(maxWidth: .infinity)
     }
@@ -78,13 +78,16 @@ struct GroupPage: View {
 /// Play and Shuffle, over a list of songs.
 struct PlayButtons: View {
     let tracks: () -> [Track]
+    /// What a station from here starts from; nil where there is no button for one.
+    let radio: (() async -> Stations.Pick)?
     @Environment(Player.self) private var player
+    @Environment(Stations.self) private var stations
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
 
-    init(tracks: [Track]) { self.tracks = { tracks } }
+    init(tracks: [Track], radio: (() async -> Stations.Pick)? = nil) { self.init(found: { tracks }, radio: radio) }
     /// [found]: songs that are looked up in the library only when they are to play.
-    init(found: @escaping () -> [Track]) { tracks = found }
+    init(found: @escaping () -> [Track], radio: (() async -> Stations.Pick)? = nil) { tracks = found; self.radio = radio }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -93,6 +96,11 @@ struct PlayButtons: View {
                 player.play(tracks())
             }
             button("Shuffle", "shuffle", fill: Color(palette.elevated), ink: Color(palette.text)) { player.shuffle(tracks()) }
+            if let radio, stations.isPossible {
+                IconButton("dot.radiowaves.left.and.right", "Start radio", size: 18) { Task { stations.ask(await radio()) } }
+                    .frame(width: 44, height: 44)
+                    .background(Color(palette.elevated), in: Circle())
+            }
         }
         .padding(.top, 10)
     }

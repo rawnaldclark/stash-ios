@@ -46,6 +46,8 @@ public struct Play: Identifiable, Equatable, Sendable {
     public let heardMs: Int?
     /// Its song in the library as it is now: a `Track`'s id, below zero for one that streams. Nil once the song is gone.
     public let track: Int64?
+    /// The day and the minute of that day on the listener's own clock then.
+    public var day: Day = 0, minute = 0
 }
 
 /// Every play with its date, from here on. It keeps the song's own words, so it outlives the song's file.
@@ -99,10 +101,10 @@ extension LibraryStore {
                    try places(of: track) + [.real(date.timeIntervalSince1970), .int(Int64(max(0, position) * 1000))])
     }
 
-    private static let playColumns = "p.id, p.title, p.artist, p.album, p.duration_ms, p.started_at, p.heard_ms, COALESCE(s.track_id, p.track_id, -p.song_id)"
-    private static func play(_ r: Database.Row) -> Play {
+    static let playColumns = "p.id, p.title, p.artist, p.album, p.duration_ms, p.started_at, p.heard_ms, COALESCE(s.track_id, p.track_id, -p.song_id), p.local_day, p.local_minute"
+    static func play(_ r: Database.Row) -> Play {
         Play(id: r.int(0), title: r.text(1) ?? "", artist: r.text(2) ?? "", album: r.text(3) ?? "", durationMs: Int(r.int(4)), startedAt: Date(timeIntervalSince1970: r.real(5) ?? 0),
-             heardMs: r.real(6).map { Int($0) }, track: r.real(7).map { Int64($0) })
+             heardMs: r.real(6).map { Int($0) }, track: r.real(7).map { Int64($0) }, day: Int(r.int(8)), minute: Int(r.int(9)))
     }
 
     /// The plays since [date], the latest first.

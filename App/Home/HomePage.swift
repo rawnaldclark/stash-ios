@@ -10,12 +10,14 @@ struct HomePage: View {
     @Environment(Accounts.self) private var accounts
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
+    @Environment(Listening.self) private var listening
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @State private var opened: Playlist?
     @State private var openedMix: Mix?
     @State private var all: MixRail?
     @State private var building: Building?
+    @State private var place = Listening.Place.asked
     /// The mix builder's screen, on a mix or on none.
     private struct Building: Identifiable { let mix: Mix?; var id: Int64 { mix?.id ?? 0 } }
 
@@ -50,6 +52,7 @@ struct HomePage: View {
                         ForEach(playlists.prefix(Self.railLimit)) { p in Button { opened = p } label: { HomeCard(playlist: p) } }
                     }
                 }
+                ListeningSection(place: $place)
                 ForEach(MixRail.allCases) { rail in
                     let mixes = picked.filter { $0.rail == rail }
                     if !mixes.isEmpty {
@@ -65,10 +68,18 @@ struct HomePage: View {
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
         .navigationDestination(item: $all) { MixGridPage(rail: $0) }
         .navigationDestination(item: $openedMix) { MixPage(mix: $0) }
+        .listeningPlaces($place)
         .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
         .task {
             await sync.load()
             await mixes.load()
+        }
+        // The ages and today's count move on while Home is open.
+        .task {
+            while !Task.isCancelled {
+                await listening.load()
+                try? await Task.sleep(for: .seconds(60))
+            }
         }
         // `-sheet mixes`, `-sheet mix`: for the screenshots.
         #if DEBUG
