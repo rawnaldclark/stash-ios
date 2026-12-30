@@ -42,6 +42,7 @@ final class EvennessTests: XCTestCase {
 
     private func song(_ title: String) throws -> Track { try XCTUnwrap(library.tracks.first { $0.title == title }, title) }
 
+    /// Measuring takes a slow Mac a few seconds for each second of sound, as the tests are built; the app is some hundred times as fast.
     private func wait(_ seconds: Double = 12, for what: String, _ met: () -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while !met() {
@@ -79,7 +80,7 @@ final class EvennessTests: XCTestCase {
         let evenness = Evenness(player: player, library: library, defaults: defaults) { true }
         XCTAssertTrue(evenness.isOn, "on at first, as on Android")
         evenness.catchUp()
-        try await wait(for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
+        try await wait(90, for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
 
         player.play([try song("Quiet"), try song("Loud")])
         XCTAssertEqual(player.songVolume, 3.981, accuracy: 0.03, "12 decibels up, and no more")
@@ -112,7 +113,7 @@ final class EvennessTests: XCTestCase {
         await time.value
         XCTAssertNil(evenness.work)
         evenness.catchUp()
-        try await wait(for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
+        try await wait(90, for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
     }
 
     func testOffPowerOnlyWhatPlaysIsMeasured() async throws {
@@ -125,7 +126,7 @@ final class EvennessTests: XCTestCase {
         XCTAssertEqual(evenness.left, 2)
         player.play([try song("One")])
         evenness.measureSoon(try song("One"))
-        try await wait(for: "the song that plays") { evenness.left == 1 }
+        try await wait(60, for: "the song that plays") { evenness.left == 1 }
         XCTAssertEqual(player.songVolume, 1, "it goes on as it began")
         player.play([try song("One")])
         XCTAssertEqual(player.songVolume, 1.995, accuracy: 0.02, "and is brought up the next time")
@@ -136,7 +137,7 @@ final class EvennessTests: XCTestCase {
         try await add("Loud", -10, seconds: 3)
         let evenness = Evenness(player: player, library: library, defaults: defaults) { true }
         evenness.catchUp()
-        try await wait(for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
+        try await wait(90, for: "both to be measured") { evenness.all == 2 && evenness.left == 0 }
         player.setCrossfade(1)
         player.play([try song("Quiet"), try song("Loud")])
         try await wait(for: "the fade") { player.levels != nil }
