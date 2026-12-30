@@ -8,7 +8,7 @@ import XCTest
 final class SoundTests: XCTestCase {
     /// How many decibels [shaper] raises each of [places] (in Hz): what comes out for one click.
     private func measured(_ shaper: SoundShaper, at places: [Double], rate: Double = 48_000) throws -> [Double] {
-        let click = try out(of: shaper, rate: rate, frames: 48_000) { $0 == 0 ? 0.5 : 0 }
+        let click = try out(of: shaper, rate: rate, frames: 48_000) { $0 == 0 ? 0.1 : 0 }
         return places.map { hz in
             var (re, im) = (0.0, 0.0)
             for (n, x) in click.enumerated() where x != 0 {
@@ -16,7 +16,7 @@ final class SoundTests: XCTestCase {
                 re += Double(x) * cos(w)
                 im -= Double(x) * sin(w)
             }
-            return 20 * log10((re * re + im * im).squareRoot() / 0.5)
+            return 20 * log10((re * re + im * im).squareRoot() / 0.1)
         }
     }
 
@@ -94,24 +94,17 @@ final class SoundTests: XCTestCase {
         let loud = try out(of: shaper, rate: 48_000, frames: 48_000) { 0.9 * sin(2 * .pi * 500 * Float($0) / 48_000) }
         let peak = loud.dropFirst(4800).map(abs).max() ?? 0
         print("TEST measured peak", peak)
-        XCTAssertLessThanOrEqual(peak, 1.01)
-        XCTAssertGreaterThan(peak, 0.7)
+        XCTAssertLessThanOrEqual(peak, Limiter.ceiling)
+        XCTAssertGreaterThan(peak, 0.85)
     }
 
-    func testMeasureLimiters() throws {
-        for (attack, decay) in [(0.005, 0.06), (0.012, 0.024), (0.002, 0.02)] {
-            let shaper = SoundShaper()
-            shaper.set(Equalizer(), comparing: false, rate: 48_000)
-            AudioUnitSetParameter(shaper.limiter.audioUnit, kLimiterParam_AttackTime, kAudioUnitScope_Global, 0, Float(attack), 0)
-            AudioUnitSetParameter(shaper.limiter.audioUnit, kLimiterParam_DecayTime, kAudioUnitScope_Global, 0, Float(decay), 0)
-            for hz in [60.0, 500, 5000] {
-                let line = try [0.25, 0.5, 0.9, 1.1, 1.5, 2, 3, 4].map { size -> String in
-                    let out = try self.out(of: shaper, rate: 48_000, frames: 24_000) { Float(size * sin(2 * .pi * hz * Double($0) / 48_000)) }
-                    return "\(size):\((Double(out[9600...].map(abs).max() ?? 0) * 1000).rounded() / 1000)"
-                }
-                print("TEST limiter attack \(attack) decay \(decay) at \(Int(hz)) Hz", line.joined(separator: " "))
-            }
-        }
+    func testASongIsLeftAloneWhereNothingIsTooLoud() throws {
+        let shaper = SoundShaper()
+        shaper.set(Equalizer(), comparing: false, rate: 48_000)
+        let song = { (n: Int) -> Float in 0.8 * sin(2 * .pi * 500 * Float(n % 96) / 48_000) }
+        let heard = try out(of: shaper, rate: 48_000, frames: 48_000, song), late = Int((shaper.limiter.auAudioUnit.latency * 48_000).rounded())
+        XCTAssertEqual(late, 245)
+        for n in stride(from: 4800, to: 47_000, by: 7) { XCTAssertEqual(heard[n + late], song(n), accuracy: 0.0005) }
     }
 
     func testASongOfALowRateHasNoHighestBands() throws {
