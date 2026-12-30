@@ -9,10 +9,15 @@ public struct Lossless: Sendable {
     public var pieces: @Sendable (URL) async throws -> String
     /// How much of today's allowance is used: as last heard, or [asking] the source now.
     public var allowance: @Sendable (_ asking: Bool) async -> Allowance?
+    /// The page of the quick check, while this phone has no pass and the source gives one.
+    public var checkPage: @Sendable () async -> URL?
+    /// Hands in the solved check, for this phone's own pass.
+    public var register: @Sendable (String) async throws -> Void
 
     public init(find: @escaping @Sendable (RemoteTrack) async throws -> TidalTrack?, sound: @escaping @Sendable (String, DownloadChoice) async throws -> TidalSound,
-                pieces: @escaping @Sendable (URL) async throws -> String, allowance: @escaping @Sendable (_ asking: Bool) async -> Allowance?) {
-        self.find = find; self.sound = sound; self.pieces = pieces; self.allowance = allowance
+                pieces: @escaping @Sendable (URL) async throws -> String, allowance: @escaping @Sendable (_ asking: Bool) async -> Allowance?,
+                checkPage: @escaping @Sendable () async -> URL? = { nil }, register: @escaping @Sendable (String) async throws -> Void = { _ in throw StashPass.Problem.notAvailable }) {
+        self.find = find; self.sound = sound; self.pieces = pieces; self.allowance = allowance; self.checkPage = checkPage; self.register = register
     }
 }
 

@@ -21,6 +21,7 @@ struct AudioQualityPage: View {
             PageHeader(title: "Audio & Quality")
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    TidalCheckCard()
                     SettingsLabel("Streaming")
                     streaming(choice)
                     SettingsLabel("Downloads")
@@ -52,6 +53,7 @@ struct AudioQualityPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task { await settings.askAllowance() }
+        .task { await settings.lookForCheck() }
         .sheet(item: $sheet) { which in
             Group {
                 switch which {

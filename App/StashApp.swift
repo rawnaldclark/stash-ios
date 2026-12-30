@@ -232,7 +232,7 @@ enum DebugLaunch {
     }
 
     /// `-lossless YES`: a Stash Tidal that has no song, with some of today's allowance used. `-lossless spent`: with all of it used.
-    /// `-lossless busy`: one that is too busy.
+    /// `-lossless busy`: one that is too busy. `-lossless check`: one with its quick check to pass.
     static func lossless() -> Lossless? {
         guard let how = UserDefaults.standard.string(forKey: "lossless") else { return nil }
         let isSpent = how == "spent"
@@ -242,7 +242,8 @@ enum DebugLaunch {
             if how == "busy" { throw TidalProblem.busy(seconds: 240) }
             return isSpent ? TidalTrack(id: "td:1", song: song, best: "lossless") : nil
         }, sound: { _, _ in throw TidalProblem.spent(until: resets) }, pieces: { _ in "" },
-           allowance: { _ in Allowance(used: isSpent ? 300 : 212, limit: 300, resetsAt: resets) })
+           allowance: { _ in Allowance(used: isSpent ? 300 : 212, limit: 300, resetsAt: resets) },
+           checkPage: { how == "check" ? URL(string: "https://check.invalid/register") : nil })
     }
 
     /// `-update YES`: a newer Stash is out. Otherwise no screenshot and no test looks for one by itself.
