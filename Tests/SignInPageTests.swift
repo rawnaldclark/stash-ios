@@ -31,7 +31,8 @@ final class SignInPageTests: XCTestCase {
     /// The first page of all waits until the simulator has started WebKit's own processes, which has taken a busy Mac more than twenty seconds.
     private func wait(_ seconds: Double = 90, for what: String, _ met: () async throws -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
-        while !(try await met()) {
+        // A page that is still on its way answers with an error.
+        while (try? await met()) != true {
             guard Date() < end else { return XCTFail("Waited \(Int(seconds)) s for: \(what)") }
             try await Task.sleep(for: .milliseconds(100))
         }
