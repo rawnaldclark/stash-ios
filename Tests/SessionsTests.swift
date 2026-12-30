@@ -198,7 +198,7 @@ final class SessionsTests: XCTestCase {
     func testASocketAndHowItEnds() async throws {
         let listener = try serve(["one", "two"], closes: 4409)
         defer { listener.cancel() }
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(try await port(of: listener))/v1/rooms/R2YHWS55/ws"))
+        let port = try await port(of: listener), url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/v1/rooms/R2YHWS55/ws"))
         let socket = try await WebRoomSocket.dial(url)
         socket.send("hello")
         for wanted in ["one", "two", "hello"] {
