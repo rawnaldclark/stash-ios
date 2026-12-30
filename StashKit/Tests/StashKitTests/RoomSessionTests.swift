@@ -83,7 +83,7 @@ final class RoomSessionTests: XCTestCase {
 
     @MainActor private final class Player: RoomPlayer {
         var mine: (current: Track?, next: [Track]) = (nil, [])
-        var position = 0, duration: Int?, hasEnded = false
+        var position = 0, duration: Int?, hasEnded = false, delay = 0
         var isPlaying = false, isMeantToPlay = false, speed = 1.0, song: String?, isHost: Bool?, log: [String] = []
         func enter(isHost: Bool) { self.isHost = isHost }
         func leave(restores: Bool) { (isHost, song, isPlaying) = (nil, nil, false); log.append(restores ? "restored" : "left") }
@@ -148,6 +148,7 @@ final class RoomSessionTests: XCTestCase {
 
     func testAGuestStartsWhereTheRoomIs() async throws {
         make()
+        player.delay = 100
         session.join("ABC123")
         XCTAssertEqual(session.stage, .connecting(isHost: false, station: nil))
         let began = roomTime + 1_100 - 5_000
@@ -164,13 +165,15 @@ final class RoomSessionTests: XCTestCase {
         // On the next whole second that is at least one away, where the song is then.
         let at = (roomTime + 1_000 + 999) / 1000 * 1000
         XCTAssertEqual(player.position, 10_000 + at - began)
-        await time.pass(at - roomTime - 1)
+        await time.pass(at - roomTime - 101)
         XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(player.isPlaying)
+        // The sound takes a tenth of a second to come out.
         await time.pass(1)
         XCTAssertTrue(player.isPlaying)
 
         // A little behind: a little faster. Far off: there at once.
-        player.position += 1_000 - 100
+        player.position = 10_000 + roomTime + 1_000 - began - 100
         await time.pass(1_000)
         XCTAssertEqual(player.speed, 1.03)
         player.position += 1_000 + 5_000

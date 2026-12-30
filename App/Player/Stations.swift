@@ -178,6 +178,12 @@ final class Stations {
         return nil
     }
 
+    /// What a station of this song would go on with, for a session.
+    func songs(after track: Track) async -> [Track] {
+        guard let radio, streams.isOnline, let found = try? await radio.start(Self.seed([.song(track)]), reach) else { return [] }
+        return library.file(found.songs).filter { $0.title.lowercased() != track.title.lowercased() || $0.artist.lowercased() != track.artist.lowercased() }
+    }
+
     private static func seed(_ picks: [Pick]) -> RadioSeed {
         var seen = Set<String>()
         return RadioSeed(songs: picks.flatMap(\.songs).filter { seen.insert("\($0.artist)\u{2}\($0.title)".lowercased()).inserted }, artists: picks.filter(\.isArtist).map(\.name))
@@ -187,7 +193,8 @@ final class Stations {
 
     /// Looks whether a station needs more songs, or whether one should follow the queue's last song.
     private func look() {
-        guard let radio, growing == nil else { return }
+        // In a session its host's room does this.
+        guard let radio, growing == nil, player.room == nil else { return }
         if let station {
             guard station.queue == player.queueNumber else { self.station = nil; return look() }
             guard streams.isOnline, player.queue.upNext.count < 5 else { return }

@@ -20,6 +20,7 @@ struct StashApp: App {
     @State private var layout: HomeLayout
     @State private var stations: Stations
     @State private var community: CommunityModel
+    @State private var sessions: Sessions
     @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
@@ -172,6 +173,7 @@ struct StashApp: App {
         let community = CommunityModel.built(library, player, streams, stations, layout, isFresh: library.isNew)
         #endif
         _community = State(initialValue: community)
+        _sessions = State(initialValue: Sessions.built(library, player, stations))
         community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
@@ -351,6 +353,7 @@ struct StashApp: App {
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
                 .environment(community)
+                .environment(sessions)
                 .environment(listening)
                 .environment(accounts)
                 .environment(sync)

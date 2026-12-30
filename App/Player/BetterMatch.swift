@@ -76,7 +76,7 @@ final class BetterMatch {
     }
 
     /// Only a song that streams has other versions to choose from: one that is on this phone is what it is.
-    func isPossible(for track: Track) -> Bool { !track.isHere && streams.isOnline }
+    func isPossible(for track: Track) -> Bool { !track.isHere && streams.isOnline && player.room == nil }
 
     var rows: VersionRows { VersionRows(search.found, length: track?.durationMs ?? 0, now: player.about?.video, nowLength: Int(player.duration * 1000)) }
 

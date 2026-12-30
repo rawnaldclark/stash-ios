@@ -8,6 +8,8 @@ import Foundation
     var position: Int { get }
     var duration: Int? { get }
     var hasEnded: Bool { get }
+    /// How long it takes until what plays is heard.
+    var delay: Int { get }
     /// Asked again when the host changes.
     func enter(isHost: Bool)
     /// Empties the player. [restores]: the listener's own queue comes back, paused.
@@ -29,6 +31,18 @@ import Foundation
     func song(for track: Track) async -> SharedSong?
     /// What a radio of it would play, without the song itself.
     func radio(after song: SharedSong) async -> [SharedSong]
+}
+
+/// A room's songs in the listener's library.
+public struct RoomSongs {
+    private let store: LibraryStore
+    public init(path: String) throws { store = try LibraryStore(path: path) }
+    /// Files it when it isn't there yet.
+    public func id(of song: SharedSong) throws -> Int64? { try store.db.transaction { try store.file([song], at: Date()) }.first }
+    public func song(for track: Track) throws -> SharedSong {
+        let known = try store.ids(of: track)
+        return SharedSong(track, ids: known.ids, cover: track.stream?.artURL ?? known.cover)
+    }
 }
 
 public enum RoomRole: Equatable, Sendable { case host, cohost, listener }
@@ -715,7 +729,7 @@ public final class RoomSession {
         starting = job { [weak self] in
             guard let self else { return }
             let left = at - (offset.room(at: clock.now()) ?? at)
-            if left > 0, await !wait(left) { return }
+            if left > player.delay, await !wait(left - player.delay) { return }
             guard !Task.isCancelled else { return }
             player.play()
             startDrift()
