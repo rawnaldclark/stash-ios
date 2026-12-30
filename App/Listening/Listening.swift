@@ -220,8 +220,7 @@ final class Listening {
 
     /// The library's own page of an artist or an album that was heard; nil when none of its songs are there any more.
     func group(of heard: Heard, isAlbum: Bool) -> SongGroup? {
-        let songs = library.songs
-        return (isAlbum ? songs.byAlbum() : songs.byArtist()).first { $0.id == heard.id }
+        isAlbum ? library.songs.byAlbum().first { $0.id == heard.id } : library.songs.songs(of: heard.title)
     }
 }
 

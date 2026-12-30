@@ -241,7 +241,14 @@ public extension LibraryStore {
             if !r.album.isEmpty { add(&albums, fold(r.album.trimmingCharacters(in: .whitespaces)) + "\u{1}" + artist, r.album, r.artist) }
         }
         func ranked(_ found: [String: Heard]) -> [Heard] { found.values.sorted { ($0.plays, $0.latest, $1.id) > ($1.plays, $1.latest, $0.id) } }
-        (all.songs, all.artists, all.albums) = (ranked(songs), ranked(artists), ranked(albums))
+        // By main act, as Android's MainArtists: "Drake, Future" counts for Drake. The credit that was played most gives the spelling and the cover.
+        let acts = Dictionary(grouping: artists.values) { fold($0.title.firstArtist) }.compactMapValues { credits -> Heard? in
+            guard let lead = credits.max(by: { ($0.plays, $0.latest) < ($1.plays, $1.latest) }) else { return nil }
+            let name = lead.title.firstArtist
+            return name.isEmpty ? nil : Heard(id: fold(name), title: name, artist: "", plays: credits.reduce(0) { $0 + $1.plays }, ms: credits.reduce(0) { $0 + $1.ms },
+                                              latest: credits.map(\.latest).max() ?? lead.latest, track: lead.track ?? credits.lazy.compactMap(\.track).first)
+        }
+        (all.songs, all.artists, all.albums) = (ranked(songs), ranked(acts), ranked(albums))
         for (hour, plays) in try db.query("SELECT local_minute / 60, COUNT(*) FROM plays WHERE local_day BETWEEN ? AND ? GROUP BY 1", Self.bounds(days), { (Int($0.int(0)), Int($0.int(1))) }) where all.hours.indices.contains(hour) {
             all.hours[hour] += plays
         }
