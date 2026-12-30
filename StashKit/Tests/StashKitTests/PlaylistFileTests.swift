@@ -309,16 +309,16 @@ final class PlaylistFileTests: XCTestCase {
     private func track(_ artist: String, _ title: String) -> Track { Track(id: 1, title: title, artist: artist, album: "", durationMs: 0, fileName: "", addedAt: Date()) }
 
     func testTheTextOfAPlaylist() {
-        XCTAssertEqual(PlaylistText.of([track("Radiohead", "Paranoid Android"), track("Daft Punk, Pharrell Williams", "Get Lucky - Radio Edit")]), "Radiohead - Paranoid Android\nDaft Punk, Pharrell Williams - Get Lucky - Radio Edit\n")
-        XCTAssertEqual(PlaylistText.of([track("The\tBand ", "Up on\r\nCripple   Creek"), track("", "Voice memo"), track("Someone", "  ")]), "The Band - Up on Cripple Creek\nVoice memo\n")
-        XCTAssertEqual(PlaylistText.of([]), "")
-        XCTAssertEqual(["Road trip", "AC/DC: best of *live*?", "  ...  ", "", String(repeating: "x", count: 300)].map(PlaylistText.fileName),
+        XCTAssertEqual(PlaylistExport.of([track("Radiohead", "Paranoid Android"), track("Daft Punk, Pharrell Williams", "Get Lucky - Radio Edit")]), "Radiohead - Paranoid Android\nDaft Punk, Pharrell Williams - Get Lucky - Radio Edit\n")
+        XCTAssertEqual(PlaylistExport.of([track("The\tBand ", "Up on\r\nCripple   Creek"), track("", "Voice memo"), track("Someone", "  ")]), "The Band - Up on Cripple Creek\nVoice memo\n")
+        XCTAssertEqual(PlaylistExport.of([]), "")
+        XCTAssertEqual(["Road trip", "AC/DC: best of *live*?", "  ...  ", "", String(repeating: "x", count: 300)].map(PlaylistExport.fileName),
                        ["Road trip.txt", "AC DC best of live.txt", "Playlist.txt", "Playlist.txt", String(repeating: "x", count: 100) + ".txt"])
     }
 
     func testStashReadsItsOwnBack() {
         let songs = [("Radiohead", "Paranoid Android"), ("Daft Punk", "Digital Love - 2001 Remaster"), ("Earth, Wind & Fire", "September"), ("10cc", "I'm Not in Love"), ("Земфира", "Хочешь?")]
-        let file = read(PlaylistText.of(songs.map { track($0.0, $0.1) }), PlaylistText.fileName("Road trip"))
+        let file = read(PlaylistExport.of(songs.map { track($0.0, $0.1) }), PlaylistExport.fileName("Road trip"))
         XCTAssertEqual(file.format, .text)
         XCTAssertEqual(file.songs, songs.map { song($0.1, $0.0) })
     }

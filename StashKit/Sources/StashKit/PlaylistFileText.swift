@@ -74,7 +74,11 @@ enum PlaylistFileText {
     }
 
     private static func utf16(_ bytes: [UInt8], from start: Int, isBig: Bool) -> String {
-        String(decoding: stride(from: start, to: bytes.count - 1, by: 2).map { isBig ? UInt16(bytes[$0]) << 8 | UInt16(bytes[$0 + 1]) : UInt16(bytes[$0 + 1]) << 8 | UInt16(bytes[$0]) }, as: UTF16.self)
+        let units = stride(from: start, to: bytes.count - 1, by: 2).map { i -> UInt16 in
+            let first = UInt16(bytes[i]), second = UInt16(bytes[i + 1])
+            return isBig ? first << 8 | second : second << 8 | first
+        }
+        return String(decoding: units, as: UTF16.self)
     }
 
     /// UTF-16 without a mark: text that is mostly ASCII has a zero in every other byte. Nil for anything else.

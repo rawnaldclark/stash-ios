@@ -429,7 +429,7 @@ enum SheetPlaylist {
 }
 
 /// A playlist as a text file, a song a line, "Artist - Title" (Android's PlaylistTextExport, issue #1111): the list that is read back above, and the one converters take.
-public enum PlaylistText {
+public enum PlaylistExport {
     /// A song with no artist is its title alone, and one with no title is left out.
     public static func of(_ songs: [Track]) -> String { songs.compactMap(line).map { $0 + "\n" }.joined() }
 

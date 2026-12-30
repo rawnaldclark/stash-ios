@@ -29,7 +29,7 @@ final class PlaylistFilesTests: XCTestCase {
         XCTAssertEqual(again, LinkAdded(playlist: try XCTUnwrap(added).playlist, songs: 0))
         XCTAssertEqual(sync.own.map(\.name), ["Road trip"])
 
-        let songs = await sync.songs(in: try XCTUnwrap(added).playlist), text = TextFile(PlaylistText.of(songs.map { Track(streaming: $0) }))
+        let songs = await sync.songs(in: try XCTUnwrap(added).playlist), text = TextFile(PlaylistExport.of(songs.map { Track(streaming: $0) }))
         XCTAssertEqual(text.text.split(separator: "\n").count, 40)
         XCTAssertTrue(text.text.hasPrefix("\(PretendRadio.artists[0]) - Song 1\n"))
     }
