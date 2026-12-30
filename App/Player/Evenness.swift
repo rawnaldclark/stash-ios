@@ -44,7 +44,8 @@ final class Evenness {
         book = try? LoudnessBook(path: library.folder.appending(path: "library.db").path(percentEncoded: false))
         guard let book else { return }
         Task {
-            known.merge((try? await book.all()) ?? [:]) { mine, _ in mine }
+            let read = (try? await book.all()) ?? [:]
+            known.merge(read) { mine, _ in mine }
             tell()
             await count()
         }
