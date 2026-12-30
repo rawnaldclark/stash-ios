@@ -26,7 +26,8 @@ final class PlaylistFilesTests: XCTestCase {
         let added = await sync.add(found, keeps: false)
         XCTAssertEqual(added?.songs, 40)
         let again = await sync.add(found, keeps: false)
-        XCTAssertEqual(again, LinkAdded(playlist: try XCTUnwrap(added).playlist, songs: 0))
+        XCTAssertEqual(again?.playlist, added?.playlist)
+        XCTAssertEqual(again?.songs, 0)
         XCTAssertEqual(sync.own.map(\.name), ["Road trip"])
 
         let songs = await sync.songs(in: try XCTUnwrap(added).playlist), text = TextFile(PlaylistExport.of(songs.map { Track(streaming: $0) }))
