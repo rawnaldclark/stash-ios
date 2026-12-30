@@ -134,6 +134,7 @@ struct ChoiceSheet<Value: Hashable>: View {
     let title: String
     let choices: [Choice]
     let selected: Value
+    var footer = ""
     let pick: (Value) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
@@ -166,12 +167,13 @@ struct ChoiceSheet<Value: Hashable>: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(lit ? .isSelected : [])
                 }
+                if !footer.isEmpty { Text(footer).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)).padding(.horizontal, 20).padding(.top, 8) }
             }
             .padding(.top, 28)
             .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(CGFloat(80 + 62 * choices.count))])
+        .presentationDetents([.height(CGFloat(80 + 62 * choices.count + (footer.isEmpty ? 0 : 90)))])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(palette.elevated))
     }

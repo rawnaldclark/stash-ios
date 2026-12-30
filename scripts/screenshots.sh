@@ -170,6 +170,9 @@ shot dark-history-calendar 7 -tab home -demo YES -page plays -sheet calendar
 shot dark-settings-history 7 -tab settings -page storage -sheet history
 shot dark-settings-backup 6 -tab settings -page storage -sheet backup
 shot dark-settings-restore 9 -tab settings -page storage -demo YES -sheet restore
+shot dark-settings-autobackup 8 -tab settings -page storage -autobackup YES
+shot dark-settings-autobackup-gone 8 -tab settings -page storage -autobackup gone
+shot dark-settings-autobackup-often 6 -tab settings -page storage -sheet autobackup
 shot dark-settings-history-days 8 -tab settings -page storage -sheet history -ask days
 shot dark-settings-history-paused 7 -tab settings -page storage -sheet history -historyPaused YES
 shot dark-history-paused 7 -tab home -demo YES -page plays -historyPaused YES
