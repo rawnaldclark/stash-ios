@@ -235,6 +235,7 @@ extension LibraryStore {
                     if service != Self.pickedService { brought.playlists += 1 }
                 }
                 if let link = links[.playlist(id)] { try bring(link, to: .playlist(list)) }
+                for copy in try other.copies(of: .playlist(id)) { try keep(copy: copy, of: .playlist(list)) }
                 var there = Set(try db.query("SELECT COALESCE(s.track_id, -s.id) FROM playlist_songs p JOIN songs s ON s.id = p.song_id WHERE p.playlist_id = ?", [.int(list)]) { $0.int(0) })
                 var place = try db.query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id = ?", [.int(list)]) { $0.int(0) }.first ?? 0
                 // A list that is new here keeps the listener's own order beside the service's. What one has more than the list here comes after that, as it stood there.
@@ -285,6 +286,7 @@ extension LibraryStore {
             for mix in try other.mixes() where mix.isDaily ? !here.contains(where: \.isDaily) : forms.insert(mix.form).inserted {
                 let id = try addMix(mix.form, isDaily: mix.isDaily, at: Date())
                 if let link = links[.mix(mix.id)] { try bring(link, to: .mix(id)) }
+                for copy in try other.copies(of: .mix(mix.id)) { try keep(copy: copy, of: .mix(id)) }
                 if mix.isHidden { try db.run("UPDATE mixes SET is_hidden = 1 WHERE id = ?", [.int(id)]) }
                 if !mix.isDaily { brought.mixes += 1 }
             }

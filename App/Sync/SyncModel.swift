@@ -234,6 +234,9 @@ final class SyncModel {
         return done
     }
 
+    /// [playlist] on YouTube Music was made from this one here: a sync leaves it out.
+    func keep(copy playlist: String, of what: Shareable) async { try? await syncer?.keep(copy: playlist, of: what) }
+
     /// A followed mix came, went or changed.
     func followedChanged() async { _ = await changeOwn { _ in true } }
 
