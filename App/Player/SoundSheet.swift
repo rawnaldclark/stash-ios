@@ -175,7 +175,7 @@ private struct ToneRow: View {
         HStack(spacing: 12) {
             Text(name).stashFont(.body).frame(width: nameWidth, alignment: .leading)
             GeometryReader { g in
-                let width = g.size.width - 16, x = width * (db + 6) / 12
+                let width: Double = g.size.width - 16, x = width * (db + 6) / 12
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color(palette.text).opacity(0.14)).frame(height: 4)
                     Rectangle().fill(Color(palette.text).opacity(0.3)).frame(width: 2, height: 12).offset(x: g.size.width / 2 - 1)
@@ -184,7 +184,10 @@ private struct ToneRow: View {
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { set(($0.location.x - 8) / width * 12 - 6) })
+                .gesture(DragGesture(minimumDistance: 0).onChanged { finger in
+                    let x: Double = finger.location.x - 8
+                    set(x / width * 12 - 6)
+                })
             }
             Text(verbatim: "\(Equalizer.words(db)) dB").stashFont(.body).monospacedDigit().foregroundStyle(Color(db == 0 ? palette.textSecondary : palette.text)).frame(width: valueWidth, alignment: .trailing)
         }
