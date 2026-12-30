@@ -23,7 +23,7 @@ final class BetterMatchTests: XCTestCase {
             files["/" + name] = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: nil), name))
         }
         let served = files
-        let finder = StreamFinder(tidal: nil, youtube: { song in
+        let finder = StreamFinder(tidal: nil, youtube: { song, _ in
             if song.song.album.isEmpty { throw SoundProblem.noMatch }
             return SoundFile(url: URL(string: "https://s.invalid/" + song.song.album)!, length: nil, video: song.song.id)
         }, send: { request in
