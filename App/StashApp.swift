@@ -451,6 +451,11 @@ struct StashApp: App {
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
                         if UserDefaults.standard.bool(forKey: "share") { pages.sharing = track }
+                        // `-edit YES`: its details are open, as it came. `-edit done`: they were changed before.
+                        if let how = UserDefaults.standard.string(forKey: "edit") {
+                            _ = library.edit(track, how == "done" ? SongEdit(title: "Low Tide (live)", artist: "Marlow Vane & Friends", album: "Night Work") : nil)
+                            library.editing = track
+                        }
                     }
                     // `-radio YES`: a station from the song playing. `-radio sheet`: the sheet it is started on.
                     guard let how = UserDefaults.standard.string(forKey: "radio"), let track = player.current else { return }

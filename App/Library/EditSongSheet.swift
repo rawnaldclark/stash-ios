@@ -7,6 +7,34 @@ struct EditButton: View {
     var body: some View { Button("Edit details", systemImage: "pencil", action: action) }
 }
 
+/// The cover a song is given: the one it has, a photo, or one of YouTube Music's by its address.
+enum NewCover: Equatable, Sendable { case same, photo(Data), found(String) }
+
+extension Library {
+    /// Gives [track] the names of [edit], and [cover]. Returns what to say when that didn't work: nothing has changed then.
+    func save(_ edit: SongEdit, of track: Track, cover: NewCover, picture: @Sendable (String) async -> Data? = { await RemoteCovers.shared.load($0, side: 1200)?.jpegData(compressionQuality: 0.95) }) async -> String? {
+        var edit = edit
+        if cover != .same {
+            var data: Data?
+            switch cover {
+            case .same: break
+            case .photo(let photo): data = photo
+            case .found(let url): data = await picture(url)
+            }
+            let files = musicFiles, id = track.id, found = data
+            guard let found, let name = await Task.detached(priority: .userInitiated, operation: { files.keepPicture(found, for: id, side: 1000, as: "song") }).value else {
+                return "Couldn't get that cover, so nothing was changed. Try again or choose another."
+            }
+            edit.artName = name
+        }
+        guard self.edit(track, edit) else {
+            if cover != .same, let name = edit.artName { musicFiles.deleteCover(name) }
+            return "Couldn't save. Try again."
+        }
+        return nil
+    }
+}
+
 /// "Edit details": a song's title, artist, album and cover, as the listener wants them (Android's EditSongSheet).
 struct EditSongSheet: View {
     let track: Track
@@ -26,7 +54,6 @@ struct EditSongSheet: View {
     @State private var picksPhoto = false
     @State private var photo: PhotosPickerItem?
 
-    private enum NewCover: Equatable { case same, photo(Data), found(String) }
     private enum Others: Equatable { case notAsked, looking, none, failed, found([RemoteTrack]) }
 
     init(track: Track) {
@@ -73,6 +100,10 @@ struct EditSongSheet: View {
         }
         .foregroundStyle(Color(palette.text))
         .background(Color(palette.elevated).ignoresSafeArea())
+        #if DEBUG
+        // `-ask covers`: the other covers are looked for at once.
+        .task { if UserDefaults.standard.string(forKey: "ask") == "covers" { await look() } }
+        #endif
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         // Put away with a change on it: nothing is lost before that is answered.
@@ -155,30 +186,11 @@ struct EditSongSheet: View {
             defer { isSaving = false }
             var edit = SongEdit(track)
             (edit.title, edit.artist, edit.album) = (title, artist, record)
-            if cover != .same {
-                guard let name = await kept() else { return problem = "Couldn't get that cover, so nothing was changed. Try again or choose another." }
-                edit.artName = name
-            }
-            guard library.edit(track, edit) else {
-                if cover != .same, let name = edit.artName { library.musicFiles.deleteCover(name) }
-                return problem = "Couldn't save. Try again."
-            }
+            problem = await library.save(edit, of: track, cover: cover)
+            guard problem == nil else { return }
             library.message = "Saved"
             dismiss()
         }
-    }
-
-    /// The new cover among the others here; nil when it can't be had.
-    private func kept() async -> String? {
-        var data: Data?
-        switch cover {
-        case .same: return nil
-        case .photo(let photo): data = photo
-        case .found(let url): data = await RemoteCovers.shared.load(url, side: 1200)?.jpegData(compressionQuality: 0.95)
-        }
-        guard let data else { return nil }
-        let files = library.musicFiles, id = track.id
-        return await Task.detached(priority: .userInitiated) { files.keepPicture(data, for: id, side: 1000, as: "song") }.value
     }
 
     private func putBack() {

@@ -69,6 +69,23 @@ final class SongEditsTests: XCTestCase {
         XCTAssertEqual(try store.edits(), [:])
     }
 
+    func testAFileThatComesInWearsItAtOnce() async throws {
+        let id = try store.file([remote("v", "Late Drives")], from: "youtubeMusic")[0].id
+        _ = try store.edit(XCTUnwrap(store.streams([id]).first), SongEdit(title: "Mine", artist: "Me", album: ""))
+        let queue = try DownloadQueue(path: path)
+        try await queue.want([id])
+        let wanted = try await queue.next(), item = try XCTUnwrap(wanted)
+        XCTAssertEqual(item.song.song.title, "Late Drives", "it is looked for by its own")
+        let added = try await queue.finish(id, with: Track(title: "Late Drives", artist: "Marlow Vane - Topic", album: "Uploads", durationMs: 200_000, fileName: "late.m4a"))
+        XCTAssertEqual(added?.title, "Mine")
+        XCTAssertEqual(added?.came.title, "Late Drives")
+        // Another service's copy of the same song is still recognised by the names it came with.
+        let other = try store.file([remote("s", "Late Drives")], from: "spotify")[0].id
+        try await queue.want([other])
+        let next = try await queue.next()
+        XCTAssertNil(next)
+    }
+
     func testABlockGoesByItsFirstNames() throws {
         let song = try here()
         let now = try store.edit(song, SongEdit(title: "Mine", artist: "Me", album: "")).track
