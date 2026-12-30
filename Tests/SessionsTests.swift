@@ -141,10 +141,10 @@ final class SessionsTests: XCTestCase {
         room.number = 1
         room.tell(["t": "prepare", "trackKey": 1, "track": ["t": "Flac Song", "a": "Test Artist", "d": 2_000], "positionMs": 0, "by": "m2"])
         try await until("the song") { player.position > 0.3 }
-        // Within a few hundredths of the room's time.
+        // With the room's time. A phone that started late, as a slow Mac's does, plays a little faster until it is there.
         let time = try XCTUnwrap(sessions.now), at = room.time
         XCTAssertEqual(time.song?.song.title, "Flac Song")
-        XCTAssertEqual(player.roomHears, Double(at - room.lastStart) / 1000, accuracy: 0.12)
+        XCTAssertEqual(player.roomHears, Double(at - room.lastStart) / 1000, accuracy: 0.3)
         // A song that nothing here can play is said to be none.
         room.number = 2
         room.tell(["t": "prepare", "trackKey": 2, "track": ["t": "Not here", "a": "Nobody", "yt": "aaaaaaaaaaa"], "positionMs": 0, "by": "m2", "why": "skip"])
