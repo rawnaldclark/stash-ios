@@ -71,7 +71,12 @@ final class Streams {
         cacheLimit = limit
         self.finder = finder ?? {
             let youtube = YouTubeSound(send: Downloads.youTube)
-            return StreamFinder(tidal: source, youtube: { try await youtube.file(of: youtube.video(of: $0)) }, send: Downloads.plain,
+            return StreamFinder(tidal: source, youtube: { song in
+                let video = try await youtube.video(of: song)
+                var file = try await youtube.file(of: video)
+                file.video = video
+                return file
+            }, send: Downloads.plain,
                                 cache: SongCache(folder: .cachesDirectory.appending(path: "Songs"), limit: limit << 20))
         }()
         guard watchesNetwork else { return }
@@ -124,6 +129,13 @@ final class Streams {
         guard let refusal else { return try await StreamReader(finder.stream(song, choice)) }
         guard let kept = try await finder.kept(song) else { throw refusal }
         return try await StreamReader(kept)
+    }
+
+    /// The version that the listener picked for a song: that very video, and nothing else that might be the song.
+    func open(version: RemoteTrack) async throws -> StreamReader {
+        guard isOnline else { throw Refusal.offline }
+        if let refusal { throw refusal }
+        return try await StreamReader(finder.stream(SyncedSong(id: 0, service: Service.youtubeMusic.rawValue, song: version, trackID: nil), DownloadChoice(quality: .youtube)))
     }
 
     /// A song's sound for a few seconds of it: a recap plays one under each card.

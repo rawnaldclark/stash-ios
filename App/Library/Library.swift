@@ -12,6 +12,10 @@ final class Library {
     private(set) var songs: [Track] = []
     /// What went wrong or what was done, for the notice at the bottom of the screen.
     var message: String?
+    /// What the button beside that notice does: Undo. It counts for the notice it came with alone.
+    @ObservationIgnored private var undoing: (message: String, act: @MainActor () -> Void)?
+    func say(_ message: String, undo act: @escaping @MainActor () -> Void) { (undoing, self.message) = ((message, act), message) }
+    func undo(of message: String) -> (@MainActor () -> Void)? { undoing?.message == message ? undoing?.act : nil }
     /// A chip the Library tab is asked to open on: Home's Liked Songs card sets it.
     var show: LibraryPage.Chip?
     /// "Importing 3 of 12" while files are coming in.

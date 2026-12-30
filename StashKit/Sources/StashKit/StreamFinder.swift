@@ -56,7 +56,7 @@ public actor StreamFinder {
         let name = Self.name(song), youtube = youtube
         return try await opened(SoundStream(find: { _ in
             let file = try await youtube(song)
-            return FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC"), key: name + ".youtube", settles: 0)
+            return FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC", video: file.video), key: name + ".youtube", settles: 0)
         }, send: send, cache: cache, kept: nil), of: song)
     }
 
@@ -125,7 +125,7 @@ public actor StreamFinder {
         }
         do {
             let file = try await youtube(song)
-            let found = FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC"), key: name + ".youtube",
+            let found = FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC", video: file.video), key: name + ".youtube",
                                    settles: isSettled ? SongCache.rank(choice) : 0)
             given[name] = (found, choice, now())
             return found

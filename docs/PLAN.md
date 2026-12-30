@@ -101,6 +101,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     a reading of twenty seconds of it, and holds what it began with to its end. While two songs fade into each other each keeps its own shift. The shift itself is Apple's time-pitch unit, where Android has
     Signalsmith Stretch. Different: a song that streams is measured from its first minute, for its next play, and not from a piece fetched beforehand; what leaves Stash is measured only while the sheet is
     open; and where two songs with different pitches of their own follow without a gap, the shift may change a few hundredths of a second beside the join.
+28. **Find a better match** (`StashKit/Versions.swift`, `App/Player/BetterMatch.swift`): the first row of the player's menu for a song that streams. It lists the
+   versions that YouTube Music's songs and videos have, with how far each is from the song's length, a listen to each on `RecapMusic`'s own engine, and a
+   search. A pick plays in the song's place from where it is (`Player.play(version:of:)`), for as long as that queue; the library keeps its match.
 
 Later: the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole

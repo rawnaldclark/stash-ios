@@ -7,7 +7,9 @@ import FoundationNetworking
 public struct SoundFile: Equatable, Sendable {
     public let url: URL
     public let length: Int?
-    public init(url: URL, length: Int?) { self.url = url; self.length = length }
+    /// The video it is from.
+    public var video: String?
+    public init(url: URL, length: Int?, video: String? = nil) { self.url = url; self.length = length; self.video = video }
     /// YouTube's servers slow down a request for a whole file that doesn't say which bytes it wants.
     public var request: URLRequest {
         var r = URLRequest(url: url, timeoutInterval: 60)
@@ -116,16 +118,17 @@ public actor YouTubeSound {
     }
 
     /// The songs of a search, in YouTube's order. Signed out, each row is a section of its own.
-    static func songs(_ answer: JSON) -> [RemoteTrack] {
+    static func songs(_ answer: JSON, uploads: Bool = false) -> [RemoteTrack] {
         let tab = answer["contents"]?["tabbedSearchResultsRenderer"]?["tabs"]?.array?.first
         let shelves = tab?["tabRenderer"]?["content"]?["sectionListRenderer"]?["contents"]?.array ?? []
-        return shelves.flatMap { ($0["musicShelfRenderer"] ?? $0["itemSectionRenderer"])?["contents"]?.array ?? [] }.compactMap(song)
+        return shelves.flatMap { ($0["musicShelfRenderer"] ?? $0["itemSectionRenderer"])?["contents"]?.array ?? [] }.compactMap { song($0, uploads: uploads) }
     }
 
-    static func song(_ item: JSON) -> RemoteTrack? {
+    /// [uploads]: a listener's own upload counts too.
+    static func song(_ item: JSON, uploads: Bool = false) -> RemoteTrack? {
         guard var song = YouTubeMusicClient.track(item), isVideo(song.id), let row = item["musicResponsiveListItemRenderer"] else { return nil }
         let kinds = row.all(["musicVideoType"]).compactMap(\.text)
-        if kinds.contains(where: { $0.hasSuffix("_UGC") || $0.hasSuffix("_PODCAST_EPISODE") }) { return nil }
+        if kinds.contains(where: { !uploads && $0.hasSuffix("_UGC") || $0.hasSuffix("_PODCAST_EPISODE") }) { return nil }
         // Its second line: what it is, artists, album and length, with dots between.
         let runs = row["flexColumns"]?.array?.dropFirst().first?["musicResponsiveListItemFlexColumnRenderer"]?["text"]?["runs"]?.array ?? []
         var groups: [[JSON]] = [[]]
@@ -133,7 +136,7 @@ public actor YouTubeSound {
         func page(_ run: JSON) -> String { run["navigationEndpoint"]?["browseEndpoint"]?["browseId"]?.text ?? "" }
         func words(_ group: [JSON]) -> String { group.compactMap { $0["text"]?.string }.joined() }
         // Not every row carries its kind: a podcast says so in words, a listener's upload links to their channel.
-        if words(groups[0]) == "Episode" || runs.contains(where: { !$0.all(["pageType"]).filter { $0.text == "MUSIC_PAGE_TYPE_USER_CHANNEL" }.isEmpty }) { return nil }
+        if words(groups[0]) == "Episode" || !uploads && runs.contains(where: { !$0.all(["pageType"]).filter { $0.text == "MUSIC_PAGE_TYPE_USER_CHANNEL" }.isEmpty }) { return nil }
         if groups[0].count == 1, ["Song", "Video", "Music video"].contains(words(groups[0])) { groups.removeFirst() }
         let named = groups.first { $0.contains { page($0).hasPrefix("UC") || page($0).hasPrefix("MPLAUC") } } ?? groups.first ?? []
         song.artists = named.compactMap { $0["text"]?.text }.filter { !["&", ",", "x"].contains($0) }

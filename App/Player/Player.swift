@@ -70,6 +70,8 @@ final class Player {
     @ObservationIgnored private var pieceOf: (@MainActor (Track) async -> SongTuning?)?
     /// The place in the queue whose tuning is settled.
     @ObservationIgnored private var held: (id: UUID, own: SongTuning)?
+    /// Versions that the listener picked, by their song's place in the queue: they last as long as that queue.
+    private(set) var versions: [UUID: RemoteTrack] = [:]
     /// Told when a song's tuning is settled, and when the pitch it is brought to has changed.
     @ObservationIgnored var onTuned: () -> Void = {}
     /// Given the sound of a song that streams and that nobody has measured, as it comes in.
@@ -174,11 +176,11 @@ final class Player {
         let work: Task<StreamReader, any Error>
         var reader: StreamReader?
 
-        init(_ id: UUID, _ track: Track, _ streams: Streams) {
+        init(_ id: UUID, _ track: Track, _ version: RemoteTrack?, _ streams: Streams) {
             self.id = id
             self.track = track.id
             work = Task {
-                let reader = try await streams.open(track)
+                let reader = if let version { try await streams.open(version: version) } else { try await streams.open(track) }
                 try await reader.prepare()
                 return reader
             }
@@ -376,7 +378,7 @@ final class Player {
 
     /// A song that is about to begin, and that nobody has measured: a piece of it is read, and it waits for that a little (Android's START_WAIT_MS).
     private func settle() {
-        guard isTuned, let voice = sounding, held?.id != voice.id, !voice.isWaiting, let track = current.map(library.current) else { return }
+        guard isTuned, let voice = sounding, held?.id != voice.id, !voice.isWaiting, versions[voice.id] == nil, let track = current.map(library.current) else { return }
         voice.own = tuningOf?(track) ?? .unmeasured
         takePitch()
         guard voice.own == .unmeasured, track.isHere, let pieceOf else { return }
@@ -705,7 +707,7 @@ final class Player {
         } else if left < ready(25), let streams {
             if ahead?.id != next.id || ahead?.track != track.id {
                 dropAhead()
-                ahead = Ahead(next.id, track, streams)
+                ahead = Ahead(next.id, track, versions[next.id], streams)
             }
             guard left < ready(12), sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
             ahead = nil
@@ -731,7 +733,7 @@ final class Player {
             } else if left < crossfade + 25, let streams {
                 if ahead?.id != next.id || ahead?.track != track.id {
                     dropAhead()
-                    ahead = Ahead(next.id, track, streams)
+                    ahead = Ahead(next.id, track, versions[next.id], streams)
                 }
                 guard left < crossfade + 12, let reader = ahead?.reader else { return }
                 ahead = nil
@@ -824,7 +826,7 @@ final class Player {
             do {
                 guard let streams else { throw Streams.Refusal.offline }
                 let reader: StreamReader
-                if let ready = try? await found?.value { reader = ready } else { reader = try await streams.open(track) }
+                if let ready = try? await found?.value { reader = ready } else if let version = self?.versions[entry.id] { reader = try await streams.open(version: version) } else { reader = try await streams.open(track) }
                 guard let self, generation == self.generation else { return await reader.close() }
                 opening = nil
                 begin(entry.id, reader, at: seconds)
@@ -840,7 +842,7 @@ final class Player {
     private func begin(_ id: UUID, _ reader: StreamReader, at seconds: Double, after before: Task<Void, Never>? = nil) {
         let rate = reader.format.sampleRate, length = AVAudioFramePosition(reader.length), start = max(0, min(AVAudioFramePosition(seconds * rate), length - 1))
         let track = queue.entries.first { $0.id == id }.map { library.current($0.track) }
-        let voice = Voice(id, on: node, reader.format, track?.id ?? 0, gain: track.map(gain(of:)) ?? 1, own: track.map { own(of: $0, at: id) } ?? .unmeasured, start: start, length: length, nodeStart: 0, reader: reader)
+        let voice = Voice(id, on: node, reader.format, track?.id ?? 0, gain: track.map(gain(of:)) ?? 1, own: versions[id] == nil ? track.map { own(of: $0, at: id) } ?? .unmeasured : .unmeasured, start: start, length: length, nodeStart: 0, reader: reader)
         connect(voice.format)
         sounding = voice
         about = reader.about
@@ -849,6 +851,30 @@ final class Player {
         enough = Self.toStart
         feed(voice, after: before)
         publish()
+    }
+
+    /// The version that plays in place of the song that is on.
+    var version: RemoteTrack? { queue.current.flatMap { versions[$0.id] } }
+
+    /// Another version of the song that is on, in its place and from where it is; nil is the song's own again (Android's playOtherVersion). Where it can't
+    /// be had this throws, and the song goes on as it was. Returns the place in seconds, or nil when another song had come on by then.
+    func play(version: RemoteTrack?, of track: Int64) async throws -> Double? {
+        guard let entry = queue.current, entry.track.id == track, let streams else { return nil }
+        let reader = if let version { try await streams.open(version: version) } else { try await streams.open(entry.track) }
+        guard queue.current?.id == entry.id else {
+            await reader.close()
+            return nil
+        }
+        let place = min(now(), max(0, Double(reader.length) / reader.format.sampleRate - 1))
+        versions[entry.id] = version
+        // It may have been recorded in another tuning.
+        if held?.id == entry.id { held = nil }
+        dropAhead()
+        discard()
+        begin(entry.id, reader, at: place)
+        if isPlaying, wake() { isBuffering = true; startTicking() }
+        publish()
+        return place
     }
 
     /// The same stream from another place. Whatever was fetching for it stops first: only one may read at a time.
@@ -904,7 +930,7 @@ final class Player {
 
     private func give(_ buffer: AVAudioPCMBuffer, of voice: Voice, isLast: Bool) {
         voice.given += AVAudioFramePosition(buffer.frameLength)
-        if isTuned, voice.own == .unmeasured { onSound?(voice.track, buffer) }
+        if isTuned, voice.own == .unmeasured, versions[voice.id] == nil { onSound?(voice.track, buffer) }
         guard isLast else { return voice.node.scheduleBuffer(buffer, completionHandler: nil) }
         let generation = generation
         voice.node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in

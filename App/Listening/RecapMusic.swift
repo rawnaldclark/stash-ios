@@ -28,11 +28,15 @@ final class RecapMusic {
     /// The music is on its way out, and what played before comes back after it.
     private var comesBack = false
     private var observers: [NSObjectProtocol] = []
+    /// Where in a song of so many seconds it begins.
+    private let start: (Double) -> Double
+    /// Told when a song begins to sound, or that it can't be had.
+    var onBegin: (_ worked: Bool) -> Void = { _ in }
 
     private static let fadeSeconds = 0.4
 
-    init(library: Library, streams: Streams, player: Player) {
-        (self.library, self.streams, self.player) = (library, streams, player)
+    init(library: Library, streams: Streams, player: Player, from start: @escaping (Double) -> Double = { Recaps.start(in: $0) }) {
+        (self.library, self.streams, self.player, self.start) = (library, streams, player, start)
         engine.attach(node)
     }
 
@@ -97,17 +101,20 @@ final class RecapMusic {
         let round = round
         if track.isHere {
             guard let file = try? AVAudioFile(forReading: library.fileURL(library.current(track))), file.length > 0 else { return }
-            let rate = file.processingFormat.sampleRate, start = AVAudioFramePosition(Recaps.start(in: Double(file.length) / rate) * rate)
+            let rate = file.processingFormat.sampleRate, start = AVAudioFramePosition(self.start(Double(file.length) / rate) * rate)
             connect(file.processingFormat)
             node.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil, completionHandler: nil)
             return begins()
         }
-        guard let reader = try? await streams.taste(track) else { return }
+        guard let reader = try? await streams.taste(track) else {
+            if !Task.isCancelled { onBegin(false) }
+            return
+        }
         guard !Task.isCancelled, round == self.round else { return await reader.close() }
         self.reader = reader
         let rate = reader.format.sampleRate
         do {
-            try await reader.start(at: Int(Recaps.start(in: Double(reader.length) / rate) * rate))
+            try await reader.start(at: Int(start(Double(reader.length) / rate) * rate))
             connect(reader.format)
             while !Task.isCancelled, let next = try await reader.next(), round == self.round, !Task.isCancelled {
                 let seconds = Double(next.buffer.frameLength) / rate
@@ -117,7 +124,7 @@ final class RecapMusic {
                 while waiting > 8, round == self.round { try await Task.sleep(for: .milliseconds(400)) }
             }
             if !isReady, waiting > 0, round == self.round, !Task.isCancelled { begins() }
-        } catch {}
+        } catch { if !isReady, round == self.round, !Task.isCancelled { onBegin(false) } }
     }
 
     private func connect(_ format: AVAudioFormat) {
@@ -129,6 +136,7 @@ final class RecapMusic {
     private func begins() {
         node.volume = 0
         isReady = true
+        onBegin(true)
         if !isHeld { sound() }
     }
 

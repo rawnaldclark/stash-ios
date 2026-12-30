@@ -29,6 +29,7 @@ private struct PlayerFace: View {
     @Environment(PlayerButtons.self) private var buttons
     @Environment(Streams.self) private var streams
     @Environment(Tuner.self) private var tuner
+    @Environment(BetterMatch.self) private var match
     /// Where the square cover is: Full art grows from there, and back into it.
     @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
@@ -38,6 +39,7 @@ private struct PlayerFace: View {
     @State private var isSettingSpeed = UserDefaults.standard.string(forKey: "ask") == "speed"
     @State private var isShapingSound = UserDefaults.standard.string(forKey: "ask") == "sound"
     @State private var isChoosingQuality = UserDefaults.standard.string(forKey: "ask") == "quality"
+    @State private var isMatching = UserDefaults.standard.string(forKey: "ask") == "match"
     @State private var isPinning = UserDefaults.standard.string(forKey: "ask") == "buttons"
     /// The top bar's: how many buttons it has room for.
     @State private var width: CGFloat = 360
@@ -96,6 +98,7 @@ private struct PlayerFace: View {
             .sheet(isPresented: $isSettingSpeed) { SpeedSheet().followsAlbum(of: player).stashTheme() }
             .sheet(isPresented: $isShapingSound) { SoundSheet().followsAlbum(of: player).stashTheme() }
             .sheet(isPresented: $isChoosingQuality) { QualitySheet().followsAlbum(of: player).stashTheme() }
+            .sheet(isPresented: $isMatching) { BetterMatchSheet().followsAlbum(of: player).stashTheme() }
             .sheet(isPresented: $isPinning) { PlayerButtonsSheet(now: now, noRoom: bar.noRoom).followsAlbum(of: player).stashTheme() }
         }
     }
@@ -108,6 +111,8 @@ private struct PlayerFace: View {
 
     /// What isn't pinned, as far as the iPhone can do it.
     @ViewBuilder private func menu(_ track: Track, _ rows: [PlayerAction]) -> some View {
+        // Never a pinned button: it is for a song that is wrong, not for every one.
+        if match.isPossible(for: track) { Button("Find a better match", systemImage: "waveform.badge.magnifyingglass") { isMatching = true } }
         ForEach(rows) { action in
             switch action {
             case .radio: Button(stations.isTuning ? "Tuning radio" : stations.onAir != nil ? "Stop radio" : "Start radio", systemImage: action.icon) { act(.radio, on: track) }
