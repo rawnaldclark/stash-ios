@@ -122,20 +122,14 @@ private struct ShowsSessions: ViewModifier {
     @Environment(OnAir.self) private var onAir
     @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var scene
-    @State private var name = ""
 
     func body(content: Content) -> some View {
         @Bindable var sessions = sessions
         @Bindable var onAir = onAir
         content
+            .modifier(AsksForName())
+            .background { Color.clear.sheet(item: $onAir.recap) { RecapSheet(recap: $0).followsAlbum(of: player).stashTheme() } }
             .background { Color.clear.sheet(item: $onAir.parting) { PartingSheet(leaving: $0).followsAlbum(of: player).stashTheme() } }
-            // The first time ever that this phone tunes in.
-            .onChange(of: onAir.naming) { _, now in if now != nil { name = sessions.name } }
-            .alert("Tune in", isPresented: Binding { onAir.naming != nil } set: { if !$0 { onAir.naming = nil } }, presenting: onAir.naming) { station in
-                TextField("Show my name as", text: Binding { name } set: { name = String($0.prefix(40)) }).textInputAutocapitalization(.words)
-                Button("Cancel", role: .cancel) {}
-                Button("Tune in") { onAir.tuneIn(station, as: name) }
-            } message: { _ in Text("Everyone in a session sees your name.") }
             .background { Color.clear.sheet(item: $sessions.sheet) { SessionSheets(sheet: $0).followsAlbum(of: player).stashTheme() } }
             .background { Color.clear.fullScreenCover(item: $sessions.joining) { JoinPage(invite: $0).followsAlbum(of: player).stashTheme() } }
             .onChange(of: sessions.wantsPlayer) { _, now in if now { (playerOpen, sessions.wantsPlayer) = (true, false) } }
@@ -143,6 +137,25 @@ private struct ShowsSessions: ViewModifier {
             // Whoever comes back to the player finds the room closed.
             .onChange(of: playerOpen) { _, now in if !now { sessions.isUp = false } }
             .onChange(of: scene, initial: true) { _, now in sessions.session.isThere = now != .background }
+    }
+}
+
+/// The first time ever that this phone tunes in.
+private struct AsksForName: ViewModifier {
+    @Environment(OnAir.self) private var onAir
+    @Environment(Sessions.self) private var sessions
+    @State private var name = ""
+    private var isAsking: Binding<Bool> { Binding { onAir.naming != nil } set: { if !$0 { onAir.naming = nil } } }
+    private var words: Binding<String> { Binding { name } set: { name = String($0.prefix(40)) } }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: onAir.naming) { _, now in if now != nil { name = sessions.name } }
+            .alert("Tune in", isPresented: isAsking, presenting: onAir.naming) { station in
+                TextField("Show my name as", text: words).textInputAutocapitalization(.words)
+                Button("Cancel", role: .cancel) {}
+                Button("Tune in") { onAir.tuneIn(station, as: name) }
+            } message: { _ in Text("Everyone in a session sees your name.") }
     }
 }
 

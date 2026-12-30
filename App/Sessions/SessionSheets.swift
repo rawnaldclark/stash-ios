@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What a session opens over the app, one at a time.
 enum SessionSheet: String, Identifiable {
-    case start, goLive, invite, add, guests, requests, everyone, upNext, song, about
+    case start, goLive, invite, add, guests, requests, deck, all, everyone, upNext, song, about
     var id: Self { self }
 }
 
@@ -23,6 +23,8 @@ struct SessionSheets: View {
                 case .add: AddSongSheet(room: room)
                 case .guests: GuestSongsSheet(room: room)
                 case .requests: RequestsSheet(room: room)
+                case .deck: if let decks = room.decksLook { DeckSheet(decks: decks) }
+                case .all: AllSheet(room: room)
                 case .everyone: EveryoneSheet(room: room)
                 case .upNext: RoomQueueSheet(room: room)
                 case .song: SongCard()
@@ -264,6 +266,13 @@ private struct RequestsSheet: View {
                         }
                     }
                     .tint(album.accent).padding(.horizontal, 14).padding(.vertical, 10).glassCard().padding(.top, 4)
+                    Toggle(isOn: Binding { room.decks != nil } set: { sessions.session.openDecks($0) }) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Open the decks").stashFont(.bodyStrong)
+                            Text("Up to 4 listeners take turns, one song each").stashFont(.bodySmall).foregroundStyle(quiet)
+                        }
+                    }
+                    .tint(album.accent).padding(.horizontal, 14).padding(.vertical, 10).glassCard()
                 }
                 if room.requests.isEmpty { Text(takesAll ? "Nothing is waiting." : "Nobody has asked for a song yet.").stashFont(.body).foregroundStyle(quiet).padding(.top, 4) }
                 ForEach(room.requests) { wish in
@@ -459,7 +468,7 @@ private struct AddSongSheet: View {
                     ForEach(found) { track in
                         HStack(spacing: 12) {
                             SongText(track: track, isCurrent: false)
-                            SmallButton(title: ask.verb) { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(ask.verb) \(track.title)")
+                            SmallButton(title: LocalizedStringKey(ask.verb)) { sessions.session.add([track], isNext: false) }.accessibilityLabel("\(ask.verb) \(track.title)")
                         }
                     }
                 }
@@ -526,6 +535,12 @@ private struct EveryoneSheet: View {
                     opened = nil
                 }
             } else { Text("3 co-hosts already").stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)) }
+            if room.isOnDecks(member.id) {
+                SmallButton(title: "Off the decks", isStrong: false) {
+                    sessions.session.takeOffDecks(member.id)
+                    opened = nil
+                }
+            }
             SmallButton(title: "Boot", isStrong: false) { booted = member }
         }
     }

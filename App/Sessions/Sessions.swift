@@ -9,6 +9,8 @@ final class Sessions {
     var now: RoomNow? { stage.now }
     var isConnecting: Bool { if case .connecting = stage { true } else { false } }
     private(set) var feed = RoomFeed()
+    /// Everything since this phone came in, for whoever hosts.
+    private(set) var log = RoomLog()
     /// Faces that rise over the cover now.
     private(set) var rising: [Rising] = []
     struct Rising: Identifiable, Equatable { let id: Int, face: String, from: String }
@@ -56,13 +58,17 @@ final class Sessions {
 
     @ObservationIgnored let session: RoomSession
     @ObservationIgnored let site: RoomSite
+    @ObservationIgnored private let shelf: RoomShelf
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let player: Player
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var risen = 0
     /// The session this phone is in now, or nil; and one that the listener leaves by themselves.
     @ObservationIgnored var onRoom: (RoomNow?) -> Void = { _ in }
+    /// The same, for everything that changes in it.
+    @ObservationIgnored var onNow: (RoomNow?) -> Void = { _ in }
     @ObservationIgnored var onLeave: (RoomNow) -> Void = { _ in }
+    @ObservationIgnored var onKept: () -> Void = {}
     /// A station was listened to long enough to vote on it.
     @ObservationIgnored var onListened: (String) -> Void = { _ in }
     /// This phone is starting one: its invite opens with it, since friends are the next step.
@@ -78,24 +84,32 @@ final class Sessions {
         needs.guestsAdd = { defaults.object(forKey: "sessionGuestsAdd") as? Bool ?? true }
         needs.takesAll = { defaults.bool(forKey: "sessionTakesAll") }
         needs.playsRadioAfter = { stations.followsQueue && stations.isPossible }
-        let heard = Heard()
+        let heard = Heard(), shelf = RoomShelf(library: library, stations: stations)
+        self.shelf = shelf
         if let community {
             needs.key = { await community.kit?.listenerKey() }
             needs.room = { try? await community.kit?.station($0).live?.room }
             needs.listened = { station, ms in if await community.kit?.listened(to: station, ms: ms) == true { heard.tell(station) } }
         }
         let seat = RoomSeat(player)
-        session = RoomSession(player: seat, catalog: RoomShelf(library: library, stations: stations), site: site, clock: clock, dial: dial, needs: needs)
+        session = RoomSession(player: seat, catalog: shelf, site: site, clock: clock, dial: dial, needs: needs)
         seat.session = session
         heard.tell = { [weak self] in self?.onListened($0) }
         session.onStage = { [weak self] in self?.takes($0) }
         session.onWords = { [weak self] words in if self?.sheet == .start || self?.sheet == .goLive { self?.trouble = words } else { self?.library.message = words } }
-        session.onDeed = { [weak self] deed in self?.adds(self?.now?.isPrivate == false && deed.kind == .joined ? .joined : .did(deed), of: deed.member, deed.name) }
+        session.onDeed = { [weak self] deed in
+            self?.adds(self?.now?.isPrivate == false && deed.kind == .joined ? .joined : .did(deed), of: deed.member, deed.name)
+            if deed.kind == .joined { self?.logs(.joined, deed.member, deed.name) }
+        }
         session.onReaction = { [weak self] from, face in
             self?.rises(face, from)
             self?.adds(.reacted(face), of: from)
+            self?.logs(.face(face), from)
         }
-        session.onPhrase = { [weak self] from, phrase in self?.adds(.said(phrase), of: from) }
+        session.onPhrase = { [weak self] from, phrase in
+            self?.adds(.said(phrase), of: from)
+            self?.logs(.phrase(phrase), from)
+        }
         session.onOffDecks = { [weak self] in self?.adds(.offDecks, of: $0) }
     }
 
@@ -109,10 +123,15 @@ final class Sessions {
 
     private func takes(_ new: RoomStage) {
         let isOther = new.now?.code != now?.code
-        if isOther { (feed, rising, isUp, asks) = (RoomFeed(), [], false, nil) }
+        if isOther { (feed, log, rising, isUp, asks) = (RoomFeed(), RoomLog(), [], false, nil) }
         if let crowd = new.now?.crowd, crowd.isFavorite, now?.crowd?.isFavorite != true || now?.crowd?.song != crowd.song, let title = new.now?.song?.song.title { feed.add(.favorite(title), at: Self.time) }
+        if !isOther, let old = now, let new = new.now {
+            let known = Set((old.requests + old.suggestions).map(\.id))
+            for wish in new.requests + new.suggestions where !known.contains(wish.id) { log.add(.asked("\(wish.song.title) · \(wish.song.artist)"), of: wish.from, name: new.name(of: wish.from), at: Self.time) }
+        }
         if new.now?.air?.isLastSong == true, now?.air?.isLastSong == false { feed.add(.lastSong, at: Self.time) }
         stage = new
+        onNow(new.now)
         guard isOther else { return }
         onRoom(new.now)
         // Nothing stays open from one session to the next.
@@ -128,6 +147,9 @@ final class Sessions {
     }
     private static var time: Double { ProcessInfo.processInfo.systemUptime }
     private func adds(_ event: RoomFeed.Event, of member: String?, _ name: String? = nil) { feed.add(event, of: member, name: name ?? now?.name(of: member), at: Self.time) }
+    private func logs(_ kind: RoomLog.Kind, _ member: String, _ name: String? = nil) { log.add(kind, of: member, name: name ?? now?.name(of: member), at: Self.time) }
+    var energy: Int { log.energy(at: Self.time, without: now?.me) }
+    func minutes(since line: RoomLog.Line) -> Int { max(0, Int((Self.time - line.at) / 60)) }
     /// The newest thing in the room, while it is one.
     var newest: RoomFeed.Line? { feed.newest(at: Self.time) }
     func minutes(since line: RoomFeed.Line) -> Int { max(0, Int((Self.time - line.at) / 60)) }
@@ -176,6 +198,14 @@ final class Sessions {
     }
     /// Why the listener's station isn't on the air, for the sheet that is open for it.
     func says(_ words: String?) { trouble = words }
+    /// A turn on the decks, with this song.
+    func pick(_ track: Track) async { if let song = await shelf.song(for: track) { session.pick(song) } }
+    /// The listener kept the song that plays: the room counts it.
+    func kept() {
+        guard now?.air != nil else { return }
+        session.keptSong()
+        onKept()
+    }
     /// A station's session.
     func tuneIn(_ code: String, station: String) async -> Bool {
         if now?.code == code { return true }

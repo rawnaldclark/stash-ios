@@ -34,6 +34,10 @@ final class OnAir {
     /// The station of the session just left, while it's asked how it was.
     var parting: Leaving?
     struct Leaving: Identifiable, Equatable { let id: String, name: String }
+    /// A session that just ended around this phone, or one that is looked at again.
+    var recap: SessionRecap?
+    /// Those of the last week, the newest first.
+    private(set) var recaps: [SessionRecap] = []
     private(set) var now = Date()
 
     @ObservationIgnored private let community: CommunityModel
@@ -49,13 +53,20 @@ final class OnAir {
     /// When this phone went into the session it is in, and the one that was asked about last.
     @ObservationIgnored private var entered = Date.distantPast
     @ObservationIgnored private var asked: String?
+    @ObservationIgnored private var tally: SessionTally?
+    /// The listener goes by themselves: a recap isn't pushed at them.
+    @ObservationIgnored private var isLeaving = false
+    @ObservationIgnored private var followersBefore: Task<Int?, Never>?
 
     static let onHome = 10, onPage = 50, patience = 120.0
 
     init(community: CommunityModel, sessions: Sessions, library: Library, layout: HomeLayout, defaults: UserDefaults = .standard) {
         (self.community, self.sessions, self.library, self.layout, self.defaults) = (community, sessions, library, layout, defaults)
+        recaps = SessionRecap.current(defaults.data(forKey: Self.stored).flatMap { try? JSONDecoder().decode([SessionRecap].self, from: $0) } ?? [])
         community.onOff = { [weak self] in self?.forget() }
         sessions.onRoom = { [weak self] in self?.went(into: $0) }
+        sessions.onNow = { [weak self] in self?.counts($0) }
+        sessions.onKept = { [weak self] in self?.tally?.keep() }
         sessions.onLeave = { [weak self] in self?.left($0) }
         sessions.onListened = { [weak self] station in self?.change(station) { $0.heard() } }
     }
@@ -159,13 +170,60 @@ final class OnAir {
     private func went(into room: RoomNow?) {
         guard let station = room?.air?.station else { return }
         entered = Date()
-        Task { try? await open(station) }
+        lastStation = nil
+        Task {
+            try? await open(station)
+            if let read = opened[station] { lastStation = (station, read.name) }
+        }
     }
+    /// What its recap calls it.
+    @ObservationIgnored private var lastStation: (id: String, name: String)?
     /// Whoever listened long enough to vote is asked once.
     private func left(_ room: RoomNow) {
+        isLeaving = true
         guard !room.isHost, let station = here, !station.isMine, Date().timeIntervalSince(entered) >= Self.patience, asked != room.code else { return }
         asked = room.code
         parting = Leaving(id: station.id, name: station.name)
+    }
+
+    // MARK: What a session was
+
+    private static let stored = "sessionRecaps"
+
+    private func counts(_ room: RoomNow?) {
+        let now = Date()
+        if let room, tally?.isOf(room) == true { return tally!.take(room, at: now) }
+        finish(at: now)
+        isLeaving = false
+        guard let room, let new = SessionTally(room, at: now) else { return }
+        tally = new
+        // How many follow the listener's station before and after.
+        followersBefore = room.isHost ? Task { [community] in try? await community.kit?.myStation()?.followers } : nil
+    }
+    private func finish(at now: Date) {
+        guard var done = tally else { return }
+        tally = nil
+        let before = followersBefore, hasLeft = isLeaving, name = lastStation?.name
+        followersBefore = nil
+        guard var recap = done.finish(at: now, hasEnded: !hasLeft, name: name) else { return }
+        keep(recap)
+        Task {
+            if recap.wasHost {
+                if let was = await before?.value, let after = try? await community.kit?.myStation()?.followers { recap.newFollowers = max(0, after - was) }
+            } else if let next = try? await community.kit?.station(recap.station).next?.start, next > recap.endedAt { recap.nextOn = next }
+            keep(recap)
+            if self.recap?.id == recap.id { self.recap = recap }
+        }
+        guard !hasLeft else { return }
+        Task {
+            // Whatever the room had open goes first.
+            try? await Task.sleep(for: .milliseconds(700))
+            if sessions.now == nil { self.recap = recap }
+        }
+    }
+    private func keep(_ recap: SessionRecap) {
+        recaps = recap.added(to: recaps)
+        defaults.set(try? JSONEncoder().encode(recaps), forKey: Self.stored)
     }
 
     // MARK: Following and voting

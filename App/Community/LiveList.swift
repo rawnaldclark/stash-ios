@@ -4,7 +4,7 @@ import SwiftUI
 /// Who is on the air, for Community's Live list (Android's LiveList): those the listener follows, everyone else, then the stations that rest and those that are on later today.
 struct LiveList: View {
     let open: (CommunityPlace) -> Void
-    @Environment(OnAir.self) private var onAir
+    @Environment(OnAir.self) fileprivate var onAir
 
     var body: some View {
         if onAir.isOn == false { card("icloud.slash", "Sessions isn't available right now", "Check back later.") } else if let live = onAir.live {
@@ -42,9 +42,26 @@ struct LiveList: View {
                 StationRow(station: station, words: station.nextWords(now: onAir.now).map { "Next on the air: \($0)" } ?? "Off air") { open(.station(station.id)) }
             }
         }
+        if !onAir.recaps.isEmpty { recent }
         if !soon.isEmpty {
             LiveHeading(title: "Upcoming")
             ForEach(soon) { station in StationRow(station: station, words: station.nextWords(now: onAir.now).map { "On at \($0)" } ?? "") { open(.station(station.id)) } }
+        }
+    }
+}
+
+extension LiveList {
+    /// What was, for a week.
+    fileprivate var recent: some View {
+        VStack(spacing: 0) {
+            LiveHeading(title: "Recent")
+            ForEach(onAir.recaps) { recap in
+                Button { onAir.recap = recap } label: {
+                    SentenceLabel(pieces: [.init(text: recap.name, isName: true)], line: "\(counted(recap.songs, "song", "songs")) · \(CommunityAge.words(recap.endedAt, now: onAir.now))") { EmptyView() }
+                        .padding(.leading, 20).padding(.trailing, 16).padding(.vertical, 8)
+                }
+                .buttonStyle(Pressed())
+            }
         }
     }
 }

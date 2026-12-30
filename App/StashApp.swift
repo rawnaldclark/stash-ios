@@ -180,6 +180,11 @@ struct StashApp: App {
         let sessions = Sessions.built(library, player, stations, community)
         #endif
         _sessions = State(initialValue: sessions)
+        let hearted = library.onHeart
+        library.onHeart = { [weak player] track, isOn in
+            hearted(track, isOn)
+            if isOn, track.id == player?.current?.id { sessions.kept() }
+        }
         _onAir = State(initialValue: OnAir(community: community, sessions: sessions, library: library, layout: layout))
         community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
@@ -408,7 +413,7 @@ struct StashApp: App {
                     await DebugLaunch.heard(library, listening, sync)
                     await DebugLaunch.backUp(autoBackups)
                     await DebugLaunch.shareMix(sharing, sync, toYouTube)
-                    await PretendRoom.show(sessions)
+                    await PretendRoom.show(sessions, onAir)
                     // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
