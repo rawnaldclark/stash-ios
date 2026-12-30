@@ -30,8 +30,12 @@ final class PlayerButtonsTests: XCTestCase {
         XCTAssertEqual(now.reason(.album), "This song names no album")
         XCTAssertNil(now.reason(.queue))
         // All of it can still be pinned and unpinned, but for a radio that there isn't.
-        XCTAssertEqual(PlayerBar.choices([], now), PlayerAction.allCases.filter { $0 != .radio })
+        XCTAssertEqual(PlayerBar.choices([], now), PlayerAction.allCases.filter { $0 != .radio && $0 != .post })
+        XCTAssertEqual(PlayerBar.choices(usual, now), PlayerAction.allCases.filter { $0 != .post })
+        XCTAssertEqual(now.reason(.post), "Community is turned off")
+        now.hasCommunity = true
         XCTAssertEqual(PlayerBar.choices(usual, now), PlayerAction.allCases)
+        XCTAssertEqual(PlayerBar([], now, width: 361).menu, [.lyrics, .queue, .save, .share, .post, .speed, .sound, .download])
     }
 
     func testASongOnThisPhoneIsNotOfferedForDownload() {

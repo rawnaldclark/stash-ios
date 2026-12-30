@@ -9,8 +9,8 @@ struct FrontRow<Header: View>: View {
     /// What the cover also stands behind, above its own height: the status bar on a page of its own.
     var above: CGFloat = 0
     let open: (CommunityPost) -> Void
-    /// Where few wait, a last row to post something; nil for none.
-    var post: (() -> Void)?
+    /// Where few wait, a last row to post something.
+    let post: () -> Void
     @ViewBuilder let header: Header
     @Environment(CommunityModel.self) private var community
     @Environment(\.palette) private var palette
@@ -120,7 +120,7 @@ struct FrontRow<Header: View>: View {
             VStack(spacing: 0) {
                 ForEach(next) { one in
                     Button { touched { bring(one) } } label: {
-                        SentenceLabel(pieces: one.sentence, line: one.line) { PostCover(post: one, side: 46, isMosaic: false) }.frame(height: row)
+                        SentenceLabel(pieces: one.sentence, line: one.line) { PostCover(covers: one.covers, side: 46, isMosaic: false) }.frame(height: row)
                     }
                     .buttonStyle(Pressed())
                     .accessibilityHint("Bring to the front")
@@ -128,7 +128,7 @@ struct FrontRow<Header: View>: View {
             }
             .offset(y: slide * row)
             .clipped()
-            if let post, next.count < Self.waiting {
+            if next.count < Self.waiting {
                 Button { touched(post) } label: {
                     SentenceLabel(pieces: [.init(text: "Post something", isName: true)], line: "A song or one of your playlists") {
                         Image(systemName: "plus").font(.system(size: 18, weight: .medium)).frame(width: 46, height: 46).background(Color(palette.text).opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
@@ -195,7 +195,7 @@ struct SentenceLabel<Lead: View>: View {
 
 /// Its cover, or four of them.
 struct PostCover: View {
-    let post: CommunityPost
+    let covers: [String]
     let side: CGFloat
     var isMosaic = true
     @Environment(\.palette) private var palette
@@ -204,11 +204,11 @@ struct PostCover: View {
         ZStack {
             Color(palette.elevated)
             Image(systemName: "music.note").font(.system(size: side * 0.4)).foregroundStyle(Color(palette.textTertiary))
-            if isMosaic, post.covers.count >= 4 {
+            if isMosaic, covers.count >= 4 {
                 VStack(spacing: 0) {
-                    ForEach([0, 2], id: \.self) { n in HStack(spacing: 0) { ForEach(post.covers[n..<n + 2], id: \.self) { RemoteCover(url: $0, corner: 0, size: side / 2) } } }
+                    ForEach([0, 2], id: \.self) { n in HStack(spacing: 0) { ForEach(covers[n..<n + 2], id: \.self) { RemoteCover(url: $0, corner: 0, size: side / 2) } } }
                 }
-            } else if let first = post.covers.first { RemoteCover(url: first, corner: 0, size: side) }
+            } else if let first = covers.first { RemoteCover(url: first, corner: 0, size: side) }
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -327,13 +327,13 @@ struct CommunityCard: View {
         .glassCard()
     }
 
-    static func failed(retry: @escaping () -> Void) -> CommunityCard {
-        CommunityCard(icon: "icloud.slash", title: "Couldn't load Community", words: "Check your connection and try again.", action: "Retry", act: retry)
+    static func failed(retry: @escaping () -> Void, post: (() -> Void)? = nil) -> CommunityCard {
+        CommunityCard(icon: "icloud.slash", title: "Couldn't load Community", words: "Check your connection and try again.", action: "Retry", act: retry, other: post == nil ? nil : "Share something", otherAct: post ?? {})
     }
     /// [list]: nil on Home.
-    static func empty(_ list: CommunityList?, post: (() -> Void)?) -> CommunityCard {
-        list == .yours ? CommunityCard(icon: "music.note.list", title: "You have no posts up", words: "A post stays up for 90 days.", action: post == nil ? nil : "Share something", act: post ?? {})
-            : CommunityCard(icon: "bubble.left.and.bubble.right", title: list == .new ? "Nothing new yet" : "Nothing posted this week yet", words: "Share a song or playlist you love.", action: post == nil ? nil : "Be the first", act: post ?? {})
+    static func empty(_ list: CommunityList?, post: @escaping () -> Void) -> CommunityCard {
+        list == .yours ? CommunityCard(icon: "music.note.list", title: "You have no posts up", words: "A post stays up for 90 days.", action: "Share something", act: post)
+            : CommunityCard(icon: "bubble.left.and.bubble.right", title: list == .new ? "Nothing new yet" : "Nothing posted this week yet", words: "Share a song or playlist you love.", action: "Be the first", act: post)
     }
 }
 
