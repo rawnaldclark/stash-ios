@@ -43,7 +43,7 @@ public struct PlaylistFile: Equatable, Sendable {
             return .link(link)
         }
         let name = file.name(in: name)
-        return .songs(FoundLink(kind: .playlist, name: name, by: "From a file", service: "", songs: file.songs, isPartial: file.isCut, files: "file", ref: ref(name)))
+        return .songs(FoundLink(kind: .playlist, name: name, by: "From a file", service: "", songs: file.songs, isPartial: file.isCut, files: FoundLink.fileSongs, ref: ref(name)))
     }
 
     init(_ bytes: [UInt8], name: String?, isCut: Bool = false) {
@@ -429,7 +429,7 @@ enum SheetPlaylist {
 }
 
 /// A playlist as a text file, a song a line, "Artist - Title" (Android's PlaylistTextExport, issue #1111): the list that is read back above, and the one converters take.
-public enum PlaylistText {
+public enum PlaylistExport {
     /// A song with no artist is its title alone, and one with no title is left out.
     public static func of(_ songs: [Track]) -> String { songs.compactMap(line).map { $0 + "\n" }.joined() }
 

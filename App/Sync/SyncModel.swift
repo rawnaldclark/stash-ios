@@ -178,6 +178,19 @@ final class SyncModel {
     func rename(_ playlist: Playlist, to name: String) async -> Bool { await changeOwn { try await $0.rename(playlist.id, to: name) } != nil }
     func remove(_ playlist: Playlist) async -> Bool { await changeOwn { try await $0.removePlaylist(playlist.id) } != nil }
 
+    /// Moves a song in a playlist, whose order is the listener's own from then on. False when that didn't work.
+    func move(_ song: SyncedSong, in playlist: Playlist, before next: SyncedSong?, after last: SyncedSong?) async -> Bool {
+        guard (try? await syncer?.move(song.id, in: playlist.id, before: next?.id, after: last?.id)) == true else { return false }
+        await load()
+        return true
+    }
+    /// Back to the order that [playlist] came in.
+    func forgetOrder(of playlist: Playlist) async -> Bool {
+        guard let syncer, (try? await syncer.forgetOrder(of: playlist.id)) != nil else { return false }
+        await load()
+        return true
+    }
+
     /// The playlist that this link became before.
     func playlist(of link: FoundLink) async -> Playlist? { (try? await syncer?.playlist(of: link)).flatMap { id in own.first { $0.id == id } } }
     /// Brings what a link has into the library, and keeps it on this phone when [keeps]. Nil when that didn't work.

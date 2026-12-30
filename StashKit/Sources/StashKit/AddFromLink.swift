@@ -78,7 +78,9 @@ extension LibraryStore {
 }
 
 extension FoundLink {
-    var isFile: Bool { files == "file" }
+    /// Not "file", which is what an audio file on this phone is filed under.
+    static let fileSongs = "list"
+    var isFile: Bool { files == Self.fileSongs }
 
     /// A file may know a song's Spotify track. Then it is that service's song, here as everywhere.
     func filed(_ song: RemoteTrack) -> (service: String, song: RemoteTrack) {

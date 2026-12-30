@@ -7,7 +7,7 @@ struct SaveAsText: View {
     let songs: () -> [Track]
 
     var body: some View {
-        Button("Save as text file", systemImage: "doc.text") { text = TextFile(PlaylistText.of(songs())) }
+        Button("Save as text file", systemImage: "doc.text") { text = TextFile(PlaylistExport.of(songs())) }
     }
 }
 
@@ -17,7 +17,7 @@ private struct SavesText: ViewModifier {
     @Environment(Library.self) private var library
 
     func body(content: Content) -> some View {
-        content.fileExporter(isPresented: Binding { text != nil } set: { if !$0 { text = nil } }, document: text, contentType: .plainText, defaultFilename: PlaylistText.fileName(name)) { result in
+        content.fileExporter(isPresented: Binding { text != nil } set: { if !$0 { text = nil } }, document: text, contentType: .plainText, defaultFilename: PlaylistExport.fileName(name)) { result in
             switch result {
             case .success: library.message = "Saved to a text file."
             case .failure: library.message = "Couldn't save the file."

@@ -236,7 +236,7 @@ final class PlaylistFileTests: XCTestCase {
             return try PlaylistFile.open(file)
         }
         XCTAssertEqual(try open(Array("Radiohead - Creep\n".utf8), "road_trip (1).txt"),
-                       .songs(FoundLink(kind: .playlist, name: "Road trip", by: "From a file", service: "", songs: [song("Creep", "Radiohead")], files: "file", ref: "link:file:road trip")))
+                       .songs(FoundLink(kind: .playlist, name: "Road trip", by: "From a file", service: "", songs: [song("Creep", "Radiohead")], files: "list", ref: "link:file:road trip")))
         for media: [UInt8] in [Array("ID3\u{4}\0".utf8), [0, 0, 0, 0x20] + Array("ftypisom".utf8), Array("RIFF$\0\0\0WAVE".utf8), Array("OggS\0".utf8), Array("fLaC\0".utf8), Array("%PDF-1.7".utf8), [0x50, 0x4B, 3, 4],
                                [0x89, 0x50, 0x4E, 0x47, 13, 10], [0xFF, 0xD8, 0xFF, 0xE0]] {
             XCTAssertThrowsError(try open(media, "x.m3u")) { XCTAssertEqual($0 as? LinkTrouble, .fileSaysNothing) }
@@ -301,7 +301,7 @@ final class PlaylistFileTests: XCTestCase {
         let store = try LibraryStore(path: ":memory:"), day = Date(timeIntervalSince1970: 1_798_000_000)
         guard case .songs(let found) = try PlaylistFile.found(read("Track URI,Track Name,Artist Name(s)\nspotify:track:0DiWol3AO6WpXZgp0goxAV,One More Time,Daft Punk\n,Creep,Radiohead\n", nil), in: "a.csv") else { return XCTFail() }
         XCTAssertEqual(try store.add(found, at: day).songs, 2)
-        XCTAssertEqual(try store.db.query("SELECT service || ' ' || ref FROM songs ORDER BY id") { $0.text(0) }, ["spotify 0DiWol3AO6WpXZgp0goxAV", "file radiohead|creep"])
+        XCTAssertEqual(try store.db.query("SELECT service || ' ' || ref FROM songs ORDER BY id") { $0.text(0) }, ["spotify 0DiWol3AO6WpXZgp0goxAV", "list radiohead|creep"])
     }
 
     // MARK: Saving one as text
@@ -309,16 +309,16 @@ final class PlaylistFileTests: XCTestCase {
     private func track(_ artist: String, _ title: String) -> Track { Track(id: 1, title: title, artist: artist, album: "", durationMs: 0, fileName: "", addedAt: Date()) }
 
     func testTheTextOfAPlaylist() {
-        XCTAssertEqual(PlaylistText.of([track("Radiohead", "Paranoid Android"), track("Daft Punk, Pharrell Williams", "Get Lucky - Radio Edit")]), "Radiohead - Paranoid Android\nDaft Punk, Pharrell Williams - Get Lucky - Radio Edit\n")
-        XCTAssertEqual(PlaylistText.of([track("The\tBand ", "Up on\r\nCripple   Creek"), track("", "Voice memo"), track("Someone", "  ")]), "The Band - Up on Cripple Creek\nVoice memo\n")
-        XCTAssertEqual(PlaylistText.of([]), "")
-        XCTAssertEqual(["Road trip", "AC/DC: best of *live*?", "  ...  ", "", String(repeating: "x", count: 300)].map(PlaylistText.fileName),
+        XCTAssertEqual(PlaylistExport.of([track("Radiohead", "Paranoid Android"), track("Daft Punk, Pharrell Williams", "Get Lucky - Radio Edit")]), "Radiohead - Paranoid Android\nDaft Punk, Pharrell Williams - Get Lucky - Radio Edit\n")
+        XCTAssertEqual(PlaylistExport.of([track("The\tBand ", "Up on\r\nCripple   Creek"), track("", "Voice memo"), track("Someone", "  ")]), "The Band - Up on Cripple Creek\nVoice memo\n")
+        XCTAssertEqual(PlaylistExport.of([]), "")
+        XCTAssertEqual(["Road trip", "AC/DC: best of *live*?", "  ...  ", "", String(repeating: "x", count: 300)].map(PlaylistExport.fileName),
                        ["Road trip.txt", "AC DC best of live.txt", "Playlist.txt", "Playlist.txt", String(repeating: "x", count: 100) + ".txt"])
     }
 
     func testStashReadsItsOwnBack() {
         let songs = [("Radiohead", "Paranoid Android"), ("Daft Punk", "Digital Love - 2001 Remaster"), ("Earth, Wind & Fire", "September"), ("10cc", "I'm Not in Love"), ("Земфира", "Хочешь?")]
-        let file = read(PlaylistText.of(songs.map { track($0.0, $0.1) }), PlaylistText.fileName("Road trip"))
+        let file = read(PlaylistExport.of(songs.map { track($0.0, $0.1) }), PlaylistExport.fileName("Road trip"))
         XCTAssertEqual(file.format, .text)
         XCTAssertEqual(file.songs, songs.map { song($0.1, $0.0) })
     }
