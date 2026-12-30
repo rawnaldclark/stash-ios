@@ -349,6 +349,7 @@ struct FoundSongRow: View {
             }
             StartRadioButton { .song(song) }
             SaveButton { sync.saving = library.file([song]).first }
+            PageButtons(song: PageSong(song)) { library.file([song]).first }
         }
     }
 

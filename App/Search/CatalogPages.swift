@@ -34,7 +34,7 @@ private struct Fetched<Page: Sendable, Content: View>: View {
             }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task(id: tries) {
             guard page == nil else { return }
             do { page = try await fetch() } catch { if !Task.isCancelled { problem = Search.words(for: error) } }
@@ -64,6 +64,7 @@ struct AlbumView: View {
                     }
                 }
                 .stashList()
+                .environment(\.pageAbout, .album)
             }
         }
         .navigationDestination(item: $next) { $0.page }
@@ -159,6 +160,7 @@ struct ArtistView: View {
                     }
                 }
                 .stashList()
+                .environment(\.pageAbout, .artist(page.artist.name))
             }
         }
         .navigationDestination(item: $next) { $0.page }

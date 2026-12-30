@@ -39,7 +39,7 @@ struct ChoosePage: View {
         }
         .background(alignment: .top) { AmbientBackdrop(arts: all.compactMap(\.artURL), height: 400) }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
     }
 
@@ -264,7 +264,7 @@ struct PlaylistPage: View {
             .stashList()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .managesOwn(now, $asked) { dismiss() }
         .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0)) {
             songs = await sync.songs(in: now.id)

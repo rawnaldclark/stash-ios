@@ -44,7 +44,7 @@ struct ListeningPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .listeningPlaces($place)
         .task { await listening.findGenres() }
         .task(id: Asked(span: span, changes: listening.changes)) {

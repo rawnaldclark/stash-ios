@@ -125,11 +125,11 @@ struct SongRow: View {
         }
         StartRadioButton { .song(track) }
         SaveButton { sync.saving = track }
+        if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
+        PageButtons(song: PageSong(track.title, by: track.artist, album: track.album)) { track }
         if let take { TakeButton(action: take) }
         if let forget { ForgetButton(action: forget) }
-        if let song = track.stream?.id {
-            Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) }
-        } else { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
+        if track.isHere { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
     }
 }
 

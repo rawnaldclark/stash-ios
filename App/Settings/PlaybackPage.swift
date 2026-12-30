@@ -48,6 +48,6 @@ struct PlaybackPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
     }
 }

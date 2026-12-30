@@ -29,7 +29,7 @@ struct DownloadsPage: View {
                 .overlay { if isEmpty { nothing } }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .onAppear { downloads.refresh() }
         .alert("Clear queue?", isPresented: $clearing) {
             Button("Keep", role: .cancel) {}

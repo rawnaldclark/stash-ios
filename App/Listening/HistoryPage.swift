@@ -165,7 +165,7 @@ struct HistoryPage: View {
             }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task(id: query) {
             guard let list else {
                 let new = HistoryList(listening)

@@ -55,9 +55,10 @@ struct GroupPage: View {
                 }
             }
             .stashList()
+            .environment(\.pageAbout, group.artist == nil ? .artist(group.name) : .album)
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .onChange(of: tracks.isEmpty) { _, gone in if gone { dismiss() } }
     }
 

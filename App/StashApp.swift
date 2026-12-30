@@ -20,6 +20,7 @@ struct StashApp: App {
     @State private var lyrics: LyricsModel
     @State private var scrobbling: Scrobbling
     @State private var search: Search
+    @State private var pages: Pages
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
     /// iOS can start Stash before the phone is unlocked for the first time after a restart: ahead of time, or because downloads have come in.
@@ -115,6 +116,7 @@ struct StashApp: App {
         let search = Search(catalog: .youTube(send: Downloads.youTube))
         #endif
         _search = State(initialValue: search)
+        _pages = State(initialValue: Pages(library: library, catalog: search.catalog, links: StashLinks(send: Journal.shared.noting("links", Downloads.plain))) { streams.isOnline })
         #if DEBUG
         _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
         #else
@@ -192,6 +194,7 @@ struct StashApp: App {
                 .environment(lyrics)
                 .environment(scrobbling)
                 .environment(search)
+                .environment(pages)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
                     openAgain()
@@ -214,6 +217,11 @@ struct StashApp: App {
                 .task {
                     await DebugLaunch.run(library, player, sync)
                     await DebugLaunch.heard(library, listening, sync)
+                    // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
+                    if let track = player.current {
+                        if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
+                        if UserDefaults.standard.bool(forKey: "share") { pages.sharing = track }
+                    }
                     // `-radio YES`: a station from the song playing. `-radio sheet`: the sheet it is started on.
                     guard let how = UserDefaults.standard.string(forKey: "radio"), let track = player.current else { return }
                     if how == "YES" { _ = await stations.start([.song(track)], keepsPlaying: true) } else { stations.show(.song(track), keepsPlaying: true) }
@@ -391,7 +399,7 @@ enum DebugLaunch {
         }, artist: { _ in
             ArtistPage(artist: artist, about: "Marlow Vane writes slow songs for late drives.", songs: songs.prefix(5).map { var s = $0; s.durationMs = 0; return s },
                        albums: Array(albums.prefix(3)), singles: Array(albums.suffix(1)))
-        })
+        }, artistOf: { _ in artist }, albumOf: { _ in albums[0] })
     }
 
     /// Downloads that ask nobody: four songs come in, one can't be found, and the rest stay partway. Liked songs come in.

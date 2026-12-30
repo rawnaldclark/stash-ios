@@ -44,7 +44,7 @@ struct AboutPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .navigationDestination(isPresented: $diagnosticsOpen) { DiagnosticsPage() }
         .sheet(isPresented: $noticesOpen) { NoticesSheet().stashTheme() }
         .onAppear { crash = Crashes.shared.files.first }
@@ -180,7 +180,7 @@ struct DiagnosticsPage: View {
         }
         .clearsChrome()
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task {
             let report = await Diagnostics(library: library, accounts: accounts, sync: sync, downloads: downloads, settings: settings).report()
             shown = report.shown

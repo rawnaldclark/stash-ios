@@ -213,7 +213,7 @@ private struct MixGridPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
     }
 }

@@ -150,6 +150,10 @@ shot dark-settings-history 7 -tab settings -page storage -sheet history
 shot dark-settings-history-days 8 -tab settings -page storage -sheet history -ask days
 shot dark-settings-history-paused 7 -tab settings -page storage -sheet history -historyPaused YES
 shot dark-history-paused 7 -tab home -demo YES -page plays -historyPaused YES
+# What a song's menu leads to: a page found online, the library's own while Offline, and Share.
+shot dark-view-artist 8 -tab library -demo YES -online YES -view artist
+shot dark-view-album 8 -tab library -demo YES -view album
+shot dark-share 7 -tab library -demo YES -sheet player -share YES
 # Scrobbling.
 shot dark-accounts-scrobbling-new 5 -tab settings -page accounts -scrobbling new
 shot dark-accounts-scrobbling-approve 5 -tab settings -page accounts -scrobbling approve

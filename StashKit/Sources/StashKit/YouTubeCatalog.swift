@@ -123,9 +123,7 @@ extension YouTubeSound {
     /// What YouTube Music's own radio plays after a video.
     public func radio(after video: String) async throws -> [RemoteTrack] {
         let answer = try await ask(Self.web, "next", ["videoId": video, "playlistId": "RDAMVM" + video])
-        let tab = answer["contents"]?["singleColumnMusicWatchNextResultsRenderer"]?["tabbedRenderer"]?["watchNextTabbedResultsRenderer"]?["tabs"]?.array?.first
-        let rows = tab?["tabRenderer"]?["content"]?["musicQueueRenderer"]?["content"]?["playlistPanelRenderer"]?["contents"]?.array ?? []
-        return rows.compactMap(Self.queued).filter { $0.id != video }.unique(\.id)
+        return Self.queue(answer).compactMap(Self.queued).filter { $0.id != video }.unique(\.id)
     }
 
     /// The song YouTube Music has for these words, when it is surely that one.
@@ -136,9 +134,19 @@ extension YouTubeSound {
 
     // MARK: Reading the answers
 
-    /// A row of the player's queue. One whose video has a song beside it is wrapped once more.
+    /// The rows of the player's queue.
+    static func queue(_ answer: JSON) -> [JSON] {
+        let tab = answer["contents"]?["singleColumnMusicWatchNextResultsRenderer"]?["tabbedRenderer"]?["watchNextTabbedResultsRenderer"]?["tabs"]?.array?.first
+        return tab?["tabRenderer"]?["content"]?["musicQueueRenderer"]?["content"]?["playlistPanelRenderer"]?["contents"]?.array ?? []
+    }
+
+    /// One whose video has a song beside it is wrapped once more.
+    static func queueRow(_ item: JSON) -> JSON? {
+        item["playlistPanelVideoRenderer"] ?? item["playlistPanelVideoWrapperRenderer"]?["primaryRenderer"]?["playlistPanelVideoRenderer"]
+    }
+
     static func queued(_ item: JSON) -> RemoteTrack? {
-        guard let row = item["playlistPanelVideoRenderer"] ?? item["playlistPanelVideoWrapperRenderer"]?["primaryRenderer"]?["playlistPanelVideoRenderer"],
+        guard let row = queueRow(item),
               let id = row["videoId"]?.text, isVideo(id), let title = row["title"]?["runs"]?.array?.first?["text"]?.text else { return nil }
         let runs = row["longBylineText"]?["runs"]?.array ?? []
         // Up to the first dot: who it is by. An upload names its channel there without a link.
@@ -149,13 +157,13 @@ extension YouTubeSound {
                            artURL: YouTubeMusicClient.cover(row["thumbnail"].map { .object(["musicThumbnailRenderer": .object(["thumbnail": $0])]) }), durationMs: length.flatMap(YouTubeMusicClient.milliseconds) ?? 0)
     }
 
-    private static func rows(_ answer: JSON?) -> [JSON] {
+    static func rows(_ answer: JSON?) -> [JSON] {
         let tab = answer?["contents"]?["tabbedSearchResultsRenderer"]?["tabs"]?.array?.first
         let shelves = tab?["tabRenderer"]?["content"]?["sectionListRenderer"]?["contents"]?.array ?? []
         return shelves.flatMap { ($0["musicShelfRenderer"] ?? $0["itemSectionRenderer"])?["contents"]?.array ?? [] }
     }
 
-    private static func page(_ run: JSON?) -> String { run?["navigationEndpoint"]?["browseEndpoint"]?["browseId"]?.text ?? "" }
+    static func page(_ run: JSON?) -> String { run?["navigationEndpoint"]?["browseEndpoint"]?["browseId"]?.text ?? "" }
     private static func kind(_ run: JSON?) -> String { run?.all(["pageType"]).first?.text ?? "" }
     private static let dots: Set<String> = [" • ", " & ", ", ", " x "]
     private static let albumKinds: Set<String> = ["Album", "Single", "EP", "Mixtape", "Compilation"]
@@ -277,6 +285,6 @@ extension YouTubeSound {
     }
 }
 
-private extension String {
+extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }

@@ -10,6 +10,7 @@ struct Shell: View {
     @Environment(LyricsModel.self) private var lyrics
     @Environment(SyncModel.self) private var sync
     @Environment(Stations.self) private var stations
+    @Environment(Pages.self) private var pages
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: StashTab = Shell.firstTab
@@ -28,6 +29,7 @@ struct Shell: View {
                         .opacity(t == tab ? 1 : 0)
                         .allowsHitTesting(t == tab)
                         .accessibilityHidden(t != tab)
+                        .environment(\.tab, t)
                 }
             }
             .environment(\.openPlayer, { playerOpen = true })
@@ -51,7 +53,10 @@ struct Shell: View {
         }
         .animation(.spring(duration: 0.35, bounce: 0), value: playerOpen)
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .onChange(of: tab) { _, new in opened.insert(new) }
+        .onChange(of: tab, initial: true) { _, new in opened.insert(new); pages.tab = new }
+        .onChange(of: playerOpen, initial: true) { _, now in pages.isPlayerOpen = now }
+        // The page a song's menu found is behind the player: it steps aside.
+        .onChange(of: pages.opening) { playerOpen = false }
         .onChange(of: playing) { _, now in
             if !now { playerOpen = false; queueOpen = false } else if Shell.firstSheet == "queue" { queueOpen = true }
         }
@@ -72,6 +77,10 @@ struct Shell: View {
         .background {
             @Bindable var stations = stations
             Color.clear.sheet(item: $stations.opening) { RadioSheet(opening: $0).followsAlbum(of: player).stashTheme() }
+        }
+        .background {
+            @Bindable var pages = pages
+            Color.clear.sheet(item: $pages.sharing) { ShareSheet(track: $0).followsAlbum(of: player).stashTheme() }
         }
     }
 
@@ -154,6 +163,6 @@ private struct TabRoot: View {
             }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
     }
 }
