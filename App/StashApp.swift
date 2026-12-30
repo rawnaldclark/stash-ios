@@ -10,6 +10,7 @@ struct StashApp: App {
     @State private var sleep: Sleep
     @State private var sound: Sound
     @State private var crossfading: Crossfading
+    @State private var fullArt: FullArtChoice
     @State private var stations: Stations
     @State private var listening: Listening
     @State private var accounts: Accounts
@@ -96,6 +97,8 @@ struct StashApp: App {
         _sound = State(initialValue: sound)
         let crossfading = Crossfading(player: player)
         _crossfading = State(initialValue: crossfading)
+        let fullArt = FullArtChoice()
+        _fullArt = State(initialValue: fullArt)
         #if DEBUG
         let stations = DebugLaunch.stations(player, library, streams) ?? .built(player, library, streams)
         #else
@@ -170,6 +173,7 @@ struct StashApp: App {
             search.read()
             sound.read()
             crossfading.read()
+            fullArt.read()
             stations.read()
             listening.read()
             player.restore()
@@ -188,6 +192,7 @@ struct StashApp: App {
                 .environment(sleep)
                 .environment(sound)
                 .environment(crossfading)
+                .environment(fullArt)
                 .environment(stations)
                 .environment(listening)
                 .environment(accounts)
@@ -505,7 +510,7 @@ enum DebugLaunch {
                 _ = await sync.make("Late Drives", with: Array(library.tracks.sorted { $0.title < $1.title }.prefix(4)))
                 _ = await sync.make("Sunday Morning")
             }
-            if own == "save" { sync.saving = library.tracks.first }
+            if own == "save" { sync.saving = Saving(library.tracks.first) }
         }
         player.play(library.tracks, from: 1)
         player.seek(to: player.duration * 0.4)

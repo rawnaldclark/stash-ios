@@ -34,6 +34,7 @@ struct MixPage: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var isEditing = false
+    @State private var selection = Picking()
 
     var body: some View {
         let now = mixes.all.first { $0.id == mix.id } ?? mix, tracks = mixes.tracks(of: now), isOnline = streams.isOnline
@@ -64,6 +65,7 @@ struct MixPage: View {
             .stashList()
         }
         .background(Color(palette.background).ignoresSafeArea())
+        .picks(here, with: selection, canDelete: false)
         .stashPage()
         .fullScreenCover(isPresented: $isEditing) { MixBuilder(mix: now).stashTheme() }
     }

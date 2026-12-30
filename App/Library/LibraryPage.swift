@@ -32,6 +32,8 @@ struct LibraryPage: View {
     @State private var searching = false
     @State private var query = UserDefaults.standard.string(forKey: "query") ?? ""
     @State private var picking = false
+    /// The songs that are picked to do one thing with.
+    @State private var selection = Picking()
     @State private var isNaming = false
     /// Nil until they've been worked out the first time.
     @State private var lists: Lists?
@@ -75,8 +77,11 @@ struct LibraryPage: View {
             if let name = UserDefaults.standard.string(forKey: "group"), opened == nil {
                 opened = (made.artists + made.albums).first { $0.name == name }
             }
+            // `-select 3`: so many songs are picked, for the screenshots.
+            if !selection.isOn { for song in made.songs.prefix(UserDefaults.standard.integer(forKey: "select")) { selection.toggle(song) } }
             #endif
         }
+        .picks((chip == .songs ? lists?.songs : chip == .liked ? lists?.liked : nil) ?? [], with: selection)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): Task { await library.add(urls) }

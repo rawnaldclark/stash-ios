@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Where a song goes: one of the listener's own playlists, or a new one (Android's SaveToPlaylistSheet).
 struct SaveToPlaylistSheet: View {
-    let song: Track
+    let saving: Saving
     @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
     @Environment(\.palette) private var palette
@@ -47,16 +47,19 @@ struct SaveToPlaylistSheet: View {
         .presentationDetents(searches ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .asksForName("Create Playlist", "Create", isPresented: $isNaming) { name in
-            Task { if let made = await sync.make(name, with: [library.current(song)]) { ended(made.name) } else { failed() } }
+            Task { if let made = await sync.make(name, with: songs) { ended(made.name) } else { failed() } }
         }
         .task { await sync.load() }
     }
 
+    private var songs: [Track] { saving.songs.map(library.current) }
+
     private func save(to playlist: Playlist) {
-        Task { if await sync.save(library.current(song), to: playlist) { ended(playlist.name) } else { failed() } }
+        Task { if await sync.save(songs, to: playlist) { ended(playlist.name) } else { failed() } }
     }
     private func ended(_ name: String) {
         library.message = "Saved to \(name)."
+        saving.saved()
         dismiss()
     }
     private func failed() {

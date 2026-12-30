@@ -44,8 +44,13 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    nothing is found or Stash is Offline. Share gives Stash's short link, the services' links, or just the song's name.
 8. **Crossfade (built).** Settings › Playback: the last 1 to 12 seconds of a song blend into the next. Skips still cut, very short songs stay whole, and with the sleep timer set to the end of
    the song nothing fades in. Off, songs follow each other as before, without a gap.
+9. **Picking several songs (built).** Holding a song in the Library, in a playlist or on an artist's, an album's or a mix's page picks it, and a tap picks more: add them to the queue or to a
+   playlist, download or delete them, or play them next. A song's own menu is on the dots beside it.
+10. **Full art (built).** On at first, as on Android: the player's cover across the whole width, melting into its own colour behind the controls. The button beside the dots brings the square back;
+    Settings › Appearance has its zoom, its drift and what it melts into. The album's back and inside pages, which take turns on Android, aren't there yet. In the light look the clock at the
+    top of the screen stays dark.
 
-Later: sound (loudness, tuning), Full art and the player's pinned buttons, new releases, Stash Bot, Community and
+Later: sound (loudness, tuning), the back and inside of an album, the player's pinned buttons, new releases, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, backup, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library. In ListenBrainz: Weekly Jams.
 

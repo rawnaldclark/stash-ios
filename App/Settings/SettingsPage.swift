@@ -13,6 +13,7 @@ struct SettingsPage: View {
     @State private var audioOpen = UserDefaults.standard.string(forKey: "page") == "audio"
     @State private var playbackOpen = UserDefaults.standard.string(forKey: "page") == "playback"
     @State private var storageOpen = UserDefaults.standard.string(forKey: "page") == "storage"
+    @State private var appearanceOpen = UserDefaults.standard.string(forKey: "page") == "appearance"
     @State private var aboutOpen = ["about", "diagnostics"].contains(UserDefaults.standard.string(forKey: "page"))
 
     var body: some View {
@@ -23,6 +24,7 @@ struct SettingsPage: View {
                 if downloads.source != nil { row("waveform", "Audio & Quality", downloads.summary) { audioOpen = true } }
                 row("person.fill", "Accounts & Sync", summary) { accountsOpen = true }
                 row("folder.fill", "Library & Storage", mixes.isPossible ? "Stash Mixes, song cache" : "Song cache") { storageOpen = true }
+                row("paintpalette.fill", "Appearance", "Full art") { appearanceOpen = true }
                 row("info.circle.fill", "About & Help", "v\(Diagnostics.version)") { aboutOpen = true }
             }
             .padding(16)
@@ -32,6 +34,7 @@ struct SettingsPage: View {
         .navigationDestination(isPresented: $audioOpen) { AudioQualityPage() }
         .navigationDestination(isPresented: $playbackOpen) { PlaybackPage() }
         .navigationDestination(isPresented: $storageOpen) { StoragePage() }
+        .navigationDestination(isPresented: $appearanceOpen) { AppearancePage() }
         .navigationDestination(isPresented: $aboutOpen) { AboutPage() }
     }
 

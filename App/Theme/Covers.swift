@@ -26,7 +26,13 @@ final class Covers: @unchecked Sendable {
     /// The colours of a cover, from a 32 by 32 copy, as Android and the web read it.
     func palette(_ name: String) -> CoverPalette? { load(name, side: 64).flatMap { Self.palette(of: $0) } }
 
-    static func palette(of image: UIImage) -> CoverPalette? {
+    static func palette(of image: UIImage) -> CoverPalette? { pixels(of: image).map { CoverPalette(pixels: $0) } }
+
+    /// The lowest part of a picture, for what Full art melts into.
+    static func foot(of image: UIImage) -> [ARGB] { (pixels(of: image) ?? []).suffix(64).map(ARGB.init) }
+
+    /// A 32 by 32 copy, from the top down.
+    private static func pixels(of image: UIImage) -> [UInt32]? {
         guard let image = image.cgImage else { return nil }
         var bytes = [UInt8](repeating: 0, count: 32 * 32 * 4)
         let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
@@ -47,7 +53,7 @@ final class Covers: @unchecked Sendable {
             pixel |= blue
             pixels.append(pixel)
         }
-        return CoverPalette(pixels: pixels)
+        return pixels
     }
 }
 
@@ -104,6 +110,16 @@ extension Track {
     /// What a cover is known by, here or at its service.
     var art: String? { artName ?? stream?.artURL }
 
+    /// Its cover, wherever that is, its longer side at most [side] pixels.
+    func picture(side: Int) async -> UIImage? {
+        let (name, url) = (artName, stream?.artURL)
+        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            if let name { return Covers.shared.load(name, side: side) }
+            guard let url else { return nil }
+            return await RemoteCovers.shared.load(url, side: side)
+        }.value
+    }
+
     /// The colours of its cover, wherever that is.
     func colours() async -> CoverPalette? {
         let (name, url) = (artName, stream?.artURL)
@@ -120,6 +136,10 @@ extension Track {
 struct AlbumLook: Equatable {
     var roles = AlbumRoles.idle(light: false)
     var isPlaying = false
+    /// The cover they were read from; nil while nothing plays.
+    var cover: CoverPalette?
+    /// The same on a dark ground.
+    var onDark: AlbumLook { AlbumLook(roles: cover?.roles(light: false) ?? .idle(light: false), isPlaying: isPlaying, cover: cover) }
     var accent: Color { Color(roles.accent) }
     var onAccent: Color { Color(roles.onAccent) }
     var ink: Color { Color(roles.ink) }
@@ -144,7 +164,7 @@ private struct FollowsAlbum: ViewModifier {
 
     func body(content: Content) -> some View {
         let light = scheme == .light
-        let look = AlbumLook(roles: cover?.roles(light: light) ?? .idle(light: light), isPlaying: player.isPlaying)
+        let look = AlbumLook(roles: cover?.roles(light: light) ?? .idle(light: light), isPlaying: player.isPlaying, cover: cover)
         content
             .environment(\.album, look)
             .animation(.easeInOut(duration: reduceMotion ? 0.2 : 0.8), value: look)

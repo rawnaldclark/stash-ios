@@ -215,7 +215,8 @@ final class Downloads {
     }
 
     /// Wants a song of the library that isn't on this phone.
-    func want(_ song: Int64) { change { try await $0.want([song]) } }
+    func want(_ song: Int64) { want([song]) }
+    func want(_ songs: [Int64]) { change { try await $0.want(songs) } }
 
     /// Where songs from Search stand, by their video.
     func standing(of videos: [String]) async -> [String: Standing] {

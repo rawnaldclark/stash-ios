@@ -315,8 +315,11 @@ final class Player {
     func setRepeat(_ mode: RepeatMode) { edit { $0.repeatMode = mode } }
     func cycleRepeat() { setRepeat(queue.repeatMode == .off ? .all : queue.repeatMode == .all ? .one : .off) }
 
-    func playNext(_ track: Track) { current == nil ? play([track]) : edit { $0.playNext(track) } }
-    func addToQueue(_ track: Track) { current == nil ? play([track]) : edit { $0.append(track) } }
+    func playNext(_ track: Track) { playNext([track]) }
+    func addToQueue(_ track: Track) { addToQueue([track]) }
+    /// Several at once, in their order.
+    func playNext(_ tracks: [Track]) { current == nil ? play(tracks) : edit { for track in tracks { $0.playNext(track) } } }
+    func addToQueue(_ tracks: [Track]) { current == nil ? play(tracks) : edit { for track in tracks { $0.append(track) } } }
     /// The song goes on, and [tracks] follow it in place of the rest of the queue.
     func lead(_ tracks: [Track], as list: PlayedFrom) {
         queueNumber += 1

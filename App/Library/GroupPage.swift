@@ -33,6 +33,7 @@ struct GroupPage: View {
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @State private var selection = Picking()
 
     /// As the library has them now: one may have been liked or deleted since the page opened.
     private var tracks: [Track] {
@@ -58,6 +59,7 @@ struct GroupPage: View {
             .environment(\.pageAbout, group.artist == nil ? .artist(group.name) : .album)
         }
         .background(Color(palette.background).ignoresSafeArea())
+        .picks(tracks, with: selection, canDelete: false)
         .stashPage()
         .onChange(of: tracks.isEmpty) { _, gone in if gone { dismiss() } }
     }
