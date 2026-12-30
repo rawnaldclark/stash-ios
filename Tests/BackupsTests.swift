@@ -152,8 +152,11 @@ final class BackupsTests: XCTestCase {
             window.rootViewController = host
             window.makeKeyAndVisible()
             for _ in 0..<100 where host.presentedViewController == nil { try await Task.sleep(for: .milliseconds(100)) }
-            XCTAssertTrue(host.presentedViewController is UIDocumentPickerViewController, "\(sheet): \(String(describing: host.presentedViewController))")
-            host.dismiss(animated: false)
+            guard let shown = host.presentedViewController, shown is UIDocumentPickerViewController else { XCTFail("\(sheet): \(String(describing: host.presentedViewController))"); continue }
+            // Another process of iOS's fills it. Put away while that one is still at it, it now and then took the app with it.
+            for _ in 0..<100 where shown.isBeingPresented { try await Task.sleep(for: .milliseconds(50)) }
+            try await Task.sleep(for: .seconds(1))
+            await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
             window.isHidden = true
         }
     }
