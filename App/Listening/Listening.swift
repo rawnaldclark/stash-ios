@@ -1,6 +1,5 @@
-import Foundation
-import Observation
 import StashKit
+import SwiftUI
 
 /// What was listened to, as the screens show it: Home's section, Your listening, the top lists and History (Android's feature/listening).
 @MainActor @Observable
@@ -128,7 +127,7 @@ final class Listening {
 
     // MARK: Playing
 
-    static let noneHere = "None of these songs are downloaded. Connect to play them."
+    nonisolated static let noneHere = "None of these songs are downloaded. Connect to play them."
 
     /// Plays what was heard, from one of the songs or from the top. Offline only what is on this phone plays, and the reason is said when nothing does.
     /// [tapped]: the listener chose this very place in the list, so no other song plays instead.
