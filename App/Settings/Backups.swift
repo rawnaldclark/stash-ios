@@ -80,10 +80,8 @@ final class Backups {
         guard step == nil else { return }
         step = .reading
         defer { step = nil }
-        let isOutside = file.startAccessingSecurityScopedResource()
-        defer { if isOutside { file.stopAccessingSecurityScopedResource() } }
         do {
-            opened = Picked(backup: try await Task.detached(priority: .userInitiated) { try Backup.Opened(file, in: .temporaryDirectory) }.value)
+            opened = Picked(backup: try await Task.detached(priority: .userInitiated) { try file.lent { try Backup.Opened($0, in: .temporaryDirectory) } }.value)
         } catch { outcome = Outcome(isGood: false, text: (error as? Backup.Trouble ?? .isBroken).text) }
     }
 

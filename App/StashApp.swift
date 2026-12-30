@@ -740,6 +740,14 @@ enum PretendLastFm {
 }
 
 enum PretendLinks {
+    static func file(_ what: String) -> URL {
+        let file = URL.temporaryDirectory.appending(path: "road_trip.csv")
+        let songs = (0..<40).map { "\(PretendRadio.artists[$0 * 7 % PretendRadio.artists.count]),Song \($0 + 1),\(150_000 + $0 * 4_000)" }
+        let text = what == "links" ? "https://open.spotify.com/playlist/0000000000000000000000\nhttps://open.spotify.com/playlist/A000000000000000000000" : what == "none" ? "Milk\nBread" : (["Artist,Title,Duration (ms)"] + songs).joined(separator: "\n")
+        try? Data(text.utf8).write(to: file)
+        return file
+    }
+
     /// Spotify's embed pages, for a playlist with an A in front as long as the page can hold, one with a B that is private, and one song at Deezer.
     static let send: Send = { request in
         func answer(_ text: String, _ status: Int = 200) -> (Data, HTTPURLResponse) { (Data(text.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!) }
