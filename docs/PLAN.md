@@ -129,6 +129,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
    listener's own; a post's page has its songs as they were posted, to play, shuffle, copy or like. A vote needs half a minute of listening, which the app counts and tells the server before the vote.
    Post to Community is in every song's menu, among the player's buttons, in Share mix and in Community itself; one look at what everyone will see comes first. One's own post can be taken down.
    The listener is a random key in the Keychain, made with the first vote or post. It isn't in a backup, and a phone that Stash is installed on anew is somebody new, as on Android.
+34. **Sessions** (`StashKit/Room.swift`, `RoomLine.swift`, `RoomSession.swift`, `App/Sessions/`): several phones hear the same song at the same moment, iPhones and Android phones alike, over Android's own server and in its words. The room
+    says what plays and when by its own clock; `RoomSession` keeps the phone at that spot, and `Player` hands its buttons to it while its own queue waits. Private ones so far: whoever has the code or the link, ten people at the most.
+    iOS opens the link in Safari, not in Stash (that takes a paid account's signature), so one joins with the code or pastes the link under "+". The screenshots and tests use `PretendRoom`; none of them opens a real one.
 
 Later: the back and inside of an album, Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
