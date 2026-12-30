@@ -175,6 +175,15 @@ final class SyncModel {
     func rename(_ playlist: Playlist, to name: String) async -> Bool { await changeOwn { try await $0.rename(playlist.id, to: name) } != nil }
     func remove(_ playlist: Playlist) async -> Bool { await changeOwn { try await $0.removePlaylist(playlist.id) } != nil }
 
+    /// The playlist that this link became before.
+    func playlist(of link: FoundLink) async -> Playlist? { (try? await syncer?.playlist(of: link)).flatMap { id in own.first { $0.id == id } } }
+    /// Brings what a link has into the library, and keeps it on this phone when [keeps]. Nil when that didn't work.
+    func add(_ link: FoundLink, keeps: Bool) async -> LinkAdded? {
+        guard let added = await changeOwn({ try await $0.add(link) }) else { return nil }
+        if keeps { await pick([added.playlist], true) }
+        return added
+    }
+
     private func changeOwn<T: Sendable>(_ work: (Syncer) async throws -> T) async -> T? {
         guard let syncer, let done = try? await work(syncer) else { return nil }
         await load()

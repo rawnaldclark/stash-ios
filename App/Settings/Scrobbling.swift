@@ -27,6 +27,7 @@ final class Scrobbling {
     /// How many plays wait to be sent.
     private(set) var waitingForLastFm = 0
     private(set) var waitingForListenBrainz = 0
+    private(set) var weekly = Weekly.unread
     /// "Send now" is under way.
     private(set) var isSendingToLastFm = false
     private(set) var isSendingToListenBrainz = false
@@ -247,6 +248,19 @@ final class Scrobbling {
 
     // MARK: ListenBrainz
 
+    /// What ListenBrainz's card shows of the playlists that ListenBrainz makes for this listener.
+    enum Weekly: Equatable { case unread, reading, unavailable, some([WeeklyPlaylist]) }
+    var listenBrainzToken: String? { account?.token }
+
+    func readWeekly() async {
+        guard let account, weekly != .reading else { return }
+        weekly = .reading
+        let found = await ListenBrainz(send: tools.send).weekly(account.token)
+        // Another account, or none, by now.
+        guard account == self.account else { return weekly = .unread }
+        weekly = Task.isCancelled ? .unread : found.map { .some($0) } ?? .unavailable
+    }
+
     func connectListenBrainz(_ token: String) async {
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, listenBrainz != .checking else { return }
@@ -270,7 +284,7 @@ final class Scrobbling {
 
     func disconnectListenBrainz() {
         guard (try? store.remove("listenBrainz")) != nil else { return }
-        (account, listenBrainz, waitingForListenBrainz) = (nil, .signedOut, 0)
+        (account, listenBrainz, waitingForListenBrainz, weekly) = (nil, .signedOut, 0, .unread)
         Journal.shared.note("accounts", "ListenBrainz disconnected")
     }
 }

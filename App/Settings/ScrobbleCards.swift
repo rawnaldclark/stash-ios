@@ -81,6 +81,7 @@ struct ListenBrainzCard: View {
     @Environment(\.palette) private var palette
     // `-sheet listenbrainz`: for the screenshots.
     @State private var asksForToken = UserDefaults.standard.string(forKey: "sheet") == "listenbrainz"
+    @State private var opened: MusicLink?
 
     var body: some View {
         @Bindable var scrobbling = scrobbling
@@ -94,10 +95,42 @@ struct ListenBrainzCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     SettingsToggleRow("Show what you're playing now", "", $scrobbling.showsNow)
                     UnsentRow(count: scrobbling.waitingForListenBrainz, isSending: scrobbling.isSendingToListenBrainz, said: nil) { await scrobbling.sendToListenBrainzNow() }
+                    WeeklyRows { opened = $0 }
                 }
+                .task { await scrobbling.readWeekly() }
             }
         }
+        .navigationDestination(item: $opened) { LinkPage(link: $0) }
         .sheet(isPresented: $asksForToken, onDismiss: { scrobbling.cancelListenBrainz() }) { TokenSheet().stashTheme() }
+    }
+}
+
+/// This week's playlists, each with Open, which adds it as a pasted one is (Android's ListenBrainzWeeklyRows). Next week's is a playlist of its own.
+private struct WeeklyRows: View {
+    let open: (MusicLink) -> Void
+    @Environment(Scrobbling.self) private var scrobbling
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+
+    var body: some View {
+        switch scrobbling.weekly {
+        case .unread, .reading: row("Looking for your weekly playlists…") { ProgressView().controlSize(.small).frame(width: 44, height: 44) }
+        case .unavailable: row("Couldn't load your weekly playlists.", isQuiet: true) { button("Try again") { Task { await scrobbling.readWeekly() } } }
+        case .some([]): row("ListenBrainz makes Weekly Jams and Weekly Exploration once it has about a week of your listens.", isQuiet: true) {}.padding(.bottom, 8)
+        case .some(let lists): ForEach(lists) { list in row(LocalizedStringKey(list.kind.title)) { button("Open") { open(list.link) }.accessibilityLabel("Open \(list.kind.title)") } }
+        }
+    }
+
+    private func row(_ text: LocalizedStringKey, isQuiet: Bool = false, @ViewBuilder _ end: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(text).stashFont(.body).foregroundStyle(Color(isQuiet ? palette.textSecondary : palette.text))
+            Spacer(minLength: 0)
+            end()
+        }
+        .padding(.leading, 15).padding(.trailing, 8).frame(minHeight: 48)
+    }
+    private func button(_ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action).stashFont(.label).foregroundStyle(album.ink).buttonStyle(Pressed()).frame(minWidth: 44, minHeight: 44)
     }
 }
 
