@@ -129,10 +129,13 @@ struct Diagnostics {
     private func songs() async -> String {
         let tracks = library.tracks, files = library.musicFiles
         let missing = await Task.detached { tracks.filter { !FileManager.default.fileExists(atPath: files.music($0.fileName).path(percentEncoded: false)) }.count }.value
-        let kinds = Dictionary(grouping: sync.own + sync.playlists) { "\($0.service) \($0.kind.rawValue)" }.sorted { $0.key < $1.key }.map { kind, lists in
-            "\(kind): \(lists.count), on this phone \(lists.filter(\.isOn).count), not read yet \(lists.filter { $0.syncedAt == nil }.count)"
+        let byKind: [String: [Playlist]] = Dictionary(grouping: sync.own + sync.followed + sync.playlists) { "\($0.service) \($0.kind.rawValue)" }
+        var lines = ["Songs: \(tracks.count), liked \(tracks.filter(\.isLiked).count), file missing \(missing)"]
+        for kind in byKind.keys.sorted() {
+            let lists = byKind[kind] ?? [], isOn = lists.filter(\.isOn).count, unread = lists.filter { $0.syncedAt == nil }.count
+            lines.append("\(kind): \(lists.count), on this phone \(isOn), not read yet \(unread)")
         }
-        return (["Songs: \(tracks.count), liked \(tracks.filter(\.isLiked).count), file missing \(missing)"] + kinds).joined(separator: "\n")
+        return lines.joined(separator: "\n")
     }
 
     private func syncs() async -> String {

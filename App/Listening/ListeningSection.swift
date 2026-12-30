@@ -1,10 +1,11 @@
 import StashKit
 import SwiftUI
 
-/// Home's "Your listening" (Android's YourListeningSection): the albums, playlists and songs heard last, the last 7 days, and the doors to the top songs and to History.
+/// Home's "Your listening" (Android's YourListeningSection): the albums, playlists and songs heard last, the last 7 days, a recap, and the doors to the top songs and to History.
 /// There from the first play on.
 struct ListeningSection: View {
     @Binding var place: Listening.Place?
+    @Binding var recap: RecapPeriod?
     @Environment(Listening.self) private var listening
     @Environment(Player.self) private var player
     @Environment(Streams.self) private var streams
@@ -17,7 +18,7 @@ struct ListeningSection: View {
 
     var body: some View {
         if let glance = listening.glance {
-            let cards = listening.cards(sync.shown, mixes, likes: sync.serviceLikes), playing = player.isPlaying ? Recent.playing(cards.map(\.recent), player.queue.current) : nil
+            let cards = listening.cards(sync.shown + sync.albums.map(\.playlist), mixes, likes: sync.serviceLikes), playing = player.isPlaying ? Recent.playing(cards.map(\.recent), player.queue.current) : nil
             VStack(alignment: .leading, spacing: 0) {
                 Button { place = .numbers(.month) } label: {
                     HStack(spacing: 4) {
@@ -51,6 +52,7 @@ struct ListeningSection: View {
                 }
                 VStack(spacing: 12) {
                     Button { place = .numbers(.week) } label: { WeekCard(glance: glance) }.buttonStyle(Pressed())
+                    if let offer = glance.recap { RecapDoor(offer: offer, cover: listening.recapCover) { recap = offer.period } }
                     doors(glance)
                 }
                 .padding(.horizontal, 20)

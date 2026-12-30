@@ -8,6 +8,7 @@ import FoundationNetworking
 final class FileServer: @unchecked Sendable {
     private let lock = NSLock()
     private var files: [String: Data] = [:], asked: [(path: String, range: String?)] = [], trouble: [(Int, Int)] = []
+    private var ends: [String: (at: Int, isRefused: Bool, givesLast: Bool)] = [:]
 
     init(_ files: [String: Data] = [:]) { self.files = files }
     subscript(_ path: String) -> Data? {
@@ -17,6 +18,8 @@ final class FileServer: @unchecked Sendable {
     var requests: [(path: String, range: String?)] { lock.withLock { asked } }
     /// The next [times] answers are [status]; 0 is a network that is gone.
     func fail(_ status: Int, times: Int) { lock.withLock { trouble.append((status, times)) } }
+    /// Of this file nothing comes from byte [at] on: such a request is refused, or its answer just ends there. [givesLast]: but the very last byte does.
+    func end(_ path: String, at: Int, isRefused: Bool, givesLast: Bool) { lock.withLock { ends[path] = (at, isRefused, givesLast) } }
 
     var send: Send {
         { request in
@@ -33,7 +36,11 @@ final class FileServer: @unchecked Sendable {
             if status == 0 { throw URLError(.networkConnectionLost) }
             if let status { return answer(status, Data()) }
             guard let file else { return answer(404, Data()) }
-            guard let bounds = range?.dropFirst(6).split(separator: "-").compactMap({ Int($0) }), bounds.count == 2 else { return answer(200, file) }
+            guard var bounds = range?.dropFirst(6).split(separator: "-").compactMap({ Int($0) }), let from = bounds.first else { return answer(200, file) }
+            if bounds.count == 1 { bounds.append(file.count - 1) }
+            if let end = self.lock.withLock({ self.ends[path] }), bounds[1] >= end.at, from < file.count - 1 || !end.givesLast {
+                return end.isRefused ? answer(403, Data()) : answer(206, file.subdata(in: min(from, end.at)..<end.at))
+            }
             let part = file.subdata(in: min(bounds[0], file.count)..<min(bounds[1] + 1, file.count))
             return answer(206, part, ["Content-Range": "bytes \(bounds[0])-\(bounds[1])/\(file.count)"])
         }

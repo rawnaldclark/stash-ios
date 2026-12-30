@@ -55,6 +55,40 @@ final class OwnPlaylistsTests: XCTestCase {
         XCTAssertEqual(try titles(theirs), [])
     }
 
+    func testAPictureOfTheListenersOwn() async throws {
+        let id = try await made(with: [try streaming("a", art: "https://p/a.jpg")])
+        func shown() throws -> Playlist { try XCTUnwrap(store.playlists().first { $0.id == id }) }
+        XCTAssertEqual(try shown().artURL, "https://p/a.jpg", "its first song's")
+        XCTAssertFalse(try shown().hasPicture)
+        let none = try await syncer.setPicture(id, "one.jpg")
+        XCTAssertNil(none)
+        XCTAssertEqual(try shown().artName, "one.jpg")
+        XCTAssertNil(try shown().artURL, "the song's would go before it")
+        XCTAssertTrue(try shown().hasPicture)
+        let first = try await syncer.setPicture(id, "two.jpg")
+        XCTAssertEqual(first, "one.jpg", "its file can go")
+        let second = try await syncer.setPicture(id, nil)
+        XCTAssertEqual(second, "two.jpg")
+        XCTAssertEqual(try shown().artURL, "https://p/a.jpg")
+        // A service's playlist keeps the service's.
+        try store.list(Remote([RemotePlaylist(id: "p", name: "Theirs", artURL: "https://p/t.jpg", count: 0)], isComplete: true), kind: .playlist, of: "spotify", at: Date(timeIntervalSince1970: 500))
+        let theirs = try XCTUnwrap(store.playlists().first { $0.name == "Theirs" })
+        _ = try await syncer.setPicture(theirs.id, "mine.jpg")
+        XCTAssertEqual(try store.playlists().first { $0.name == "Theirs" }?.artURL, "https://p/t.jpg")
+    }
+
+    func testLikesFromOnePlace() throws {
+        func song(_ id: Int64, isLiked: Bool = false) -> Track { Track(id: id, title: "Song \(id)", artist: "A", durationMs: 1, fileName: "", likedAt: isLiked ? Date(timeIntervalSince1970: Double(id)) : nil) }
+        let songs = [song(1, isLiked: true), song(2, isLiked: true), song(3), song(4), song(5)], likes: [String: [Int64]] = ["spotify": [4, 2, 4], "youtubeMusic": [3, 4]]
+        XCTAssertEqual(songs.liked(and: likes, from: .all).map(\.id), [2, 1, 4, 3])
+        XCTAssertEqual(songs.liked(and: likes, from: .stash).map(\.id), [2, 1])
+        XCTAssertEqual(songs.liked(and: likes, from: .spotify).map(\.id), [4, 2], "in the service's order, also one that is liked in Stash too")
+        XCTAssertEqual(songs.liked(and: likes, from: .youtubeMusic).map(\.id), [3, 4])
+        XCTAssertEqual(LikedFrom.offered(hasOwn: true, services: ["spotify"]), [.all, .stash, .spotify])
+        XCTAssertEqual(LikedFrom.offered(hasOwn: false, services: ["spotify", "youtubeMusic"]), [.all, .spotify, .youtubeMusic])
+        XCTAssertEqual(LikedFrom.offered(hasOwn: false, services: ["spotify"]), [], "there is nothing to choose")
+    }
+
     func testSongsGoToTheEndAndOneThatIsInItMovesThere() async throws {
         let a = try streaming("a"), b = try here("Here"), c = try streaming("c")
         let id = try await made(with: [a, b])

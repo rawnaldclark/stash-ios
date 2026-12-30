@@ -68,6 +68,9 @@ public struct Heard: Identifiable, Equatable, Sendable {
     public var latest: Date
     /// A song of the library that it is, or that it holds: for its cover, and to play it. Nil once that is gone.
     public var track: Int64?
+
+    /// A song is its main act's: with a guest named or not, it is the same one.
+    static func id(ofSong title: String, _ artist: String) -> String { fold(title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + fold(artist.firstArtist) }
 }
 
 /// What was listened to on some days, as Android's Your listening counts it.
@@ -236,12 +239,21 @@ public extension LibraryStore {
                 had.ms += r.ms
                 to[key] = had
             }
-            add(&songs, fold(r.title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + artist, r.title, r.artist)
+            // A song and an album are their main act's too: with a guest named or not, they are the same one.
+            let act = fold(r.artist.firstArtist)
+            add(&songs, Heard.id(ofSong: r.title, r.artist), r.title, r.artist)
             if !artist.isEmpty { add(&artists, artist, r.artist, "") }
-            if !r.album.isEmpty { add(&albums, fold(r.album.trimmingCharacters(in: .whitespaces)) + "\u{1}" + artist, r.album, r.artist) }
+            if !r.album.isEmpty { add(&albums, fold(r.album.trimmingCharacters(in: .whitespaces)) + "\u{1}" + act, r.album, r.artist.firstArtist) }
         }
         func ranked(_ found: [String: Heard]) -> [Heard] { found.values.sorted { ($0.plays, $0.latest, $1.id) > ($1.plays, $1.latest, $0.id) } }
-        (all.songs, all.artists, all.albums) = (ranked(songs), ranked(artists), ranked(albums))
+        // By main act, as Android's MainArtists: "Drake, Future" counts for Drake. The credit that was played most gives the spelling and the cover.
+        let acts = Dictionary(grouping: artists.values) { fold($0.title.firstArtist) }.compactMapValues { credits -> Heard? in
+            guard let lead = credits.max(by: { ($0.plays, $0.latest) < ($1.plays, $1.latest) }) else { return nil }
+            let name = lead.title.firstArtist
+            return name.isEmpty ? nil : Heard(id: fold(name), title: name, artist: "", plays: credits.reduce(0) { $0 + $1.plays }, ms: credits.reduce(0) { $0 + $1.ms },
+                                              latest: credits.map(\.latest).max() ?? lead.latest, track: lead.track ?? credits.lazy.compactMap(\.track).first)
+        }
+        (all.songs, all.artists, all.albums) = (ranked(songs), ranked(acts), ranked(albums))
         for (hour, plays) in try db.query("SELECT local_minute / 60, COUNT(*) FROM plays WHERE local_day BETWEEN ? AND ? GROUP BY 1", Self.bounds(days), { (Int($0.int(0)), Int($0.int(1))) }) where all.hours.indices.contains(hour) {
             all.hours[hour] += plays
         }
@@ -255,7 +267,7 @@ public extension LibraryStore {
             FROM plays p LEFT JOIN songs s ON s.id = p.song_id WHERE p.local_day BETWEEN ? AND ? GROUP BY p.local_day, LOWER(p.title), LOWER(p.artist)
             HAVING COUNT(*) >= 3 ORDER BY COUNT(*) DESC, p.local_day DESC, MAX(p.started_at) DESC LIMIT 1
             """, Self.bounds(days)) { r in
-            (Heard(id: "", title: r.text(0) ?? "", artist: r.text(1) ?? "", plays: Int(r.int(3)), ms: Int(r.int(4)), latest: Date(timeIntervalSince1970: r.real(5) ?? 0), track: r.real(2).map { Int64($0) }),
+            (Heard(id: Heard.id(ofSong: r.text(0) ?? "", r.text(1) ?? ""), title: r.text(0) ?? "", artist: r.text(1) ?? "", plays: Int(r.int(3)), ms: Int(r.int(4)), latest: Date(timeIntervalSince1970: r.real(5) ?? 0), track: r.real(2).map { Int64($0) }),
              Int(r.int(6)))
         }.first
     }

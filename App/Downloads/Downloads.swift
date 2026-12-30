@@ -26,7 +26,8 @@ final class Downloads {
     }
     enum Reach { case none, metered, free }
 
-    typealias Sound = @Sendable (SyncedSong) async throws -> SoundFile
+    /// [again]: the last file broke off, so another address is wanted.
+    typealias Sound = @Sendable (SyncedSong, _ again: Bool) async throws -> SoundFile
     typealias Fetch = @Sendable (URLRequest, @escaping @Sendable (Double) async -> Void) async throws -> URL
 
     private(set) var active: [Active] = []
@@ -38,6 +39,8 @@ final class Downloads {
     private(set) var hold: Hold?
     /// Goes up each time the queue has been read again: a page that shows where songs stand looks again then.
     private(set) var changes = 0
+    /// Songs whose file is being replaced by another version.
+    private(set) var swapping: Set<Int64> = []
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var queue: DownloadQueue?
@@ -86,7 +89,12 @@ final class Downloads {
         self.defaults = defaults
         self.settings = settings ?? DownloadSettings(source: nil, defaults: defaults)
         let youtube = YouTubeSound(send: Self.youTube)
-        self.sound = sound ?? { try await youtube.file(of: youtube.video(of: $0)) }
+        self.sound = sound ?? { song, again in
+            let video = try await youtube.video(of: song)
+            var file = try await youtube.file(of: video, again: again)
+            file.video = video
+            return file
+        }
         self.fetch = fetch ?? { try await Fetcher.shared.fetch($0, progress: $1) }
         open()
         guard watchesNetwork else { return }
@@ -277,6 +285,7 @@ final class Downloads {
             let busy = Set(active.map(\.id))
             (waitingCount, failedCount, waiting, ended) = (counts.waiting, counts.failed, next.filter { !busy.contains($0.id) }, last)
             changes &+= 1
+            library.readReviews()
         } catch { library.message = "The downloads couldn't be read. \(error)" }
     }
 
@@ -353,10 +362,10 @@ final class Downloads {
         let cover = Task { await Self.cover(art) }
         do {
             let files = library.musicFiles
-            let track = try await made(item, cover)
+            let (track, video) = try await made(item, cover)
             do {
                 try Task.checkCancellation()
-                if let added = try await queue.finish(id, with: track) {
+                if let added = try await queue.finish(id, with: track, from: video) {
                     forget(id)
                     library.arrived(added, for: id)
                     Self.note("song \(id) came in, \(added.format)")
@@ -372,15 +381,17 @@ final class Downloads {
 
     /// The song as a file of the library: from Stash's Tidal when the listener asks for that, and from YouTube when they don't, or when
     /// Tidal doesn't have the song and YouTube may stand in.
-    private func made(_ item: Download, _ cover: Task<Data?, Never>) async throws -> Track {
+    private func made(_ item: Download, _ cover: Task<Data?, Never>) async throws -> (Track, video: String?) {
         let id = item.id, song = item.song.song, choice = settings.asked, files = library.musicFiles
-        if let source = settings.source, choice.quality != .youtube, Date() >= youtubeUntil, leftTidal[id] != choice, try await !isTidalOut(for: id, choice) {
+        // The listener's own match is one video, and nothing else.
+        let picked = try? await queue?.picked(for: id)
+        if picked == nil, let source = settings.source, choice.quality != .youtube, Date() >= youtubeUntil, leftTidal[id] != choice, try await !isTidalOut(for: id, choice) {
             defer { if asksFirst == id { asksFirst = nil } }
             do {
                 let (came, listed) = try await fromTidal(item, source, choice)
                 defer { came.remove() }
                 set(id, .saving)
-                return try await files.keep(came, as: song, cover: await cover.value, listed: listed)
+                return (try await files.keep(came, as: song, cover: await cover.value, listed: listed), nil)
             } catch let error where choice.youtubeFallback && leavesYouTube(error, id) {
                 Self.note("song \(id) not from Tidal (\(Journal.words(error))): YouTube instead")
                 // Before a sound is given, only these two answers are about the one song.
@@ -395,7 +406,7 @@ final class Downloads {
                 set(id, .matching)
             }
         }
-        let found = try await sound(item.song)
+        let found = try await sound(picked.map(item.song.played(as:)) ?? item.song, breaks[id, default: 0] > 0)
         set(id, .downloading, 0)
         var request = found.request
         request.allowsCellularAccess = anyNetwork
@@ -403,7 +414,74 @@ final class Downloads {
         defer { try? FileManager.default.removeItem(at: file) }
         if let length = found.length, try file.resourceValues(forKeys: [.fileSizeKey]).fileSize != length { throw URLError(.networkConnectionLost) }
         set(id, .saving)
-        return try await files.keep(.m4a(file), as: song, cover: await cover.value)
+        return (try await files.keep(.m4a(file), as: song, cover: await cover.value), picked ?? found.video)
+    }
+
+    // MARK: Songs to review
+
+    /// The listener's own match for a song that wasn't found: it is downloaded now.
+    func pick(_ version: SongVersion, for song: Int64) {
+        forget(song)
+        change { try await $0.pick(version.id, for: song) }
+    }
+
+    /// Songs that needn't be looked for any more.
+    func dismiss(_ songs: [Int64]) { change { for song in songs { try await $0.cancel(song) } } }
+
+    /// Another version in the place of a file that is the wrong song. The old one stays until the new one is here.
+    func swap(_ track: Track, for version: SongVersion) async {
+        guard let queue, swapping.insert(track.id).inserted else { return }
+        defer { swapping.remove(track.id) }
+        do {
+            guard let song = try await queue.download(of: track.id) else { return library.readReviews() }
+            let cover = Task { await Self.cover(song.song.artURL) }, files = library.musicFiles
+            let found = try await sound(song.played(as: version.id), false)
+            var request = found.request
+            request.allowsCellularAccess = anyNetwork
+            let file = try await fetch(request) { _ in }
+            defer { try? FileManager.default.removeItem(at: file) }
+            if let length = found.length, try file.resourceValues(forKeys: [.fileSizeKey]).fileSize != length { throw URLError(.networkConnectionLost) }
+            let new = try await files.keep(.m4a(file), as: song.song, cover: await cover.value)
+            guard let (now, old) = try await queue.swap(track.id, for: new, picked: version.id) else { return files.deleteMusic(new.fileName) }
+            library.swapped(now, for: old)
+            Self.note("song \(song.id) has another file")
+        } catch {
+            Self.note("another file for a flagged song didn't come: \(Journal.words(error))")
+            library.message = "Couldn't download '\(track.title)'. It's back in the list to try again."
+        }
+    }
+
+    /// Whether "Find in FLAC" can do something for this song.
+    func canFindInFlac(_ track: Track) -> Bool { settings.source != nil && track.format != "FLAC" }
+
+    /// The song in FLAC in the place of a file that isn't, whatever downloads are to be otherwise. The old one stays when there is none.
+    func findInFlac(_ track: Track) async {
+        guard let queue, let source = settings.source, canFindInFlac(track), swapping.insert(track.id).inserted else { return }
+        defer { swapping.remove(track.id) }
+        library.message = "Looking for FLAC…"
+        let choice = DownloadChoice(quality: .lossless, hiRes: settings.choice.hiRes, aacWhenNoFlac: false, youtubeFallback: false)
+        do {
+            guard let song = try await queue.download(of: track.id), let match = try await source.find(song.song) else { throw TidalProblem.miss }
+            let cover = Task { await Self.cover(song.song.artURL) }, files = library.musicFiles
+            let sound: TidalSound
+            do { sound = try await source.sound(match.id, choice) } catch {
+                settings.heard(await source.allowance(false))
+                throw error
+            }
+            settings.heard(await source.allowance(false))
+            guard sound.isLossless else { throw TidalProblem.miss }
+            let came = try await fetched(sound, source, for: song.id)
+            defer { came.remove() }
+            let new = try await files.keep(came, as: song.song, cover: await cover.value, listed: match.song.durationMs > 0 ? match.song.durationMs : song.song.durationMs)
+            guard let (now, old) = try await queue.swap(track.id, for: new, picked: nil) else { return files.deleteMusic(new.fileName) }
+            library.swapped(now, for: old)
+            library.message = "Upgraded to FLAC"
+            Self.note("song \(song.id) is FLAC now")
+        } catch {
+            Self.note("no FLAC for a song: \(Journal.words(error))")
+            let isMissing = [TidalProblem.miss, .refused].contains(error as? TidalProblem) || error is OnlyASample
+            library.message = isMissing ? "No lossless match found" : "Couldn't check lossless sources"
+        }
     }
 
     /// Whether Tidal has just said where the song's sound is, so that there is nothing to ask.
@@ -431,15 +509,19 @@ final class Downloads {
             gaveAt = Date()
         }
         set(id, .downloading, 0)
+        return (try await fetched(sound, source, for: id), listed)
+    }
+
+    private func fetched(_ sound: TidalSound, _ source: Lossless, for id: Int64) async throws -> Came {
         if sound.inPieces {
             let plan = try Dash.plan(try await source.pieces(sound.url), from: sound.url)
             let files = try await fetchAll([plan.first] + plan.pieces, id)
-            return (.pieces(first: files[0], rest: Array(files.dropFirst()), isFlac: sound.isLossless), listed)
+            return .pieces(first: files[0], rest: Array(files.dropFirst()), isFlac: sound.isLossless)
         }
         var request = URLRequest(url: sound.url, timeoutInterval: 60)
         request.allowsCellularAccess = anyNetwork
         let file = try await fetch(request) { [weak self] part in await self?.came(part, of: id) }
-        return (sound.isLossless ? .flac(file) : .m4a(file), listed)
+        return sound.isLossless ? .flac(file) : .m4a(file)
     }
 
     /// Downloads a stream's pieces, six at a time, through the same door as whole files: iOS carries on with the ones under way
@@ -565,7 +647,7 @@ final class Downloads {
         switch error {
         case SoundProblem.noMatch:
             let isUnasked = tidalOutUntil != nil && leftTidal[id] == nil && settings.asked.quality != .youtube
-            await fail(isUnasked ? "Not found on YouTube Music, and Tidal was busy. Try again later." : "Not found on YouTube Music")
+            await fail(isUnasked ? LibraryStore.notFound + ", and Tidal was busy. Try again later." : LibraryStore.notFound)
         case SoundProblem.refused(let why): await fail(why.isEmpty ? "YouTube didn't give a file for this song" : "YouTube won't play this song: \(why)")
         case SoundProblem.botCheck, SoundProblem.busy:
             // The others go on: Tidal may have them, and YouTube asks this of some songs only.

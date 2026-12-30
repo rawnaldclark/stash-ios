@@ -99,6 +99,8 @@ struct ChoosePage: View {
                 pill("Playlists \(all.filter { $0.kind == .playlist }.count)", .playlist)
                 pill("Mixes \(all.filter { $0.kind == .mix }.count)", .mix)
                 if all.contains(where: { $0.kind == .liked }) { pill("Liked", .liked) }
+                let albums = all.filter { $0.kind == .album }.count
+                if albums > 0 { pill("Albums \(albums)", .album) }
             }
             .padding(.horizontal, 20)
         }
@@ -141,6 +143,8 @@ struct ChoosePage: View {
 /// A playlist in a list: its cover, its name, how many songs.
 struct PlaylistText: View {
     let playlist: Playlist
+    /// In the Library: whether it is pinned to the top there.
+    var showsPin = false
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -152,6 +156,9 @@ struct PlaylistText: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if showsPin, playlist.isPinned {
+                Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Color(palette.textSecondary)).accessibilityLabel("Pinned")
+            }
         }
         .contentShape(Rectangle())
     }
@@ -208,101 +215,6 @@ struct SaveCircle: View {
         .accessibilityLabel("Save \(name)")
         .accessibilityValue(isOn ? "Saved" : "Not saved")
         .accessibilityAddTraits(.isToggle)
-    }
-}
-
-/// A playlist's songs. Those whose file is here play. The rest stream while Stash is Online; Offline they wait, dimmed, for their download.
-/// One the listener made can be renamed and removed here, and songs taken out of it.
-struct PlaylistPage: View {
-    let playlist: Playlist
-    @Environment(SyncModel.self) private var sync
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @Environment(Streams.self) private var streams
-    @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
-    /// Nil until they've been read from the library.
-    @State private var songs: [SyncedSong]?
-    @State private var selection = Picking()
-    @State private var asked: OwnPlaylistActions.Ask?
-
-    private struct Showing: Equatable { let playlist: Playlist, changes: Int }
-
-    var body: some View {
-        let now = sync.current(playlist)
-        let tracks = Dictionary(library.songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), isOnline = streams.isOnline
-        let rows: [(SyncedSong, Track?)] = (songs ?? []).map { song in (song, song.trackID.flatMap { tracks[$0] } ?? (isOnline ? tracks[-song.id] ?? Track(streaming: song) : nil)) }
-        let here = rows.compactMap(\.1)
-        VStack(spacing: 0) {
-            HStack {
-                IconButton("chevron.left", "Back", size: 19) { dismiss() }
-                Spacer()
-                SaveCircle(isOn: now.isOn, name: now.name) { Task { await sync.pick([now.id], !now.isOn) } }
-                if now.isOwn {
-                    Menu { OwnPlaylistActions(asked: $asked) } label: {
-                        Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
-                    }
-                    .foregroundStyle(Color(palette.text))
-                    .accessibilityLabel("More options")
-                }
-            }
-            .padding(.horizontal, 8)
-            List {
-                header(now, here).songRow()
-                if songs != nil {
-                    if rows.isEmpty, now.isOwn { noSongs.songRow() } else if rows.isEmpty { waiting(now).songRow() }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        if let track = row.1 {
-                            SongRow(track: track, take: now.isOwn ? { take(row.0, from: now) } : nil) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0, as: .playlist(now)) }
-                        } else {
-                            WaitingRow(title: row.0.song.title, artist: row.0.song.artists.joined(separator: ", "), art: row.0.song.artURL)
-                                .songRow()
-                                .contextMenu { if now.isOwn { TakeButton { take(row.0, from: now) } } }
-                        }
-                    }
-                }
-            }
-            .stashList()
-        }
-        .background(Color(palette.background).ignoresSafeArea())
-        .picks(here, with: selection)
-        .stashPage()
-        .managesOwn(now, $asked) { dismiss() }
-        .task(id: Showing(playlist: now, changes: now.isOwn ? sync.ownChanges : 0)) {
-            songs = await sync.songs(in: now.id)
-            if isOnline, now.syncedAt == nil { await sync.read(now) }
-        }
-    }
-
-    private func take(_ song: SyncedSong, from now: Playlist) {
-        Task { library.message = await sync.take(song, from: now) ? "Removed from this playlist." : "That couldn't be saved." }
-    }
-
-    private var noSongs: some View {
-        VStack(spacing: 8) {
-            Text("No songs yet").stashFont(.title)
-            Text("Tap \(Image(systemName: "ellipsis")) beside any song, then Save to Playlist, and it shows up here.")
-                .stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center)
-        }
-        .padding(.top, 24)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func header(_ now: Playlist, _ here: [Track]) -> some View {
-        VStack(spacing: 6) {
-            PlaylistCover(playlist: now, side: 200, corner: 12)
-            Text(now.name).stashFont(.headline).multilineTextAlignment(.center).padding(.top, 10).accessibilityAddTraits(.isHeader)
-            Text(now.keptLine).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            if !here.isEmpty { PlayButtons(tracks: here, list: .playlist(now)) { await library.pick(now, sync) } }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func waiting(_ now: Playlist) -> some View {
-        let text = if now.syncedAt != nil { "This playlist is empty." } else if now.isOn || streams.isOnline { "Its songs show up here once they've been read." } else {
-            "Tap the arrow to keep this playlist on your phone."
-        }
-        return Text(text).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center).padding(.top, 12).frame(maxWidth: .infinity)
     }
 }
 

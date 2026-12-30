@@ -18,6 +18,8 @@ public struct AlbumRoles: Equatable, Sendable {
 
 public struct CoverPalette: Equatable, Sendable {
     enum Kind { case idle, cover, neutral }
+    /// Black and white, or nearly.
+    public var isGrey: Bool { kind == .neutral }
     let hue, vibSaturation, vibLightness: Double
     let dom, vib, mut: ARGB
     let textDark: ARGB
@@ -207,7 +209,7 @@ extension ARGB {
     }
 
     /// This colour at `alpha` over an opaque one.
-    func over(_ base: ARGB, alpha: Double) -> ARGB {
+    public func over(_ base: ARGB, alpha: Double) -> ARGB {
         func mix(_ a: Double, _ b: Double) -> UInt32 { UInt32(clamp(((a * alpha + b * (1 - alpha)) * 255).rounded(), 0, 255)) }
         return ARGB(0xFF00_0000 | mix(red, base.red) << 16 | mix(green, base.green) << 8 | mix(blue, base.blue))
     }

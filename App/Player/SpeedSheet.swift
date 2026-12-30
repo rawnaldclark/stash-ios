@@ -1,7 +1,7 @@
 import StashKit
 import SwiftUI
 
-/// Android's SpeedSheet: the usual speeds, or one of one's own. It holds until Stash is closed, for every song.
+/// Android's SpeedSheet: the usual speeds, or one of one's own, which holds until Stash is closed, for every song. Below them Tuning, which stays.
 struct SpeedSheet: View {
     @Environment(Player.self) private var player
     @Environment(\.palette) private var palette
@@ -36,12 +36,14 @@ struct SpeedSheet: View {
                 }
                 .buttonStyle(Pressed())
                 .padding(.top, 8)
+                TuningChoices { dismiss() }.padding(.top, 20)
             }
             .padding(24)
         }
         .scrollBounceBehavior(.basedOnSize)
         .foregroundStyle(Color(palette.text))
-        .presentationDetents([.medium, .large])
+        // Fully open: with Tuning's lines about the song, half the height cuts it off.
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(palette.elevated))
         .alert("Custom speed", isPresented: $isAsking) {

@@ -87,7 +87,7 @@ final class DownloadWaitsTests: XCTestCase {
         let source = Lossless(find: { try await pretend.find($0) }, sound: { track, _ in try await pretend.sound(track) }, pieces: { _ in "" }, allowance: { _ in nil })
         let settings = DownloadSettings(source: tidal ? source : nil, defaults: defaults)
         settings.choice.youtubeFallback = fallback
-        return Downloads(library: library, defaults: defaults, settings: settings, sound: { try await pretend.youtube($0) },
+        return Downloads(library: library, defaults: defaults, settings: settings, sound: { song, _ in try await pretend.youtube(song) },
                          fetch: { try await pretend.file($0, $1) }, watchesNetwork: false, patience: patience)
     }
 

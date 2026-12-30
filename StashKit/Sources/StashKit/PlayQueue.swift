@@ -110,7 +110,7 @@ public struct PlayQueue: Equatable, Sendable {
         join(tracks, as: list)
     }
 
-    private mutating func insert(_ entry: Entry, at place: Int) {
+    mutating func insert(_ entry: Entry, at place: Int) {
         // In the order shuffle goes back to, it follows the same song it follows here.
         let after = place > 0 ? unshuffled.firstIndex(of: entries[place - 1].id) : nil
         unshuffled.insert(entry.id, at: place == entries.count ? unshuffled.count : (after.map { $0 + 1 } ?? 0))

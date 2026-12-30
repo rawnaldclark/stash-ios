@@ -68,18 +68,24 @@ extension YouTubeSound {
 
     /// One of YouTube Music's playlists ("VL…"), as an album's page shows one: its name, who made it, and up to three pages of songs, about 300. One that
     /// is like a radio has no end: its first page alone.
-    public func playlist(_ id: String) async throws -> AlbumPage {
+    public func playlist(_ id: String) async throws -> AlbumPage { try await playlist(id, most: 3).page }
+
+    /// Up to [most] pages of it, and whether that was all.
+    func playlist(_ id: String, most: Int) async throws -> (page: AlbumPage, isWhole: Bool) {
         let id = id.hasPrefix("VL") ? id : "VL" + id
         let first = try await ask(Self.web, "browse", ["browseId": id])
         guard var page = Self.playlistPage(first, id: id) else { throw ServiceProblem.unreadable }
-        var last = YouTubeMusicClient.Page(first), read = 1
-        while !id.hasPrefix("VLRD"), read < 3, let next = last.next, let answer = try? await ask(Self.web, "browse", ["continuation": next]) {
+        var last = YouTubeMusicClient.Page(first), read = 1, rows = last.items.count
+        let isEndless = id.hasPrefix("VLRD"), total = last.songCount
+        while !isEndless, read < most, let next = last.next, let answer = try? await ask(Self.web, "browse", ["continuation": next]) {
             last = YouTubeMusicClient.Page(answer)
             page.songs = (page.songs + last.items.compactMap(Self.listed)).unique(\.id)
+            rows += last.items.count
             read += 1
         }
         guard !page.songs.isEmpty else { throw ServiceProblem.unreadable }
-        return page
+        // The page says how many there are; a few that can't be shown are nothing to speak of.
+        return (page, isEndless || last.next == nil && Double(rows) >= Double(total ?? 0) * 0.95)
     }
 
     // MARK: Reading the answers

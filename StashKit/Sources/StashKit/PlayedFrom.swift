@@ -3,8 +3,8 @@ import Foundation
 /// What a song was played from, kept with its play (Android's PlayedFrom). Home shows an album, a playlist, a mix or Liked Songs once for every song heard from it, and
 /// all other songs one by one.
 public struct PlayedFrom: Codable, Hashable, Sendable {
-    /// [alone]: a song by itself, or a list that is none of the others.
-    public enum Kind: String, Codable, Sendable { case album, playlist, mix, liked, artist, radio, search, alone = "none" }
+    /// [alone]: a song by itself, or a list that is none of the others. [post]: one of Community's, which isn't kept with a play.
+    public enum Kind: String, Codable, Sendable { case album, playlist, mix, liked, artist, radio, search, post, alone = "none" }
     public let kind: Kind
     /// Which one: a playlist's number here, "stash:" and the number of a mix that Stash made, or "youtube:" and the page of an album or a playlist that was looked up.
     public let id: String?
@@ -25,6 +25,7 @@ public struct PlayedFrom: Codable, Hashable, Sendable {
     public static func mix(_ mix: Mix) -> PlayedFrom { PlayedFrom(.mix, id: "stash:\(mix.id)", name: mix.name) }
     public static func artist(_ name: String) -> PlayedFrom { PlayedFrom(.artist, name: name) }
     public static func radio(_ name: String) -> PlayedFrom { PlayedFrom(.radio, name: name) }
+    public static func post(_ post: CommunityPost) -> PlayedFrom { PlayedFrom(.post, id: post.id, name: post.title) }
 
     /// The page of an album or a playlist that was looked up.
     public var page: String? { id.flatMap { $0.hasPrefix("youtube:") ? String($0.dropFirst(8)) : nil } }
@@ -32,7 +33,7 @@ public struct PlayedFrom: Codable, Hashable, Sendable {
     /// The same for all songs of one card; nil for songs that have a card each. The library's copy of an album and its page are one.
     public var key: String? {
         switch kind {
-        case .album: "album\u{1}" + fold(name ?? "") + "\u{1}" + fold(artist ?? "")
+        case .album: "album\u{1}" + fold(name ?? "") + "\u{1}" + fold((artist ?? "").firstArtist)
         case .playlist, .mix: id.map { "list\u{1}" + $0 }
         case .liked: "liked"
         default: nil
@@ -76,8 +77,8 @@ extension LibraryStore {
     /// The songs whose covers a playlist wears: its first ones with a cover each of their own.
     func coverSongs(of playlist: Int64, most: Int = 4) throws -> [Int64] {
         try db.query("""
-            SELECT COALESCE(s.track_id, -s.id), COALESCE(t.art_name, s.art_url) AS art, MIN(l.position) AS place
-            FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id
+            SELECT COALESCE(s.track_id, -s.id), COALESCE(t.art_name, s.art_url) AS art, MIN(COALESCE(o.rank, 1000000000 + l.position)) AS place
+            FROM playlist_songs l JOIN songs s ON s.id = l.song_id LEFT JOIN tracks t ON t.id = s.track_id \(Self.ranked)
             WHERE l.playlist_id = ? AND art IS NOT NULL AND art != '' GROUP BY art ORDER BY place LIMIT ?
             """, [.int(playlist), .int(Int64(most))]) { $0.int(0) }
     }

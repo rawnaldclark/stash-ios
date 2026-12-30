@@ -11,9 +11,22 @@ struct StashApp: App {
     @State private var sound: Sound
     @State private var crossfading: Crossfading
     @State private var evenness: Evenness
+    @State private var tuner: Tuner
+    @State private var match: BetterMatch
+    @State private var review: Review
     @State private var fullArt: FullArtChoice
+    @State private var albumPages: AlbumPages
+    @State private var buttons: PlayerButtons
+    @State private var look: PlayerLook
+    @State private var hearts: HeartsElsewhere
     @State private var theme: ThemeChoice
+    @State private var layout: HomeLayout
     @State private var stations: Stations
+    @State private var community: CommunityModel
+    @State private var sessions: Sessions
+    @State private var onAir: OnAir
+    /// The listener's station goes on the air by itself, for as long as Stash runs.
+    private let selfLive: SelfLive
     @State private var listening: Listening
     @State private var accounts: Accounts
     @State private var sync: SyncModel
@@ -23,9 +36,15 @@ struct StashApp: App {
     @State private var mixes: Mixes
     @State private var lyrics: LyricsModel
     @State private var scrobbling: Scrobbling
+    @State private var links: Links
+    @State private var sharing: Sharing
+    @State private var toYouTube: ToYouTube
+    @State private var backups: Backups
+    @State private var autoBackups: AutoBackups
     @State private var search: Search
     @State private var moods: Moods
     @State private var because: Because
+    @State private var releases: Releases
     @State private var pages: Pages
     @State private var updates: Updates
     @Environment(\.scenePhase) private var scene
@@ -72,18 +91,47 @@ struct StashApp: App {
         #endif
         _scrobbling = State(initialValue: scrobbling)
         #if DEBUG
+        _links = State(initialValue: DebugLaunch.links() ?? .built(accounts, scrobbling))
+        #else
+        _links = State(initialValue: Links.built(accounts, scrobbling))
+        #endif
+        #if DEBUG
+        let sharing = DebugLaunch.sharing(library) ?? .built(library)
+        #else
+        let sharing = Sharing.built(library)
+        #endif
+        _sharing = State(initialValue: sharing)
+        #if DEBUG
+        _toYouTube = State(initialValue: DebugLaunch.toYouTube(sync, library) ?? .built(accounts, sync, library))
+        #else
+        _toYouTube = State(initialValue: .built(accounts, sync, library))
+        #endif
+        sharing.onChange = { [weak sync] in await sync?.followedChanged() }
+        mixes.onChange = { [weak sharing] in sharing?.changed() }
+        #if DEBUG
         let listening = DebugLaunch.listening(library) ?? .built(library)
         #else
         let listening = Listening.built(library)
         #endif
         _listening = State(initialValue: listening)
+        listening.lastFm = { scrobbling.lastFmAccount }
+        scrobbling.onLastFmGone = { listening.forgetLastFm() }
         library.keepsPlays = { !listening.isPaused }
         library.onStart = { if !listening.isPaused { scrobbling.started($0, seconds: $1) } }
         library.onPlay = {
             listening.changed()
             Task { await scrobbling.send() }
         }
-        library.onHeart = { scrobbling.hearted($0, $1) }
+        #if DEBUG
+        let hearts = DebugLaunch.hearts(library) ?? .built(accounts, library)
+        #else
+        let hearts = HeartsElsewhere.built(accounts, library)
+        #endif
+        _hearts = State(initialValue: hearts)
+        library.onHeart = {
+            scrobbling.hearted($0, $1)
+            hearts.hearted($0, $1)
+        }
         _mixes = State(initialValue: mixes)
         let player = Player(library: library, streams: streams)
         _player = State(initialValue: player)
@@ -104,21 +152,68 @@ struct StashApp: App {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let evenness = Evenness(player: player, library: library)
         _evenness = State(initialValue: evenness)
+        let tuner = Tuner(player: player, library: library)
+        _tuner = State(initialValue: tuner)
+        #if DEBUG
+        let versions = DebugLaunch.versions() ?? .youTube(send: Downloads.plain)
+        #else
+        let versions = VersionSource.youTube(send: Downloads.plain)
+        #endif
+        _match = State(initialValue: BetterMatch(source: versions, player: player, library: library, streams: streams))
+        _review = State(initialValue: Review(source: versions, player: player, library: library, streams: streams, downloads: downloads))
+        streams.picked = { library.picked(for: $0) }
         let counted = library.onStart
         library.onStart = { track, seconds in
             counted(track, seconds)
             evenness.measureSoon(track)
+            tuner.measureSoon(track)
         }
         let fullArt = FullArtChoice()
         _fullArt = State(initialValue: fullArt)
+        #if DEBUG
+        let albumPages = DebugLaunch.albumPages() ?? .built(library)
+        #else
+        let albumPages = AlbumPages.built(library)
+        #endif
+        _albumPages = State(initialValue: albumPages)
+        let buttons = PlayerButtons()
+        _buttons = State(initialValue: buttons)
         let theme = ThemeChoice()
         _theme = State(initialValue: theme)
+        let playerLook = PlayerLook()
+        _look = State(initialValue: playerLook)
+        let layout = HomeLayout()
+        _layout = State(initialValue: layout)
         #if DEBUG
         let stations = DebugLaunch.stations(player, library, streams) ?? .built(player, library, streams)
         #else
         let stations = Stations.built(player, library, streams)
         #endif
         _stations = State(initialValue: stations)
+        #if DEBUG
+        let community = DebugLaunch.community(library, player, streams, stations, layout) ?? .built(library, player, streams, stations, layout, isFresh: library.isNew)
+        #else
+        let community = CommunityModel.built(library, player, streams, stations, layout, isFresh: library.isNew)
+        #endif
+        _community = State(initialValue: community)
+        #if DEBUG
+        let sessions = PretendRoom.sessions(library, player, stations, community) ?? .built(library, player, stations, community)
+        #else
+        let sessions = Sessions.built(library, player, stations, community)
+        #endif
+        _sessions = State(initialValue: sessions)
+        let hearted = library.onHeart
+        library.onHeart = { [weak player] track, isOn in
+            hearted(track, isOn)
+            if isOn, track.id == player?.current?.id { sessions.kept() }
+        }
+        let onAir = OnAir(community: community, sessions: sessions, library: library, layout: layout), notice = OnAirNotice(end: { sessions.session.end() })
+        _onAir = State(initialValue: onAir)
+        selfLive = SelfLive(onAir: onAir, sessions: sessions, streams: streams, layout: layout, isPlaying: { [weak player] in player?.isPlaying ?? false }) { station in
+            notice.show(station)
+            if let station { library.message = "\(station.name) is on the air" }
+        }
+        community.onChange = { [weak sync] in await sync?.followedChanged() }
         #if DEBUG
         let lyrics = DebugLaunch.lyrics() ?? .built(library)
         #else
@@ -130,6 +225,7 @@ struct StashApp: App {
             arrived(song, track)
             lyrics.fetch(track)
             evenness.catchUp()
+            tuner.catchUp()
         }
         #if DEBUG
         let search = Search(catalog: DebugLaunch.catalog() ?? .youTube(send: Downloads.youTube))
@@ -149,6 +245,14 @@ struct StashApp: App {
         let because = Because.built(library, streams)
         #endif
         _because = State(initialValue: because)
+        #if DEBUG
+        let releases = DebugLaunch.releases(library, streams) ?? .built(library, streams)
+        #else
+        let releases = Releases.built(library, streams)
+        #endif
+        _releases = State(initialValue: releases)
+        // A single play that goes says nothing about whom the listener hears.
+        listening.onTaken = { all in Task { await because.forget(); if all { await releases.forget() } } }
         _pages = State(initialValue: Pages(library: library, catalog: search.catalog, links: StashLinks(send: Journal.shared.noting("links", Downloads.plain))) { streams.isOnline })
         #if DEBUG
         _updates = State(initialValue: DebugLaunch.updates() ?? Updates())
@@ -158,9 +262,13 @@ struct StashApp: App {
         _downloads = State(initialValue: downloads)
         sync.onChange = {
             downloads.start()
+            sharing.changed()
             Task { await mixes.catchUp() }
         }
+        sync.onReorder = { sharing.changed() }
+        sync.onSynced = { Task { await sharing.catchUp(all: true) } }
         sync.onLeave = { downloads.letGo() }
+        sync.onRefreshed = { library.clearLeft(sparing: Set(player.queue.entries.map(\.track.id))) }
         sync.isOnline = { streams.isOnline }
         sync.onStreams = {
             library.show(streams: $0)
@@ -174,13 +282,60 @@ struct StashApp: App {
         }
         streams.aacWhenNoFlac = { downloadSettings.choice.aacWhenNoFlac }
         library.onDelete = {
+            // One that was blocked while it came in needn't.
+            downloads.letGo()
             Task {
                 await sync.load()
                 await sync.loadStreams()
+                await mixes.load()
             }
+            sharing.changed()
         }
         Task { await sync.loadStreams() }
         downloads.onArrival = { Task { await sync.load() } }
+        let readSettings = {
+            downloadSettings.read()
+            streams.read()
+            search.read()
+            moods.read()
+            sound.read()
+            crossfading.read()
+            evenness.read()
+            tuner.read()
+            fullArt.read()
+            albumPages.read()
+            buttons.read()
+            playerLook.read()
+            theme.read()
+            layout.read()
+            stations.read()
+            listening.read()
+        }
+        let backups = Backups(library: library)
+        backups.isBusy = { sync.isSyncing }
+        backups.onReplace = { player.empty() }
+        backups.onRestore = { hasLibrary, hasSettings in
+            if hasSettings {
+                readSettings()
+                mixes.read()
+                sync.read()
+                lyrics.read()
+                scrobbling.read()
+            }
+            guard hasLibrary else { return }
+            library.readAgain()
+            await sync.load()
+            await sync.loadStreams()
+            await mixes.load()
+            await sharing.load()
+            await because.forget()
+            await releases.forget()
+            listening.changed()
+            downloads.start()
+        }
+        _backups = State(initialValue: backups)
+        let autoBackups = AutoBackups(library: library, backups: backups)
+        _autoBackups = State(initialValue: autoBackups)
         openAgain = {
             let isBack = library.open()
             if isBack { UserDefaults.standard.fallBack(on: UserDefaults.file) }
@@ -190,28 +345,28 @@ struct StashApp: App {
             mixes.open()
             lyrics.open()
             scrobbling.open()
+            hearts.open()
+            sharing.open()
             stations.open()
+            community.open()
             listening.open()
             because.open()
+            releases.open()
             guard isBack else { return }
             Journal.shared.open(in: library.folder.appending(path: "log"))
             Journal.shared.note("app", "the library couldn't be opened at the start, and is open now")
-            downloadSettings.read()
-            streams.read()
-            search.read()
-            moods.read()
-            sound.read()
-            crossfading.read()
             evenness.open()
-            evenness.read()
-            fullArt.read()
-            theme.read()
-            stations.read()
-            listening.read()
+            tuner.open()
+            readSettings()
+            autoBackups.read()
             player.restore()
         }
         sync.openAgain = openAgain
-        AutoSync.register(sync, downloads) { await evenness.finish() }
+        AutoSync.register(sync, downloads) {
+            await autoBackups.saveIfDue()
+            await evenness.finish()
+            await tuner.finish()
+        }
     }
 
     var body: some Scene {
@@ -225,10 +380,25 @@ struct StashApp: App {
                 .environment(sound)
                 .environment(crossfading)
                 .environment(evenness)
+                .environment(tuner)
+                .environment(match)
+                .environment(review)
                 .environment(fullArt)
+                .environment(albumPages)
+                .environment(buttons)
+                .environment(look)
+                .environment(links)
+                .environment(sharing)
+                .environment(toYouTube)
+                .environment(backups)
+                .environment(autoBackups)
                 .environment(theme)
+                .environment(layout)
                 .preferredColorScheme(theme.mode.scheme)
                 .environment(stations)
+                .environment(community)
+                .environment(sessions)
+                .environment(onAir)
                 .environment(listening)
                 .environment(accounts)
                 .environment(sync)
@@ -238,9 +408,11 @@ struct StashApp: App {
                 .environment(mixes)
                 .environment(lyrics)
                 .environment(scrobbling)
+                .environment(hearts)
                 .environment(search)
                 .environment(moods)
                 .environment(because)
+                .environment(releases)
                 .environment(pages)
                 .environment(updates)
                 .onChange(of: scene, initial: true) { _, now in
@@ -252,9 +424,16 @@ struct StashApp: App {
                         downloads.start()
                         Task { await sync.comeBack() }
                         Task { await mixes.catchUp() }
+                        Task { await sharing.catchUp() }
                         Task { await scrobbling.comeBack() }
                         Task { await listening.findGenres(unasked: true) }
                         evenness.catchUp()
+                        tuner.catchUp()
+                        Task {
+                            // After what the first screen needs.
+                            try? await Task.sleep(for: .seconds(5))
+                            await autoBackups.saveIfDue()
+                        }
                         Task { await updates.lookNowAndThen() }
                     // Asked again each time: iOS forgets a request once it has been used.
                     case .background: sync.plan()
@@ -265,10 +444,18 @@ struct StashApp: App {
                 .task {
                     await DebugLaunch.run(library, player, sync)
                     await DebugLaunch.heard(library, listening, sync)
+                    await DebugLaunch.backUp(autoBackups)
+                    await DebugLaunch.shareMix(sharing, sync, toYouTube)
+                    await PretendRoom.show(sessions, onAir)
                     // `-view artist`, `-view album`: the page of the song playing. `-share YES`: its Share.
                     if let track = player.current {
                         if let kind = UserDefaults.standard.string(forKey: "view") { pages.view(kind == "artist" ? .artist : .album, of: track) }
                         if UserDefaults.standard.bool(forKey: "share") { pages.sharing = track }
+                        // `-edit YES`: its details are open, as it came. `-edit done`: they were changed before.
+                        if let how = UserDefaults.standard.string(forKey: "edit") {
+                            _ = library.edit(track, how == "done" ? SongEdit(title: "Low Tide (live)", artist: "Marlow Vane & Friends", album: "Night Work") : nil)
+                            library.editing = track
+                        }
                     }
                     // `-radio YES`: a station from the song playing. `-radio sheet`: the sheet it is started on.
                     guard let how = UserDefaults.standard.string(forKey: "radio"), let track = player.current else { return }
@@ -353,7 +540,7 @@ enum DebugLaunch {
         silence.frameLength = silence.frameCapacity
         try? AVAudioFile(forWriting: file, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]).write(from: silence)
         let sound = (try? Data(contentsOf: file)) ?? Data()
-        let finder = StreamFinder(tidal: nil, youtube: { _ in SoundFile(url: URL(string: "https://stash.invalid/silence")!, length: sound.count) }, send: { request in
+        let finder = StreamFinder(tidal: nil, youtube: { _, _ in SoundFile(url: URL(string: "https://stash.invalid/silence")!, length: sound.count) }, send: { request in
             let bounds = request.value(forHTTPHeaderField: "Range")?.dropFirst(6).split(separator: "-").compactMap { Int($0) } ?? [0, sound.count - 1]
             return (sound.subdata(in: bounds[0]..<min(bounds[1] + 1, sound.count)), HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: nil, headerFields: nil)!)
         }, cache: SongCache(folder: .temporaryDirectory.appending(path: "Songs"), limit: 500 << 20))
@@ -409,6 +596,8 @@ enum DebugLaunch {
         }
         let how = UserDefaults.standard.string(forKey: "scrobbling")
         let scrobbling = Scrobbling(.init(keys: how.flatMap { _ in LastFmKeys(key: "pretend", secret: "pretend", server: "", version: "0") }, send: { request in
+            // `-weekly YES`: this week's playlists of ListenBrainz are there. `-weekly none`: it hasn't made any yet.
+            if let weekly = UserDefaults.standard.string(forKey: "weekly"), request.url?.host == "api.listenbrainz.org" { return try PretendLinks.weekly(request, isNone: weekly == "none") }
             guard request.url?.query?.contains("auth.getToken") == true else { throw URLError(.notConnectedToInternet) }
             return (Data(#"{"token":"pretend"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }, path: library.folder.appending(path: "library.db").path(percentEncoded: false)), store: Pretend(isConnected: how == "YES"), isFresh: false)
@@ -416,11 +605,77 @@ enum DebugLaunch {
         return scrobbling
     }
 
+    /// A pasted link leads to something made up: no screenshot and no test may ask the real services.
+    static func links() -> Links? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return Links(LinkReader(send: PretendLinks.send, youTube: YouTubeSound(send: PretendLinks.send)))
+    }
+
+    /// A made-up server for shared mixes: no screenshot and no test may ask the real one, or make a link there.
+    static func sharing(_ library: Library) -> Sharing? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return Sharing(library: library) { try SharedMixes(path: $0, send: PretendLinks.mixes) }
+    }
+
+    /// A made-up Community: no screenshot and no test may ask the real one, or vote there.
+    static func community(_ library: Library, _ player: Player, _ streams: Streams, _ stations: Stations, _ layout: HomeLayout) -> CommunityModel? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return CommunityModel(library: library, player: player, streams: streams, stations: stations, layout: layout) {
+            try Community(path: $0, key: CommunityKey(read: { String(repeating: "k", count: 43) }, save: { _ in }), send: PretendCommunity.send)
+        }
+    }
+
+    /// A made-up YouTube Music that takes every song but two. No screenshot and no test may make a playlist in the real one.
+    /// Services that take every like, and tell nobody. `-heartsToo waits`: one that can't be reached.
+    static func hearts(_ library: Library) -> HeartsElsewhere? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        struct Pretend: LikeTaker {
+            let isThere: Bool
+            func isLiked(_ song: String) async -> Bool? { false }
+            func setLiked(_ song: String, _ isLiked: Bool) async throws { if !isThere { throw URLError(.notConnectedToInternet) } }
+            func find(_ song: RemoteTrack) async throws -> String? { song.title }
+        }
+        let how = UserDefaults.standard.string(forKey: "heartsToo"), hearts = HeartsElsewhere(path: library.folder.appending(path: "library.db").path(percentEncoded: false), taker: { _ in Pretend(isThere: how != "waits") })
+        if how == "ask" { hearts.asks = .spotify } else if how != nil { for service in Service.allCases { hearts.set(service, true) } }
+        return hearts
+    }
+
+    static func toYouTube(_ sync: SyncModel, _ library: Library) -> ToYouTube? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        struct Pretend: PlaylistMaker {
+            func make(_ name: String, with videos: [String]) async -> PlaylistEdit { .done("PLpretend") }
+            func add(_ videos: [String], to playlist: String) async -> PlaylistEdit { .done(playlist) }
+        }
+        return ToYouTube(sync: sync, library: library, maker: { Pretend() }) { asked in
+            let words = asked.song.title.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+            if words % 3 == 0 { throw SoundProblem.noMatch }
+            return String(format: "video%06d", words)
+        }
+    }
+
+    /// `-sharemix new`: Share mix is open for the first of the listener's own playlists. `-sharemix YES`: it has its link already.
+    static func shareMix(_ sharing: Sharing, _ sync: SyncModel, _ toYouTube: ToYouTube) async {
+        guard let how = UserDefaults.standard.string(forKey: "sharemix"), let playlist = sync.own.first(where: { $0.count > 0 }) else { return }
+        let opening = Sharing.Opening(playlist)
+        if how == "YES" { _ = await sharing.share(opening, as: playlist.name, by: "", keepsUpdated: true) }
+        // `-copies YES`: it was added to YouTube Music too.
+        if UserDefaults.standard.bool(forKey: "copies") { toYouTube.start(opening.what, as: playlist.name) { await sync.songs(in: playlist.id).map { Track(streaming: $0) } } }
+        sharing.opening = opening
+    }
+
     /// `-lyrics words`, `lines`, `plain`, `none` or `fails`: the same made-up words for every song. No screenshot and no test may ask the real sites.
     static func lyrics() -> LyricsModel? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
         let how = UserDefaults.standard.string(forKey: "lyrics") ?? "none"
         return LyricsModel(output: { (LyricsModel.Output(key: "pretend", name: "Studio headphones"), delay: 0) }) { PretendLyrics(how: how) }
+    }
+
+    /// `-backs YES`: every album has a back and three pages inside. Without it none has any: no screenshot and no test may ask the real archive.
+    static func albumPages() -> AlbumPages? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "backs") else { return AlbumPages(finder: nil) }
+        let all = AlbumBack(back: PretendService.art(50), inside: (51...53).map(PretendService.art))
+        return AlbumPages(finder: .init(known: { _ in all }, find: { _, _ in all }))
     }
 
     /// `-because YES`: a made-up YouTube Music that relates ten songs to every one. Without it there are no such rows: no screenshot and no test may ask the real one.
@@ -436,6 +691,35 @@ enum DebugLaunch {
                 }
             })
         }
+    }
+
+    /// `-releases YES`: a made-up YouTube Music where every artist has something new. Without it there is no such row: no screenshot and no test may ask the real one.
+    static func releases(_ library: Library, _ streams: Streams) -> Releases? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        guard UserDefaults.standard.bool(forKey: "releases") else { return Releases(library: library, streams: streams) }
+        return Releases(library: library, streams: streams) { path in
+            try ReleaseMaker(path: path, file: .temporaryDirectory.appending(path: "\(UUID().uuidString).json"), find: { (FoundArtist(id: "UC" + $0, name: $0), true) }, page: { id in
+                let name = String(id.dropFirst(2)), year = Calendar.current.component(.year, from: Date())
+                let albums = ["Slow Weather", "The Long Room", "Northern Line", "Everything After"], n = name.count
+                return ArtistPage(artist: FoundArtist(id: id, name: name), singles: (0..<2).map {
+                    FoundAlbum(id: "MPREb_\(name)\($0)", title: albums[(n + $0) % 4], artist: "", cover: PretendService.art(n * 5 + $0), year: String(year - $0), kind: "Single")
+                })
+            })
+        }
+    }
+
+    nonisolated private static func version(_ n: Int, _ words: String, _ label: String, _ by: String, _ seconds: Int, isSong: Bool) -> SongVersion {
+        SongVersion(song: RemoteTrack(id: "pretendver\(n)", title: words + label, artists: [by], artURL: PretendService.art(n * 7), durationMs: seconds * 1000), isSong: isSong)
+    }
+
+    /// Made-up versions of whatever is on: no screenshot and no test may ask the real YouTube.
+    static func versions() -> VersionSource? {
+        guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
+        return VersionSource(songs: { words in
+            [version(1, words, "", "Marlow Vane", 187, isSong: true), version(2, words, " (Live)", "Marlow Vane", 251, isSong: true), version(3, words, " (Acoustic)", "Ines Okoro", 204, isSong: true)]
+        }, videos: { words in
+            [version(4, words, " (Official Video)", "Marlow Vane", 233, isSong: false), version(5, words, " full album version", "Slow Uploads", 0, isSong: false)]
+        })
     }
 
     /// `-moods YES`: made-up moods and genres. Without it there are none: no screenshot and no test may ask the real YouTube.
@@ -496,7 +780,7 @@ enum DebugLaunch {
         // Every screenshot names its tab. None of them may look for the made-up songs on the real YouTube.
         guard UserDefaults.standard.string(forKey: "tab") != nil else { return nil }
         let comesIn = pretend != nil
-        let downloads = Downloads(library: library, settings: settings, sound: { song in
+        let downloads = Downloads(library: library, settings: settings, sound: { song, _ in
             // `-youtube busy`: YouTube asks to wait.
             if UserDefaults.standard.string(forKey: "youtube") == "busy" { throw SoundProblem.busy }
             if song.song.id.hasSuffix("3") { throw SoundProblem.noMatch }
@@ -519,8 +803,9 @@ enum DebugLaunch {
     /// `-genres YES`: a made-up Last.fm that knows four genres. Without it nobody is asked: no screenshot and no test may ask the real one.
     static func listening(_ library: Library) -> Listening? {
         guard UserDefaults.standard.string(forKey: "tab") != nil || NSClassFromString("XCTestCase") != nil else { return nil }
-        guard UserDefaults.standard.bool(forKey: "genres") else { return Listening(library: library) }
-        return Listening(library: library) { path in
+        let history = UserDefaults.standard.string(forKey: "scrobbling") == "YES" ? Listening.history(of: library, keys: LastFmKeys(key: "pretend", secret: "pretend", server: "", version: "0")!, send: PretendLastFm.send) : nil
+        guard UserDefaults.standard.bool(forKey: "genres") else { return Listening(library: library, history: history) }
+        return Listening(library: library, history: history) { path in
             try GenreFinder(path: path, keys: LastFmKeys(key: "pretend", secret: "", server: "", version: "0")!) { request in
                 let artist = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "artist" }?.value ?? ""
                 let names = ["dream pop", "indie rock", "shoegaze", "ambient"], n = artist.count % 4
@@ -566,6 +851,17 @@ enum DebugLaunch {
         if UserDefaults.standard.bool(forKey: "likes") { await sync.pick(sync.playlists(of: .spotify).filter { $0.kind == .liked }.map(\.id), true) }
     }
 
+    /// `-autobackup YES`: they are on, into a folder of the app's own. `-autobackup gone`: a folder that isn't there any more.
+    static func backUp(_ auto: AutoBackups) async {
+        guard let how = UserDefaults.standard.string(forKey: "autobackup") else { return }
+        let folder = URL.temporaryDirectory.appending(path: "Backups of Stash")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        await auto.use(folder, every: .day)
+        guard how == "gone" else { return }
+        try? FileManager.default.removeItem(at: folder)
+        await auto.saveIfDue(at: Date(timeIntervalSinceNow: 86_400))
+    }
+
     static func run(_ library: Library, _ player: Player, _ sync: SyncModel) async {
         await pretendSync(sync)
         // `-stream YES`: the first song that isn't on this phone plays, from partway in.
@@ -575,6 +871,8 @@ enum DebugLaunch {
             for _ in 0..<50 where player.isBuffering { try? await Task.sleep(for: .milliseconds(100)) }
             player.seek(to: player.duration * 0.4)
         }
+        // `-block YES`: a few songs of the first playlist are kept out.
+        if UserDefaults.standard.bool(forKey: "block"), library.blocked.isEmpty, let first = sync.picked.first { library.block(await sync.songs(in: first.id).prefix(5).map { Track(streaming: $0) }) }
         guard UserDefaults.standard.bool(forKey: "demo") else { return }
         let demo = Bundle.main.url(forResource: "demo", withExtension: nil) ?? .documentsDirectory.appending(path: "Demo")
         let files = (try? FileManager.default.contentsOfDirectory(at: demo, includingPropertiesForKeys: nil)) ?? []
@@ -598,11 +896,135 @@ enum DebugLaunch {
         guard UserDefaults.standard.string(forKey: "home") == "full" else { return }
         await sync.load()
         await sync.pick(sync.playlists.filter { $0.kind == .mix && !$0.isOn }.map(\.id), true)
+        // `-favorite YES`: the last mix of each rail is one, and the last playlist is pinned.
+        if UserDefaults.standard.bool(forKey: "favorite") {
+            for rail in MixRail.allCases { if let mix = sync.playlists.last(where: { $0.rail == rail }) { await sync.place(mix.id, .first) } }
+            if let last = sync.shown.last(where: { $0.kind == .playlist }) { await sync.setPinned(last.id, true) }
+        }
         if !library.tracks.contains(where: \.isLiked) { for t in library.tracks.prefix(2) { library.toggleLike(t) } }
     }
 }
 
 /// A Last.fm and a YouTube Music that know sixteen artists, and have any song.
+/// A made-up listener's page on Last.fm, more than a year of it and the same each time. `-lastFm waits`: its second page never comes. `-lastFm fails`: it only says how much there is.
+enum PretendLastFm {
+    private static let songs = [("Paper Moon", "Ines Okoro"), ("Second Sun", "The Lanterns"), ("Low Tide", "Ines Okoro"), ("Salt Flats", "Halden Row"), ("Ferry Lights", "Vesper Line"),
+                                ("Tin Roof", "Coral Static"), ("Sundial", "Halden Row"), ("Cold Harbor", "Tomas Reyl"), ("Long Division", "Vesper Line"), ("Clear Out", "The Lanterns")]
+    private static let covers = songs.indices.map { PretendService.art($0 * 7 + 2) }
+
+    static let send: Send = { request in
+        func answer(_ object: [String: Any]) throws -> (Data, HTTPURLResponse) {
+            (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let asked = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String { asked.first { $0.name == name }?.value ?? "" }
+        func number(_ name: String) -> Int { Int(value(name)) ?? 0 }
+        switch value("method") {
+        case "user.getInfo": return try answer(["user": ["registered": ["unixtime": "\(Int(Date().timeIntervalSince1970) - 400 * 86_400)"]]])
+        case "artist.getTopTags":
+            let names = ["dream pop", "indie rock", "shoegaze", "ambient"], n = value("artist").count % 4
+            return try answer(["toptags": ["tag": [["name": names[n], "count": 100], ["name": names[(n + 1) % 4], "count": 60]]]])
+        case "user.getRecentTracks":
+            let how = UserDefaults.standard.string(forKey: "lastFm"), (from, to, page, limit) = (number("from"), number("to"), number("page"), number("limit"))
+            if how == "fails", limit > 1 { throw URLError(.notConnectedToInternet) }
+            if how == "waits", page > 1 { try await Task.sleep(for: .seconds(600)) }
+            var all: [(at: Int, song: Int)] = []
+            for day in from / 86_400...to / 86_400 {
+                let hours = [13, 17, 22, 23, 2, 3], count = 6 + day * 7 % 6
+                for n in 0..<count {
+                    let hour: Int = hours[(day + n) % 6], most: Int = n % 2 == 0 ? 3 : 10
+                    let at: Int = day * 86_400 + hour * 3600 + n * 240, song: Int = (day * 3 + n * n) % most
+                    all.append((at, song))
+                }
+            }
+            all = all.filter { (from...to).contains($0.at) }.sorted { $0.at > $1.at }
+            let shown = all.dropFirst((page - 1) * limit).prefix(limit).map { play -> [String: Any] in
+                let song = songs[play.song]
+                return ["name": song.0, "artist": ["#text": song.1], "album": ["#text": song.0], "date": ["uts": "\(play.at)"], "image": [["size": "large", "#text": covers[play.song]]]]
+            }
+            return try answer(["recenttracks": ["track": shown, "@attr": ["totalPages": "\((all.count + limit - 1) / limit)", "total": "\(all.count)"]] as [String: Any]])
+        default: return try answer(["error": 6])
+        }
+    }
+}
+
+enum PretendLinks {
+    static func file(_ what: String) -> URL {
+        let file = URL.temporaryDirectory.appending(path: "road_trip.csv")
+        let songs: [String] = (0..<40).map { n in
+            let artist = PretendRadio.artists[(n * 7) % PretendRadio.artists.count], ms = 150_000 + n * 4_000
+            return "\(artist),Song \(n + 1),\(ms)"
+        }
+        let text: String
+        switch what {
+        case "links": text = "https://open.spotify.com/playlist/0000000000000000000000\nhttps://open.spotify.com/playlist/A000000000000000000000"
+        case "none": text = "Milk\nBread"
+        default: text = "Artist,Title,Duration (ms)\n" + songs.joined(separator: "\n")
+        }
+        try? Data(text.utf8).write(to: file)
+        return file
+    }
+
+    /// Spotify's embed pages, for a playlist with an A in front as long as the page can hold, one with a B that is private, and one song at Deezer.
+    // Written out one step at a time: all of it at once is more than the compiler can take.
+    static let send: Send = { request in try answer(request) }
+
+    private static func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        if url.host == "api.deezer.com" {
+            let people: [[String: Any]] = [["name": "Vesper Line"], ["name": "Ada Voss"]], album: [String: Any] = ["title": "Harbour", "cover_xl": PretendService.art(66)]
+            let song: [String: Any] = ["id": 7, "title": "Night Ferry", "duration": 214, "artist": people[0], "contributors": people, "album": album]
+            return (try JSONSerialization.data(withJSONObject: song), response)
+        }
+        let id = url.lastPathComponent
+        if url.host == "stashfm.app" { return (try JSONSerialization.data(withJSONObject: ["track": song(4)]), response) }
+        guard url.host == "open.spotify.com", !id.hasPrefix("B") else { throw URLError(.notConnectedToInternet) }
+        let isAlbum = url.path.contains("/album/"), count = isAlbum ? 9 : id.hasPrefix("A") ? 100 : 14
+        let rows: [[String: Any]] = (0..<count).map { row($0, isAlbum) }, picture: [String: Any] = ["url": PretendService.art(63), "width": 640]
+        let entity: [String: Any] = ["type": isAlbum ? "album" : "playlist", "name": isAlbum ? "Switchboard" : "Songs for the drive home", "subtitle": isAlbum ? "Halden Row" : "Ines", "trackList": rows,
+                                     "coverArt": ["sources": [picture]] as [String: Any]]
+        let data: [String: Any] = ["entity": entity], state: [String: Any] = ["data": data], page: [String: Any] = ["state": state], props: [String: Any] = ["pageProps": page], all: [String: Any] = ["props": props]
+        let words = String(decoding: try JSONSerialization.data(withJSONObject: all), as: UTF8.self)
+        return (Data("<script id=\"__NEXT_DATA__\" type=\"application/json\">\(words)</script>".utf8), response)
+    }
+
+    /// Stash's server for shared mixes, with one mix that somebody else shares. One whose id ends in 0 isn't shared any more.
+    static let mixes: Send = { request in try mix(request) }
+
+    private static func mix(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        var fields: [String: Any] = ["version": 1], code = 200
+        if url.lastPathComponent.hasSuffix("0") { code = 410 } else if request.httpMethod == "POST" { fields["id"] = "Pretend3" } else if request.httpMethod == "GET", url.lastPathComponent != "version" {
+            let covers: [String] = (0..<4).map { PretendService.art($0 * 5 + 60) }, songs: [[String: Any]] = (0..<14).map(song)
+            fields = ["v": 1, "version": 1, "name": "Slow Sunday Morning", "sharedBy": "Ines", "covers": covers, "tracks": songs, "updatedAt": Date().timeIntervalSince1970 - 7_300]
+        }
+        return (try JSONSerialization.data(withJSONObject: fields), HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!)
+    }
+
+    private static func song(_ n: Int) -> [String: Any] {
+        let title = n < 9 ? titles[n] : "\(titles[n % 9]) \(n / 9 + 1)", artist = PretendRadio.artists[(n * 3) % PretendRadio.artists.count], ms = 171_000 + (n * 9_000) % 100_000
+        return ["t": title, "a": artist, "d": ms, "sp": String(format: "%022d", n + 700)]
+    }
+
+    private static let titles = ["Paper Moon", "Second Sun", "Low Tide", "Salt Flats", "Ferry Lights", "Tin Roof", "Sundial", "Cold Harbor", "Long Division"]
+
+    private static func row(_ n: Int, _ isAlbum: Bool) -> [String: Any] {
+        let number = String(format: "%022d", isAlbum ? n + 500 : n), title = n < 9 ? titles[n] : "\(titles[n % 9]) \(n / 9 + 1)"
+        let artist = isAlbum ? "Halden Row" : PretendRadio.artists[(n * 5) % PretendRadio.artists.count], ms = 171_000 + (n * 9_000) % 100_000
+        return ["uri": "spotify:track:\(number)", "title": title, "subtitle": artist, "duration": ms, "entityType": "track"]
+    }
+
+    static func weekly(_ request: URLRequest, isNone: Bool) throws -> (Data, HTTPURLResponse) {
+        let lists: [[String: Any]] = ["Weekly Jams", "Weekly Exploration"].enumerated().map { n, name in
+            let playlist: [String: Any] = ["title": "\(name) for demo", "identifier": "https://listenbrainz.org/playlist/00000000-0000-4000-8000-00000000000\(n)", "date": "2026-12-28"]
+            return ["playlist": playlist]
+        }
+        let answer: [String: Any] = request.url!.path.contains("createdfor") ? ["playlists": isNone ? [] : lists] : ["valid": true, "user_name": "demo"]
+        return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 enum PretendRadio {
     static let artists = ["Ines Okoro", "The Lanterns", "Halden Row", "Vesper Line", "Coral Static", "Tomas Reyl", "Mira Solberg", "Low Harbour", "Night Ferry", "Otto Lund", "Paper Atlas",
                           "June Calloway", "Fallow Fields", "Signal Hill", "Ada Voss", "Quiet Motors"]

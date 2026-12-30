@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 
 /// A song as Share sends it on: its names, and what the services call it (Android's SharedTrack).
-public struct SharedSong: Equatable, Sendable {
+public struct SharedSong: Hashable, Sendable {
     public var title, artist: String
     public var album: String?
     public var durationMs: Int?
@@ -24,6 +24,32 @@ public struct SharedSong: Equatable, Sendable {
         self.cover = cover.flatMap { Self.isKnown(cover: $0) ? $0 : nil }
     }
 
+    /// One that came with a link. Anybody can have written it: nothing longer than Stash itself sends gets in, and no address but a known one.
+    init?(title: String?, artist: String?, album: String? = nil, durationMs: Double? = nil, spotify: String? = nil, youTube: String? = nil, cover: String? = nil) {
+        func clean(_ s: String?, _ most: Int = Self.longest) -> String? { s.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).cut(most).nilIfEmpty } }
+        guard let title = clean(title), let artist = clean(artist) else { return nil }
+        (self.title, self.artist, self.album) = (title, artist, clean(album))
+        self.durationMs = durationMs.flatMap { $0 >= 1 && $0 < 1e9 ? Int($0) : nil }
+        self.spotify = spotify.flatMap { Self.isSpotify($0) ? $0 : nil }
+        self.youTube = youTube.flatMap { YouTubeSound.isVideo($0) ? $0 : nil }
+        self.cover = cover.flatMap { Self.isKnown(cover: $0) ? $0 : nil }
+    }
+    init?(_ answer: JSON) {
+        self.init(title: answer["t"]?.text, artist: answer["a"]?.text, album: answer["al"]?.text, durationMs: answer["d"]?.number, spotify: answer["sp"]?.text, youTube: answer["yt"]?.text,
+                  cover: answer["art"]?.text)
+    }
+    static let longest = 500
+    private static func isSpotify(_ id: String) -> Bool { id.range(of: "^[A-Za-z0-9]{22}$", options: .regularExpression) != nil }
+
+    /// The song as the library files it: by the first service that knows it, or by its names.
+    var filed: (service: String, song: RemoteTrack) {
+        let picture = cover ?? youTube.map { "https://i.ytimg.com/vi/\($0)/hqdefault.jpg" }
+        let (service, id) = spotify.map { ("spotify", $0) } ?? youTube.map { ("youtubeMusic", $0) } ?? (Playlist.sharedService, "\(SongMatch.fold(artist))|\(SongMatch.fold(title))")
+        return (service, RemoteTrack(id: id, title: title, artists: [artist], album: album ?? "", artURL: picture, durationMs: durationMs ?? 0))
+    }
+    /// Its picture, as far as the link says.
+    public var picture: String? { filed.song.artURL }
+
     /// "Song info only".
     public var words: String { "\(artist) — \(title)" }
     public func words(with link: String) -> String { "\(words)\n\(link)" }
@@ -39,15 +65,21 @@ public struct SharedSong: Equatable, Sendable {
     }
     private static let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
 
-    /// What the site is asked with.
-    var body: Data {
-        var fields: [String: Any] = ["t": title, "a": artist]
-        fields["al"] = album
+    /// As the site keeps it.
+    var fields: [String: Any] {
+        var fields: [String: Any] = ["t": title.cut(Self.longest), "a": artist.cut(Self.longest)]
+        fields["al"] = album?.cut(Self.longest)
         fields["d"] = durationMs
         fields["sp"] = spotify
         fields["yt"] = youTube
+        return fields
+    }
+    /// What the site is asked with.
+    var body: Data { (try? JSONSerialization.data(withJSONObject: fieldsWithCover, options: .sortedKeys)) ?? Data() }
+    var fieldsWithCover: [String: Any] {
+        var fields = fields
         fields["art"] = cover
-        return (try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)) ?? Data()
+        return fields
     }
 
     /// Where the services keep their covers. Keep in step with Android's ShareConfig.
@@ -63,6 +95,12 @@ public struct SharedSong: Equatable, Sendable {
 /// Stash's own links for songs: stashfm.app shows the song to anyone, and a phone with Stash can open it there.
 public struct StashLinks: Sendable {
     static let site = "https://stashfm.app"
+    /// Where links led before that, and where they still do. The same answers are there, for whoever's network doesn't know the new name.
+    static let oldSite = "https://stash-share.rawnaldclark.workers.dev"
+    static let host = String(site.dropFirst(8)), oldHost = String(oldSite.dropFirst(8))
+    /// A private session's invite, and a station's page.
+    static func room(_ code: String) -> String { "\(site)/l/\(code)" }
+    static func station(_ id: String) -> String { "\(site)/s/\(id)" }
     /// How long Share waits for the short link.
     static let patience = 4.0
     private let send: Send
@@ -81,8 +119,21 @@ public struct StashLinks: Sendable {
             guard let (data, answer) = try? await send(asked), (200..<300).contains(answer.statusCode) else { return nil }
             return JSON(data)?["id"]?.text
         }
-        guard let id, id.count == 8, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return song.longLink }
+        guard let id, Self.isID(id) else { return song.longLink }
         return "\(Self.site)/t/\(id)"
+    }
+
+    /// What the site calls a mix or a song: eight letters and digits.
+    static func isID(_ id: String) -> Bool { id.count == 8 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
+}
+
+extension String {
+    /// The first [most] characters as the site counts them, and never half of one.
+    func cut(_ most: Int) -> String {
+        guard utf16.count > most else { return self }
+        var short = self
+        while short.utf16.count > most { short.removeLast() }
+        return short
     }
 }
 

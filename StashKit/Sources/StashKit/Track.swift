@@ -18,6 +18,8 @@ public struct Track: Identifiable, Hashable, Sendable {
     public var playCount: Int
     /// What it streams from, for a song that has no file on this phone.
     public var stream: StreamSong?
+    /// What it came with, for one that the listener has changed (`SongEdits.swift`).
+    public internal(set) var first: FirstNames?
 
     public init(id: Int64 = 0, title: String, artist: String, album: String = "", durationMs: Int, fileName: String,
                 artName: String? = nil, format: String = "", addedAt: Date = Date(), likedAt: Date? = nil, playCount: Int = 0) {

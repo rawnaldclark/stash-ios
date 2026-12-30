@@ -28,7 +28,7 @@ extension LibraryStore {
             try db.run("INSERT INTO undo_point (at) VALUES (?)", [.real(date.timeIntervalSince1970)])
             try db.run("INSERT INTO undo_playlists (playlist_id, is_gone) SELECT id, is_gone FROM playlists WHERE service NOT IN \(Self.ours)")
             try db.run("INSERT INTO undo_read (playlist_id) SELECT id FROM playlists WHERE service NOT IN \(Self.ours) AND synced_at IS NOT NULL")
-            try db.run("INSERT INTO undo_songs (playlist_id, position, song_id) SELECT playlist_id, position, song_id FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM undo_read)")
+            try db.run("INSERT INTO undo_songs (playlist_id, position, song_id, added_at) SELECT playlist_id, position, song_id, added_at FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM undo_read)")
         }
     }
 
@@ -63,7 +63,7 @@ extension LibraryStore {
             try db.run("UPDATE playlists SET revision = NULL WHERE synced_at >= ? AND id IN (SELECT playlist_id FROM undo_read)", [at])
             try db.run("DELETE FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM undo_read)")
             try db.run("""
-                INSERT INTO playlist_songs (playlist_id, position, song_id) SELECT playlist_id, position, song_id FROM undo_songs
+                INSERT INTO playlist_songs (playlist_id, position, song_id, added_at) SELECT playlist_id, position, song_id, added_at FROM undo_songs
                 WHERE playlist_id IN (SELECT id FROM playlists) AND song_id IN (SELECT id FROM songs)
                 """)
             // Once only: undoing it again would undo what the listener does from here.

@@ -14,7 +14,7 @@ public struct FoundArtist: Identifiable, Hashable, Sendable {
 }
 
 /// An album, single or EP as YouTube Music lists it.
-public struct FoundAlbum: Identifiable, Hashable, Sendable {
+public struct FoundAlbum: Identifiable, Hashable, Codable, Sendable {
     /// Its page's id ("MPREb_…").
     public var id, title, artist: String
     public var cover: String?

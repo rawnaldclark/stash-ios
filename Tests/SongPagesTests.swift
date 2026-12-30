@@ -184,7 +184,7 @@ private struct Around: ViewModifier {
         player = Player(library: library, streams: streams)
         sync = SyncModel(folder: folder, accounts: Accounts(store: NoSignIns(), isFresh: false) { _, _ in fatalError("nobody signs in here") }, defaults: defaults, client: { _ in nil })
         stations = Stations(player: player, library: library, streams: streams, defaults: defaults, make: nil)
-        downloads = Downloads(library: library, defaults: defaults, sound: { _ in throw SoundProblem.noMatch }, fetch: { _, _ in throw SoundProblem.noMatch }, watchesNetwork: false)
+        downloads = Downloads(library: library, defaults: defaults, sound: { _, _ in throw SoundProblem.noMatch }, fetch: { _, _ in throw SoundProblem.noMatch }, watchesNetwork: false)
     }
     private struct NoSignIns: SignInStore {
         func read(_ name: String) -> Data? { nil }

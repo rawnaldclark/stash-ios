@@ -2,7 +2,7 @@ import StashKit
 import SwiftUI
 
 /// Your listening (Android's ListeningStatsScreen): the time listened with its chart, the counts, the top artists, songs and albums, when you listen, your days and a few
-/// highlights. Recaps aren't there yet.
+/// highlights, with the recap that goes with the span on top and all there have been at the end.
 struct ListeningPage: View {
     @State var span: Span
     @Environment(Listening.self) private var listening
@@ -14,6 +14,10 @@ struct ListeningPage: View {
     @State private var now: ListeningReader.Numbers?
     @State private var songs: [Int64: Track] = [:]
     @State private var place: Listening.Place?
+    @State private var recap: RecapPeriod?
+    /// The recaps of the listener's Last.fm page, which are kept apart from Stash's own.
+    @State private var lastFm: [Recaps.Past] = []
+    @State private var lastFmRecap: RecapPeriod?
 
     private struct Asked: Equatable { let span: Span, changes: Int }
 
@@ -35,8 +39,10 @@ struct ListeningPage: View {
                     ChipRow(choices: Span.allCases.map { ($0, $0.name) }, picked: $span)
                     if let now {
                         Text(HeardWords.span(now.days, today: today)).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)).padding(.horizontal, 20).padding(.top, 8)
+                        if let offer = now.recap { RecapDoor(offer: offer, cover: track(offer.song), above: "Watch your recap") { recap = offer.period }.padding(.horizontal, 20).padding(.top, 16) }
                         hero(now, today)
-                        if !now.isStart { rest(now, today) }
+                        // Little was played here yet, but Last.fm may have years of it.
+                        if now.isStart { pastRecaps([], today) } else { rest(now, today) }
                     }
                 }
                 .padding(.bottom, 24)
@@ -46,11 +52,22 @@ struct ListeningPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
         .listeningPlaces($place)
+        .recaps($recap)
+        .background { Color.clear.recaps($lastFmRecap, from: .lastFm) }
         .task { await listening.findGenres() }
+        .task(id: listening.lastFm()?.name) {
+            let read = await listening.lastFmRecaps()
+            guard !Task.isCancelled else { return }
+            lastFm = read
+            // `-recap lastfm`: the first of them opens, for the screenshots.
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "recap") == "lastfm" { lastFmRecap = read.dropFirst().first?.period }
+            #endif
+        }
         .task(id: Asked(span: span, changes: listening.changes)) {
             let read = await listening.numbers(span)
             guard !Task.isCancelled, let read else { return }
-            let shown = read.all.songs.prefix(100) + read.all.artists.prefix(10) + read.all.albums.prefix(10) + [read.onRepeat, read.bestNew].compactMap { $0 }
+            let shown = read.all.songs.prefix(100) + read.all.artists.prefix(10) + read.all.albums.prefix(10) + [read.onRepeat, read.bestNew, read.recap?.song].compactMap { $0 }
             songs = listening.library.songs(shown.compactMap(\.track))
             now = read
         }
@@ -134,7 +151,18 @@ struct ListeningPage: View {
             title("Highlights")
             highlights(now, today)
         }
+        pastRecaps(now.pastRecaps, today)
         if now.all.isAbout { AboutNote().padding(.top, 16) }
+    }
+
+    @ViewBuilder private func pastRecaps(_ own: [Recaps.Past], _ today: Day) -> some View {
+        if !own.isEmpty || !lastFm.isEmpty { title("Past recaps") }
+        if !own.isEmpty { PastRecaps(all: own, today: today) { recap = $0 } }
+        if !lastFm.isEmpty {
+            Text("On Last.fm").stashFont(.label).foregroundStyle(Color(palette.textTertiary)).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
+            PastRecaps(all: lastFm, today: today, source: .lastFm) { lastFmRecap = $0 }
+        }
     }
 
     private func play(_ now: ListeningReader.Numbers, from row: Heard? = nil) {
@@ -249,7 +277,7 @@ struct ListeningPage: View {
     // MARK: When, and which days
 
     /// "9 PM", or "21" where the phone tells the time that way.
-    private static func hour(_ h: Int) -> String {
+    static func hour(_ h: Int) -> String {
         let calendar = Calendar.current
         return (calendar.date(bySettingHour: h, minute: 0, second: 0, of: calendar.noon(of: 20_000)) ?? Date()).formatted(.dateTime.hour())
     }
@@ -369,7 +397,7 @@ private extension View {
 }
 
 /// The hours of a day as a dial, midnight at the top: each as long as its share of the busiest one, which is lit.
-private struct ListenClock: View {
+struct ListenClock: View {
     let hours: [Int]
     let peak: Int?
     /// At the top, the right, the bottom and the left.

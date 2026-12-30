@@ -31,9 +31,11 @@ struct MixPage: View {
     @Environment(Mixes.self) private var mixes
     @Environment(Player.self) private var player
     @Environment(Streams.self) private var streams
+    @Environment(Sharing.self) private var sharing
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var isEditing = false
+    @State private var text: TextFile?
     @State private var selection = Picking()
 
     var body: some View {
@@ -43,7 +45,11 @@ struct MixPage: View {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
                 Spacer()
-                Menu { MixActions(mix: now, edit: { isEditing = true }, deleted: { dismiss() }) } label: {
+                Menu {
+                    MixActions(mix: now, edit: { isEditing = true }, deleted: { dismiss() })
+                    if !tracks.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
+                    if !tracks.isEmpty { SaveAsText(text: $text) { tracks } }
+                } label: {
                     Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
                 }
                 .accessibilityLabel("More options")
@@ -68,6 +74,7 @@ struct MixPage: View {
         .picks(here, with: selection, canDelete: false)
         .stashPage()
         .fullScreenCover(isPresented: $isEditing) { MixBuilder(mix: now).stashTheme() }
+        .savesText($text, as: now.name)
     }
 
     private func header(_ now: Mix, _ here: [Track]) -> some View {

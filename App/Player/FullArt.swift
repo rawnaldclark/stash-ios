@@ -81,7 +81,7 @@ final class FullArtState {
     }
 
     /// A song's cover is in hand. Nil: it has none, and the square takes over.
-    func show(_ new: Page?, still: Bool) {
+    func show(_ new: Page?, still: Bool, isSlow: Bool = false) {
         guard var new else {
             (page, last, isOut, isFull, grown) = (nil, nil, false, false, 0)
             return
@@ -93,7 +93,7 @@ final class FullArtState {
         last = isOut && !still ? page : nil
         fade = last == nil ? 1 : 0
         page = new
-        if last != nil { withAnimation(.easeOut(duration: 0.3)) { fade = 1 } completion: { [self] in if page?.art == new.art { last = nil } } }
+        if last != nil { withAnimation(isSlow ? .easeInOut(duration: 2.2) : .easeOut(duration: 0.3)) { fade = 1 } completion: { [self] in if page?.art == new.art { last = nil } } }
         want(wanted, still: still)
     }
 }
@@ -103,6 +103,15 @@ extension FullArtState.Page {
     static func load(_ track: Track, side: Int) async -> FullArtState.Page? {
         guard let art = track.art, let image = await track.picture(side: side), let small = await track.picture(side: 48) else { return nil }
         return .init(art: art, image: image, small: small, edge: FullArt.solid(Covers.foot(of: small)))
+    }
+}
+
+extension FullArtState.Page {
+    /// One of the album's other pages.
+    static func of(_ image: UIImage, name: String) async -> FullArtState.Page? {
+        let scale = 48 / max(1, image.size.width, image.size.height)
+        guard let small = await image.byPreparingThumbnail(ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale)) else { return nil }
+        return .init(art: name, image: image, small: small, edge: FullArt.solid(Covers.foot(of: small)))
     }
 }
 
@@ -232,13 +241,20 @@ struct AppearancePage: View {
     @Environment(FullArtChoice.self) private var choice
     @Environment(ThemeChoice.self) private var theme
     @Environment(Moods.self) private var moods
+    @Environment(PlayerButtons.self) private var buttons
+    @Environment(HomeLayout.self) private var layout
+    @Environment(AlbumPages.self) private var pages
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
+    @State private var isChoosing = false
+    @State private var isArranging = ["layout", "rotation"].contains(UserDefaults.standard.string(forKey: "sheet") ?? "")
 
     var body: some View {
         @Bindable var choice = choice
         @Bindable var theme = theme
         @Bindable var moods = moods
+        @Bindable var layout = layout
+        @Bindable var pages = pages
         let zoom = choice.zoom
         VStack(spacing: 0) {
             PageHeader(title: "Appearance")
@@ -257,8 +273,20 @@ struct AppearancePage: View {
                         }
                     }
                     .glassCard()
+                    SettingsLabel("Home")
+                    SettingsValueRow(title: "Home layout", now: layout.summary) { isArranging = true }.glassCard()
+                    SettingsLabel("Open Stash on")
+                    SettingsSegments(choices: HomeLayout.firstTabs.map { ($0, $0.rawValue.capitalized) }, picked: $layout.firstTab).padding(10).glassCard()
                     SettingsLabel("Search")
                     SettingsToggleRow("Moods & genres in Search", "Tiles to browse before you type", $moods.isOn).glassCard()
+                    SettingsLabel("Now Playing")
+                    VStack(spacing: 0) {
+                        PlayerLookRows()
+                        SettingsToggleRow("Cycle album art", "Slowly show the back and inside of the album, when it has them", $pages.cycles)
+                        SettingsLine()
+                        SettingsValueRow(title: "Button beside the title", now: buttons.title.name) { isChoosing = true }
+                    }
+                    .glassCard()
                     SettingsLabel("Full art")
                     VStack(spacing: 0) {
                         row("Full art zoom", "How close full art shows the album. 1.0x fits the whole cover across the screen.") {
@@ -285,6 +313,10 @@ struct AppearancePage: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
+        .navigationDestination(isPresented: $isArranging) { HomeLayoutPage() }
+        .sheet(isPresented: $isChoosing) {
+            ChoiceSheet(title: "Button beside the title", choices: TitleButton.all.map { .init($0, $0.name, "") }, selected: buttons.title) { buttons.title = $0 }.stashTheme()
+        }
     }
 
     private var times: String { String(format: "%.1fx", choice.zoom) }

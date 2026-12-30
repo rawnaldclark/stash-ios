@@ -12,6 +12,17 @@ final class Library {
     private(set) var songs: [Track] = []
     /// What went wrong or what was done, for the notice at the bottom of the screen.
     var message: String?
+    /// The song whose details are open to be changed.
+    var editing: Track?
+    /// Told when a song has been given other names, or another cover.
+    @ObservationIgnored var onEdit: (Track) -> Void = { _ in }
+    /// Songs that need the listener's eye: those that weren't found, and those that came in as another song (see `StashKit/Review.swift`).
+    private(set) var unmatched: [SyncedSong] = []
+    private(set) var flagged: [Track] = []
+    /// What the button beside that notice does: Undo. It counts for the notice it came with alone.
+    @ObservationIgnored private var undoing: (message: String, act: @MainActor () -> Void)?
+    func say(_ message: String, undo act: @escaping @MainActor () -> Void) { (undoing, self.message) = ((message, act), message) }
+    func undo(of message: String) -> (@MainActor () -> Void)? { undoing?.message == message ? undoing?.act : nil }
     /// A chip the Library tab is asked to open on: Home's Liked Songs card sets it.
     var show: LibraryPage.Chip?
     /// "Importing 3 of 12" while files are coming in.
@@ -22,7 +33,9 @@ final class Library {
     @ObservationIgnored private var arrivals: [Int64: Int64] = [:]
     /// Told when a song that was streaming has a file now.
     @ObservationIgnored var onArrival: (Int64, Track) -> Void = { _, _ in }
-    /// Told when a song was deleted: it may be on a service's playlist still.
+    /// What stays out of every sync, the latest first.
+    private(set) var blocked: [BlockedSong] = []
+    /// Told when a song was deleted, blocked or unblocked: it may be on a service's playlist still.
     @ObservationIgnored var onDelete: () -> Void = {}
     @ObservationIgnored private let files: MusicFiles
     @ObservationIgnored let folder: URL
@@ -50,14 +63,22 @@ final class Library {
                 try? store.wantAgain(downloaded.subtracting(here))
                 files.leaveOutOfBackup(downloaded.intersection(here))
             }
-            return (store, try store.tracks())
+            return (store, try store.tracks(), (try? store.blocked()) ?? [])
         }
         store = try? opened.get().0
         switch opened {
-        case .success(let found): (tracks, message) = (found.1, nil)
+        case .success(let found): (tracks, blocked, message) = (found.1, found.2, nil)
         case .failure(let error): message = "Your library couldn't be opened. \(error)"
         }
         return store != nil
+    }
+
+    var isOpen: Bool { store != nil }
+
+    /// The library has other songs now: a backup came back.
+    func readAgain() {
+        if let now = try? store?.tracks(), now != tracks { tracks = now }
+        if let now = try? store?.blocked(), now != blocked { blocked = now }
     }
 
     var musicFiles: MusicFiles { files }
@@ -86,6 +107,8 @@ final class Library {
             } catch { unreadable += 1 }
         }
         importing = nil
+        // A file that is added isn't blocked any more.
+        if !blocked.isEmpty { readAgain() }
         var parts = ["Added \(added) \(added == 1 ? "song" : "songs")"]
         if known > 0 { parts.append("\(known) already here") }
         if unreadable > 0 { parts.append("\(unreadable) couldn't be read") }
@@ -102,6 +125,15 @@ final class Library {
 
     /// Told when the listener has hearted a song, or taken that back.
     @ObservationIgnored var onHeart: (Track, Bool) -> Void = { _, _ in }
+
+    /// Gives a song other names, or another cover; nil puts the original back. False when that couldn't be saved.
+    func edit(_ track: Track, _ edit: SongEdit?) -> Bool {
+        guard let store, let (now, freed) = try? store.edit(current(track), edit) else { return false }
+        if let i = tracks.firstIndex(where: { $0.id == now.id }) { tracks[i] = now } else if let i = streams.firstIndex(where: { $0.id == now.id }) { streams[i] = now }
+        if let freed { files.deleteCover(freed) }
+        onEdit(now)
+        return true
+    }
 
     func toggleLike(_ track: Track) {
         let now = current(track), date = now.isLiked ? nil : Date()
@@ -203,9 +235,68 @@ final class Library {
         change {
             try $0.remove(track.id)
             tracks.removeAll { $0.id == track.id }
-            files.deleteMusic(track.fileName)
-            if let art = track.artName, !tracks.contains(where: { $0.artName == art }) { files.deleteCover(art) }
-            arrivals = arrivals.filter { $0.value != track.id }
+            clear(track, in: $0)
+            onDelete()
+        }
+    }
+
+    /// Deletes the downloads that nothing holds any more, but for the songs [playing] now: their turn comes after the next sync.
+    func clearLeft(sparing playing: Set<Int64>) {
+        change {
+            let gone = try $0.clearLeft(sparing: playing), ids = Set(gone.map(\.id))
+            guard !gone.isEmpty else { return }
+            tracks.removeAll { ids.contains($0.id) }
+            for track in gone { clear(track, in: $0) }
+            Journal.shared.note("sync", "\(gone.count) downloads deleted: no playlist has them any more")
+            onDelete()
+        }
+    }
+
+    func readReviews() {
+        let (songs, files) = ((try? store?.unmatched()) ?? [], (try? store?.flagged()) ?? [])
+        if songs != unmatched { unmatched = songs }
+        if files != flagged { flagged = files }
+    }
+
+    /// "Flag as Wrong Match": the file is another song. false: it is right after all.
+    func flag(_ track: Track, _ isWrong: Bool = true) {
+        change { try $0.flag(track.id, at: isWrong ? Date() : nil) }
+        readReviews()
+    }
+
+    /// Whether Stash brought the file in: only then can it have been the wrong one.
+    func isDownload(_ track: Track) -> Bool { track.isHere && (try? store?.isDownload(track.id)) == true }
+    /// The videos that a song's file or its stream is from, where that is known.
+    func video(of track: Track) -> String? { (try? store?.video(of: track.id)) ?? nil }
+    func picked(for song: Int64) -> String? { (try? store?.picked(for: song)) ?? nil }
+
+    /// Another file stands in the song's place.
+    func swapped(_ track: Track, for old: String) {
+        if let n = tracks.firstIndex(where: { $0.id == track.id }) { tracks[n] = track }
+        files.deleteMusic(old)
+        readReviews()
+    }
+
+    private func clear(_ track: Track, in store: LibraryStore) {
+        files.deleteMusic(track.fileName)
+        for art in [track.artName, track.first?.artName] { if let art, (try? store.hasCover(art)) == false { files.deleteCover(art) } }
+        arrivals = arrivals.filter { $0.value != track.id }
+    }
+
+    /// "Delete & Block" (Android's BlocklistGuard): the songs go, wherever they are, and stay out of every sync until they are unblocked.
+    func block(_ songs: [Track]) {
+        change {
+            try $0.block(songs.map(\.came), at: Date())
+            for song in songs where song.isHere { clear(song, in: $0) }
+            readAgain()
+            onDelete()
+        }
+    }
+
+    func unblock(_ song: BlockedSong) {
+        change {
+            try $0.unblock(song)
+            readAgain()
             onDelete()
         }
     }

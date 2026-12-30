@@ -80,6 +80,7 @@ struct SongRow: View {
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.picking) private var picking
+    @Environment(\.rowsInSight) private var sight
     @State private var deleting = false
 
     var body: some View {
@@ -118,14 +119,9 @@ struct SongRow: View {
         }
         .songRow(tint: isPicked ? album.ink.opacity(0.12) : isCurrent ? album.ink.opacity(0.06) : .clear)
         .modifier(HoldForMenu(isOn: picking == nil) { actions })
-        .confirmationDialog("Delete \(track.title)?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                player.forget(track)
-                library.delete(track)
-            }
-        } message: {
-            Text("The file is removed from this iPhone.")
-        }
+        .onAppear { sight?.came(track.id) }
+        .onDisappear { sight?.went(track.id) }
+        .asksToDelete([track], isPresented: $deleting)
     }
 
     @ViewBuilder private var actions: some View {
@@ -138,9 +134,10 @@ struct SongRow: View {
         SaveButton { sync.saving = Saving(track) }
         if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
         PageButtons(song: PageSong(track.title, by: track.artist, album: track.album)) { track }
+        EditButton { library.editing = track }
         if let take { TakeButton(action: take) }
         if let forget { ForgetButton(action: forget) }
-        if track.isHere { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
     }
 }
 

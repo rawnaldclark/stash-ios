@@ -85,11 +85,11 @@ extension LibraryStore {
     public func add(_ listen: Listen, in zone: TimeZone = .current) throws -> Int64 {
         try db.transaction {
             let t = listen.track, at = listen.startedAt.timeIntervalSince1970, local = at + Double(zone.secondsFromGMT(for: listen.startedAt))
-            let day = (local / 86_400).rounded(.down), places = try places(of: t)
+            let day = (local / 86_400).rounded(.down), places = try places(of: t), from = listen.from.kind == .post ? .alone : listen.from
             try db.run("INSERT INTO plays (title, artist, album, duration_ms, track_id, song_id, started_at, local_day, local_minute, heard_ms, from_kind, from_id, from_name, from_artist) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        [.text(t.title), .text(t.artist), .text(t.album), .int(Int64(listen.length > 0 ? Int(listen.length * 1000) : t.durationMs))] + places
                            + [.real(at), .int(Int64(day)), .int(Int64((local - day * 86_400) / 60)), .int(Int64(listen.heard * 1000))]
-                           + [listen.from.kind.rawValue, listen.from.id, listen.from.name, listen.from.artist].map { $0.map { .text($0) } ?? .null })
+                           + [from.kind.rawValue, from.id, from.name, from.artist].map { $0.map { .text($0) } ?? .null })
             let play = db.lastInsertedID
             if let song = t.stream?.id { try countPlay(song: song) } else { try countPlay(t.id) }
             return play

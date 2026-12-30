@@ -10,6 +10,8 @@ final class Listening {
     private var songs: [Int64: Track] = [:]
     /// The most played song of the last 30 days, for its cover.
     private(set) var top: Track?
+    /// The most played song of the recap that Home offers.
+    private(set) var recapCover: Track?
     /// Goes up each time a play comes or goes, so that a page that is open reads again.
     private(set) var changes = 0
     /// Settings › Library & Storage: nothing that plays is kept, and nothing is sent to Last.fm or ListenBrainz.
@@ -39,10 +41,15 @@ final class Listening {
     typealias Make = @MainActor (_ library: String) throws -> GenreFinder
     @ObservationIgnored private let make: Make?
     @ObservationIgnored private var finder: GenreFinder?
+    /// What reads the recaps of the listener's Last.fm page. Nil in a build that can't.
+    @ObservationIgnored private let history: LastFmHistory?
+    /// The Last.fm account that is connected now.
+    @ObservationIgnored var lastFm: () -> LastFm.Session? = { nil }
 
-    init(library: Library, defaults: UserDefaults = .standard, make: Make? = nil) {
+    init(library: Library, defaults: UserDefaults = .standard, history: LastFmHistory? = nil, make: Make? = nil) {
         self.library = library
         self.defaults = defaults
+        self.history = history
         self.make = make
         isPaused = defaults.bool(forKey: "historyPaused")
         open()
@@ -57,21 +64,45 @@ final class Listening {
 
     /// The one this build can have.
     static func built(_ library: Library) -> Listening {
-        Listening(library: library, make: LastFmKeys.built().map { keys in { try GenreFinder(path: $0, keys: keys, send: Journal.shared.noting("genres", unnamed: true, Downloads.plain)) } })
+        let keys = LastFmKeys.built()
+        return Listening(library: library, history: keys.map { history(of: library, keys: $0, send: Journal.shared.noting("recaps", unnamed: true, Downloads.plain)) },
+                         make: keys.map { keys in { try GenreFinder(path: $0, keys: keys, send: Journal.shared.noting("genres", unnamed: true, Downloads.plain)) } })
     }
+    /// It keeps what it read beside the library.
+    static func history(of library: Library, keys: LastFmKeys, send: @escaping Send) -> LastFmHistory {
+        LastFmHistory(library: library.folder.appending(path: "library.db").path(percentEncoded: false), folder: library.folder.appending(path: "lastfm"), keys: keys, send: send)
+    }
+
+    // MARK: Last.fm's recaps
+
+    /// The recaps that the listener's Last.fm page has. None without an account, and none when it can't be read: the row just isn't there.
+    func lastFmRecaps() async -> [Recaps.Past] {
+        guard let history, let session = lastFm() else { return [] }
+        return (try? await history.recaps(of: session)) ?? []
+    }
+    /// Throws `LastFmTrouble`. [told] hears how far it is.
+    func lastFmRecap(_ period: RecapPeriod, _ told: @escaping @MainActor @Sendable (LastFmStep) -> Void) async throws -> LastFmRecap {
+        guard let history, let session = lastFm() else { throw LastFmTrouble.signedOut }
+        return try await history.recap(period, of: session) { await told($0) }
+    }
+    /// The account has gone, and what was read of it goes too.
+    func forgetLastFm() { Task { await history?.forget() } }
 
     // MARK: Genres
 
     /// Asks for the genres of artists that were heard since. A page that shows them has it at once; [unasked], nobody waits for it: once a day, and on Wi-Fi.
-    func findGenres(unasked: Bool = false, isOnWifi: @escaping @Sendable () async -> Bool = { await AutoSync.isOnWifi() }) async {
+    /// [library]: also those of the library that were never heard, for its songs by genre.
+    func findGenres(unasked: Bool = false, library: Bool = false, isOnWifi: @escaping @Sendable () async -> Bool = { await AutoSync.isOnWifi() }) async {
         guard let finder else { return }
         if unasked {
             guard defaults.integer(forKey: "genresDay") != today, await isOnWifi() else { return }
             defaults.set(today, forKey: "genresDay")
         }
-        await finder.look { [weak self] in await self?.foundGenres() }
+        await finder.look(library: library) { [weak self] in await self?.foundGenres() }
     }
     private func foundGenres() { changes += 1 }
+    /// What the Library's sorts and filters ask of the library.
+    func facts(plays: Bool, services: Bool, genres: Bool) async -> SongFacts { await ask { reader, _ in try await reader.facts(plays: plays, services: services, genres: genres) } ?? SongFacts() }
     /// Reads the choices again: see `StashApp.openAgain`.
     func read() { isPaused = defaults.bool(forKey: "historyPaused") }
 
@@ -89,9 +120,10 @@ final class Listening {
         guard found != glance || songs.isEmpty else { return }
         var ids: [Int64] = (found?.last ?? []).compactMap(\.track)
         for covers in (found?.covers ?? [:]).values { ids += covers }
-        if let top = found?.top?.track { ids.append(top) }
+        ids += [found?.top?.track, found?.recap?.song?.track].compactMap { $0 }
         songs = library.songs(ids)
         top = found?.top?.track.flatMap { songs[$0] }
+        recapCover = found?.recap?.song?.track.flatMap { songs[$0] }
         glance = found
     }
 
@@ -100,6 +132,8 @@ final class Listening {
 
     func numbers(_ span: Span) async -> ListeningReader.Numbers? { await ask { try await $0.numbers(span, today: $1) } }
     func listened(_ span: Span) async -> ListeningReader.Top? { await ask { try await $0.top(span, today: $1) } }
+    /// Nil when there are too few plays for it.
+    func recap(_ period: RecapPeriod) async -> RecapStory? { await ask { try await $0.recap(period, today: $1) } ?? nil }
     func dayCounts() async -> [DayCount]? { await ask { reader, _ in try await reader.dayCounts() } }
     func plays(on day: Day) async -> [Play] { await ask { reader, _ in try await reader.plays(on: day) } ?? [] }
     func page(before play: Play?, _ words: String) async -> [Play]? { await ask { reader, _ in try await reader.history(before: play, words) } }
@@ -116,13 +150,16 @@ final class Listening {
     func remove(_ play: Play) async { await take("Removed from history") { try await $0.remove(play.id); return 1 } }
     func remove(day: Day) async { await take { try await $0.remove(day...day) } }
     /// Settings: some days, or everything there is with nil.
-    func clear(_ days: ClosedRange<Day>?) async { await take { if let days { try await $0.remove(days) } else { try await $0.removeAll() } } }
+    func clear(_ days: ClosedRange<Day>?) async { await take(all: days == nil) { if let days { try await $0.remove(days) } else { try await $0.removeAll() } } }
+    /// Told when plays were taken out, and whether that was all of them: what Home made from them goes too.
+    @ObservationIgnored var onTaken: (_ all: Bool) -> Void = { _ in }
 
     /// Only this phone's own copy goes, and with it these plays in the songs' numbers.
-    private func take(_ words: String? = nil, _ work: @Sendable (ListeningReader) async throws -> Int) async {
+    private func take(_ words: String? = nil, all: Bool = false, _ work: @Sendable (ListeningReader) async throws -> Int) async {
         guard let plays = await ask({ reader, _ in try await work(reader) }) else { return library.message = "Couldn't clear your history. Try again." }
         library.message = plays == 0 ? "Nothing to clear" : words ?? "Cleared \(HeardWords.count(plays, "play"))"
         library.countAgain()
+        if plays > 0 { onTaken(all) }
         changed()
     }
 
@@ -190,9 +227,9 @@ final class Listening {
         }.prefix(Self.railLimit))
     }
 
-    static func covers(_ tracks: [Track]) -> [Track] {
+    static func covers(_ tracks: [Track], most: Int = 4) -> [Track] {
         var seen = Set<String>(), covers: [Track] = []
-        for track in tracks where covers.count < 4 { if let art = track.art, seen.insert(art).inserted { covers.append(track) } }
+        for track in tracks where covers.count < most { if let art = track.art, seen.insert(art).inserted { covers.append(track) } }
         return covers
     }
 
@@ -226,8 +263,7 @@ final class Listening {
 
     /// The library's own page of an artist or an album that was heard; nil when none of its songs are there any more.
     func group(of heard: Heard, isAlbum: Bool) -> SongGroup? {
-        let songs = library.songs
-        return (isAlbum ? songs.byAlbum() : songs.byArtist()).first { $0.id == heard.id }
+        isAlbum ? library.songs.byAlbum().first { $0.id == heard.id } : library.songs.songs(of: heard.title)
     }
 }
 
@@ -328,6 +364,7 @@ struct RankedRow<Cover: View>: View {
 struct ChipRow<Value: Hashable>: View {
     let choices: [(Value, String)]
     @Binding var picked: Value
+    var sides: CGFloat = 20
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -345,7 +382,7 @@ struct ChipRow<Value: Hashable>: View {
                     .accessibilityAddTraits(lit ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, sides)
             .padding(.vertical, 1)
         }
     }

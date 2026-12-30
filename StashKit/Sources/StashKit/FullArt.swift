@@ -72,6 +72,29 @@ public enum FullArt {
     /// How long a cover is held in a song of [length] seconds: all of it, or an even share of at most 40 seconds. 20 where the length isn't known.
     public static func hold(in length: Double) -> Double { length > 0 ? length / max(1, (length / 40).rounded(.up)) : 20 }
 
+    /// How a song paces the pages of its album: which one each stretch of it shows, and how long a stretch is. They share the song evenly, 10 to 40 seconds each, so that the last one ends with it.
+    public struct Turns: Equatable, Sendable {
+        let pages: [Int]
+        let hold: Double
+        /// The song's length isn't known: they go round for as long as it plays.
+        let isEndless: Bool
+
+        /// [cycles] off: the front stays.
+        public init(length: Double, pages count: Int, cycles: Bool) {
+            let count = max(1, count)
+            if !cycles { (pages, hold, isEndless) = ([0], length > 0 ? length : 20, false) } else if length <= 0 { (pages, hold, isEndless) = (Array(0..<count), 20, true) } else {
+                // A long song goes round them again; a short one shows the first ones, for which it has time.
+                let all = length / Double(count) < 10 ? Array(0..<min(count, max(1, Int(length / 10)))) : (0..<(max(1, Int((length / Double(count * 40)).rounded(.up))) * count)).map { $0 % count }
+                (pages, hold, isEndless) = (all, length / Double(all.count), false)
+            }
+        }
+        public func stretch(at seconds: Double) -> Int {
+            let stretch = Int(max(0, seconds) / hold)
+            return isEndless ? stretch : min(stretch, pages.count - 1)
+        }
+        public func page(_ stretch: Int) -> Int { pages[max(0, stretch) % pages.count] }
+    }
+
     static func ease(_ part: Double) -> Double { 0.5 - 0.5 * cos(.pi * min(1, max(0, part))) }
 
     /// [from] to [to], [part] of the way.

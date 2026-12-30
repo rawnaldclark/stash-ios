@@ -27,6 +27,12 @@ final class Because {
     /// Opens the library when that didn't work before: see `StashApp.openAgain`.
     func open() { if maker == nil { maker = try? make?(library.folder.appending(path: "library.db").path(percentEncoded: false)) } }
 
+    /// Plays were taken out of the history.
+    func forget() async {
+        rows = []
+        await maker?.forget()
+    }
+
     /// Home is on the screen: the rows there were at once, and new ones when it is time for them.
     func look() async {
         guard streams.isOnline, let maker else { return }
@@ -40,6 +46,7 @@ final class Because {
 /// Two or three rows, each under the song it began with (Android's BecauseYouLikeRows). What Daily Discover shows is left out of them.
 struct BecauseSection: View {
     @Environment(Because.self) private var because
+    @Environment(Library.self) private var library
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
     @Environment(\.scenePhase) private var scene
@@ -47,7 +54,7 @@ struct BecauseSection: View {
     var body: some View {
         let daily = mixes.onHome.first { $0.isDaily && $0.state == .ready }.map { mix in Set(mixes.tracks(of: mix).map { BecauseYouLike.key($0.title, $0.artist) }) } ?? []
         VStack(alignment: .leading, spacing: 0) {
-            if streams.isOnline { ForEach(BecauseYouLike.without(because.rows, daily)) { BecauseRail(row: $0) } }
+            if streams.isOnline { ForEach(BecauseYouLike.without(because.rows, daily, blocked: library.blocked)) { BecauseRail(row: $0) } }
         }
         .task(id: streams.isOnline && scene == .active) { if scene == .active { await because.look() } }
     }

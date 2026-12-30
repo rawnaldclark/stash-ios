@@ -57,7 +57,8 @@ final class Pages {
     private var ticket: Ticket { Ticket(tab: tab, page: shown[tab]?.last, isPlayerOpen: isPlayerOpen) }
 
     func view(_ kind: Kind, of track: Track) {
-        var song = PageSong(track.title, by: track.artist, album: track.album)
+        let asked = track.lookedUp
+        var song = PageSong(asked.title, by: asked.artist, album: asked.album)
         song.video = library.ids(of: track).ids["youtubeMusic"]
         view(kind, of: song)
     }
@@ -138,7 +139,7 @@ extension View {
     func stashPage() -> some View { modifier(StashPage()) }
 }
 
-/// Rows of a song's menu: Share, View Album and View Artist, each only where there is something to open.
+/// Rows of a song's menu: Share, Post to Community while that is on, View Album and View Artist, each only where there is something to open.
 struct PageButtons: View {
     let song: PageSong
     /// Now Playing says "Share song", the lists "Share", as on Android.
@@ -151,6 +152,7 @@ struct PageButtons: View {
 
     var body: some View {
         Button(share, systemImage: "square.and.arrow.up") { pages.sharing = track() }
+        PostButton(track: track)
         if about != .album, song.hasAlbum(looksUp: streams.isOnline) {
             Button("View Album", systemImage: "square.stack") { view(.album) }
         }

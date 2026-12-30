@@ -30,6 +30,7 @@ extension Track {
     /// The song as a service lists it, to look its sound up.
     public var asked: SyncedSong? {
         guard let stream else { return nil }
+        let (title, artist, album) = (came.title, came.artist, came.album)
         // Several artists' names were put together with commas: apart again, as far as that can be told.
         let song = RemoteTrack(id: stream.ref, title: title, artists: artist.components(separatedBy: ", ").filter { !$0.isEmpty }, album: album, artURL: stream.artURL,
                                durationMs: durationMs, explicit: stream.explicit)
@@ -52,7 +53,7 @@ extension LibraryStore {
 
     /// Every song without a file: those of the services' playlists, and those the listener likes.
     func streams() throws -> [Track] {
-        try db.query("""
+        try worn(blocks().without(try db.query("""
             SELECT \(Self.columns), COALESCE(MAX(CASE WHEN p.service <> '\(Playlist.ownService)' THEN p.added_at END), MAX(p.added_at)) FROM songs s
             LEFT JOIN playlist_songs l ON l.song_id = s.id LEFT JOIN playlists p ON p.id = l.playlist_id AND p.is_gone = 0 AND p.service <> 'stash'
             WHERE s.track_id IS NULL AND (p.id IS NOT NULL OR s.liked_at IS NOT NULL) GROUP BY s.id
@@ -61,7 +62,7 @@ extension LibraryStore {
             // A service that doesn't say when a song was added: when its playlist came in, not when the listener made one with it.
             if track.addedAt == .distantPast, let at = r.real(13) { track.addedAt = Date(timeIntervalSince1970: at) }
             return track
-        }
+        }))
     }
 
     /// These songs, as far as they are in the library and have no file, in any order.
@@ -71,7 +72,7 @@ extension LibraryStore {
             let part = songs[start..<min(start + 500, songs.count)].map(String.init).joined(separator: ",")
             found += try db.query("SELECT \(Self.columns) FROM songs s WHERE s.track_id IS NULL AND s.id IN (\(part))") { Self.track($0) }
         }
-        return found
+        return try worn(found)
     }
 
     /// Files [songs] of a service, so they can be played, liked and downloaded, and returns each one's row and its file on this phone.
@@ -116,6 +117,7 @@ extension LibraryStore {
             WHERE id = ?2
             """, [.int(song), .int(track)])
         try db.run("UPDATE songs SET liked_at = NULL, play_count = 0 WHERE id = ?", [.int(song)])
+        try moveEdit(ofSong: song, to: track)
     }
 
     /// The file goes: what the listener made of it stays with the song.
@@ -123,6 +125,7 @@ extension LibraryStore {
         try db.run("""
             UPDATE songs SET liked_at = (SELECT liked_at FROM tracks WHERE id = ?1), play_count = (SELECT play_count FROM tracks WHERE id = ?1) WHERE track_id = ?1
             """, [.int(track)])
+        try copyEdit(ofFile: track)
     }
 }
 
