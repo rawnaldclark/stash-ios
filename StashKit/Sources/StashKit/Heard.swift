@@ -238,9 +238,11 @@ public extension LibraryStore {
                 had.ms += r.ms
                 to[key] = had
             }
-            add(&songs, fold(r.title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + artist, r.title, r.artist)
+            // A song and an album are their main act's too: with a guest named or not, they are the same one.
+            let act = fold(r.artist.firstArtist)
+            add(&songs, fold(r.title.trimmingCharacters(in: .whitespaces)) + "\u{1}" + act, r.title, r.artist)
             if !artist.isEmpty { add(&artists, artist, r.artist, "") }
-            if !r.album.isEmpty { add(&albums, fold(r.album.trimmingCharacters(in: .whitespaces)) + "\u{1}" + artist, r.album, r.artist) }
+            if !r.album.isEmpty { add(&albums, fold(r.album.trimmingCharacters(in: .whitespaces)) + "\u{1}" + act, r.album, r.artist.firstArtist) }
         }
         func ranked(_ found: [String: Heard]) -> [Heard] { found.values.sorted { ($0.plays, $0.latest, $1.id) > ($1.plays, $1.latest, $0.id) } }
         // By main act, as Android's MainArtists: "Drake, Future" counts for Drake. The credit that was played most gives the spelling and the cover.
