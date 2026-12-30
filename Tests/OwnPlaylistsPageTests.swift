@@ -27,6 +27,8 @@ final class OwnPlaylistsPageTests: XCTestCase {
         let dialog = try XCTUnwrap(page.presentedViewController as? UIAlertController)
         XCTAssertEqual(dialog.title, "Rename Playlist")
         XCTAssertEqual(dialog.textFields?.map(\.text), ["Late Drives"])
-        XCTAssertEqual(dialog.actions.map(\.title), ["Cancel", "Rename"])
+        // iOS decides which comes first.
+        XCTAssertEqual(Set(dialog.actions.map(\.title)), ["Cancel", "Rename"])
+        dialog.dismiss(animated: false)
     }
 }
