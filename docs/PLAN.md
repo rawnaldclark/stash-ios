@@ -78,6 +78,9 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     download again, and no play is scrobbled twice. Automatic
     backups go to a folder the listener picks, every day or every week, when Stash is opened or syncs by itself; the newest seven stay. Reading an Android backup isn't there yet.
 
+21. **Playlist files (built).** Library's "+" has "Import a playlist file": spreadsheets from Exportify, TuneMyMusic and Soundiiz, Apple Music's exported text, M3U, PLS and XSPF from players, and
+    plain "Artist - Title" lists. It opens the page a link does. A playlist's and a mix's menu have "Save as text file". A song's ISRC isn't kept: nothing here looks for songs by it.
+
 Later: sound (tuning), the back and inside of an album, Stash Bot, Community and
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.

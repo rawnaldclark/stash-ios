@@ -194,6 +194,9 @@ shot dark-link-playlist 7 -tab library -demo YES -link https://open.spotify.com/
 shot dark-link-long 7 -tab library -demo YES -link https://open.spotify.com/playlist/A000000000000000000000
 shot dark-link-album-added 7 -tab library -demo YES -link https://open.spotify.com/album/0000000000000000000000 -adds YES
 shot dark-link-song 7 -tab library -demo YES -link https://www.deezer.com/track/7
+shot dark-list-songs 7 -tab library -demo YES -list songs
+shot dark-list-links 6 -tab library -demo YES -list links
+shot dark-list-none 6 -tab library -demo YES -list none
 shot dark-link-private 6 -tab library -demo YES -link https://open.spotify.com/playlist/B000000000000000000000
 shot dark-accounts-listenbrainz 5 -tab settings -page accounts -scrobbling new -sheet listenbrainz
 xcrun simctl ui "$PHONE" appearance light

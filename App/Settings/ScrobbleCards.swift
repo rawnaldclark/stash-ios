@@ -100,7 +100,7 @@ struct ListenBrainzCard: View {
                 .task { await scrobbling.readWeekly() }
             }
         }
-        .navigationDestination(item: $opened) { LinkPage(link: $0) }
+        .navigationDestination(item: $opened) { LinkPage(source: .link($0)) }
         .sheet(isPresented: $asksForToken, onDismiss: { scrobbling.cancelListenBrainz() }) { TokenSheet().stashTheme() }
     }
 }
