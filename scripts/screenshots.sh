@@ -223,6 +223,11 @@ shot dark-history-paused 7 -tab home -demo YES -page plays -historyPaused YES
 shot dark-view-artist 8 -tab library -demo YES -online YES -view artist
 shot dark-view-album 8 -tab library -demo YES -view album
 shot dark-share 7 -tab library -demo YES -sheet player -share YES
+# Edit details: as the song came, with other covers to choose from, and once it was changed.
+shot dark-edit-details 7 -tab library -demo YES -edit YES
+shot dark-edit-details-covers 8 -tab library -demo YES -edit YES -ask covers
+shot dark-edit-details-done 7 -tab library -demo YES -edit done
+shot dark-edited-player 6 -tab library -demo YES -sheet player
 # Several songs picked at once.
 shot dark-library-picked 6 -tab library -demo YES -select 3
 shot dark-library-picked-online 7 -tab library -demo YES -online YES -pretend YES -select 40
@@ -254,6 +259,7 @@ xcrun simctl ui "$PHONE" appearance light
 shot light-lyrics-words 6 -tab library -demo YES -sheet player -lyrics words -reading YES
 shot light-lyrics-cover 6 -tab library -demo YES -sheet player -lyrics lines -lyricsOnCover YES
 shot light-home-mixes 7 -tab home -demo YES -mixes YES -online YES
+shot light-edit-details 7 -tab library -demo YES -edit YES
 shot light-home-listening 7 -tab home -demo YES
 shot light-listening 7 -tab home -demo YES -page numbers
 shot light-history 7 -tab home -demo YES -page plays
