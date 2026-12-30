@@ -2,7 +2,7 @@ import StashKit
 import SwiftUI
 
 /// Your listening (Android's ListeningStatsScreen): the time listened with its chart, the counts, the top artists, songs and albums, when you listen, your days and a few
-/// highlights. Genres and recaps aren't there yet.
+/// highlights. Recaps aren't there yet.
 struct ListeningPage: View {
     @State var span: Span
     @Environment(Listening.self) private var listening
@@ -46,6 +46,7 @@ struct ListeningPage: View {
         .background(Color(palette.background).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .listeningPlaces($place)
+        .task { await listening.findGenres() }
         .task(id: Asked(span: span, changes: listening.changes)) {
             let read = await listening.numbers(span)
             guard !Task.isCancelled, let read else { return }
@@ -120,6 +121,10 @@ struct ListeningPage: View {
         if !now.all.albums.isEmpty {
             title("Top albums") { place = .top(.albums, now.span) }
             albums(Array(now.all.albums.prefix(10)))
+        }
+        if now.genres.isShown {
+            title("Top genres") { place = .top(.genres, now.span) }
+            genres(now.genres)
         }
         title("When you listen")
         clock(now)
@@ -234,6 +239,13 @@ struct ListeningPage: View {
         .id(span)
     }
 
+    private func genres(_ top: Genres.Top) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 14) { ForEach(Array(top.all.prefix(5).enumerated()), id: \.element.id) { n, one in GenreBar(genre: one, of: top.all[0].share, isFirst: n == 0) } }.statsCard()
+            Text(top.credit).stashFont(.bodySmall).foregroundStyle(Color(palette.textTertiary)).padding(.horizontal, 20)
+        }
+    }
+
     // MARK: When, and which days
 
     /// "9 PM", or "21" where the phone tells the time that way.
@@ -321,6 +333,33 @@ struct ListeningPage: View {
             if now.new > 0 { line("New to you", HeardWords.count(now.new, "new song"), now.bestNew.map { "Best find: \($0.title) · \($0.artist)" } ?? "First heard in this period", now.bestNew) }
         }
         .statsCard()
+    }
+}
+
+/// One genre: its name and its share, over a bar as long as that is next to the strongest one's.
+struct GenreBar: View {
+    let genre: Genres.Share
+    let of: Double
+    let isFirst: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Text(genre.name).stashFont(.section).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(Genres.percent(genre.share)).stashFont(.label).foregroundStyle(Color(palette.textSecondary))
+            }
+            GeometryReader { room in
+                Capsule().fill(Color(palette.glassBorderBright)).overlay(alignment: .leading) {
+                    Capsule().fill(album.accent.opacity(isFirst ? 1 : 0.6)).frame(width: room.size.width * max(0.02, of > 0 ? genre.share / of : 0))
+                }
+            }
+            .frame(height: 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(genre.name), \(Genres.percent(genre.share)) of your listening")
     }
 }
 

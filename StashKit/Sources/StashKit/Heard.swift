@@ -321,6 +321,8 @@ public extension LibraryStore {
         try db.transaction {
             let all = try db.query("SELECT COUNT(*) FROM plays") { Int($0.int(0)) }.first ?? 0
             try db.run("DELETE FROM plays")
+            // Whose genres are known is a list of who was heard.
+            try db.run("DELETE FROM artist_genres")
             for table in ["tracks", "songs", "lost"] { try db.run("UPDATE \(table) SET play_count = 0 WHERE play_count > 0") }
             return all
         }

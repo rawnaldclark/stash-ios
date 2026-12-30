@@ -120,6 +120,27 @@ final class ListeningTests: XCTestCase {
         XCTAssertEqual(Set(found.map(\.id)), Set(library.tracks.filter { $0.album == song.album && $0.artist == song.artist }.map(\.id)))
     }
 
+    func testGenresAreAskedForOnceADayUnasked() async throws {
+        actor Count { var all = 0; func add() { all += 1 } }
+        let count = Count(), send: Send = { request in
+            await count.add()
+            return (Data(#"{"toptags":{"tag":[{"name":"jazz","count":100}]}}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        listening = Listening(library: library, defaults: defaults) { try GenreFinder(path: $0, keys: LastFmKeys(key: "pretend", secret: "", server: "", version: "0")!, send: send) }
+        play(library.tracks[0], 0)
+        await listening.findGenres(unasked: true, isOnWifi: { false })
+        var asked = await count.all
+        XCTAssertEqual(asked, 0, "not on cellular")
+        await listening.findGenres(unasked: true, isOnWifi: { true })
+        asked = await count.all
+        XCTAssertEqual(asked, 1)
+        let numbers = await listening.numbers(.week), top = await listening.listened(.week)
+        XCTAssertEqual(numbers?.genres.all.map(\.name), ["Jazz"])
+        XCTAssertEqual(top?.genres, numbers?.genres)
+        XCTAssertGreaterThan(listening.changes, 0, "a page that is open reads again")
+        XCTAssertEqual(defaults.integer(forKey: "genresDay"), listening.today)
+    }
+
     func testPausedNothingIsKept() async throws {
         listening.isPaused = true
         XCTAssertNil(play(library.tracks[0], 0))

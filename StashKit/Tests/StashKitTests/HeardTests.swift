@@ -197,7 +197,9 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual(try store.removePlays(in: today - 2...today - 1), 4)
         XCTAssertEqual(try counts(), [5, 2])
         XCTAssertEqual(try store.removePlays(in: today - 90...today - 60), 0)
+        try store.setGenres([SongTag("jazz", 1)], of: "Ann", at: Date())
         XCTAssertEqual(try store.removeAllPlays(), 4)
+        XCTAssertTrue(try store.genres().isEmpty)
         XCTAssertEqual(try counts(), [0, 0], "nothing was ever played")
         XCTAssertNil(try store.firstDay())
     }
