@@ -37,6 +37,8 @@ private struct PlayerFace: View {
     /// Where the square cover is: Full art grows from there, and back into it.
     @State private var square = CGRect.zero
     @State private var pull: CGFloat = 0
+    /// The square cover, under a finger.
+    @State private var hand = CoverInHand()
     /// The words stand where the cover was.
     @State private var isReading = PlayerFace.opensReading
     /// `-ask speed`: for the screenshots.
@@ -223,9 +225,13 @@ private struct PlayerFace: View {
                 Spacer(minLength: 8).frame(maxHeight: 20)
                 SongCover(track: track, side: side, corner: 12)
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                    .offset(x: hand.x).opacity(1 - min(1, abs(hand.x) / max(1, side)))
+                    // Where it belongs, also while a finger has it.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(NowPlaying.space)) } action: { square = $0 }
                     // Full art draws it while it is out.
                     .opacity(art.isOut ? 0 : 1)
+                    .overlay { if !art.isOut, isMine { CoverSides(hand: hand) } }
+                    .modifier(CoverActions(isOn: isMine))
                     .overlay(alignment: .bottom) { if let live { CoverLine(rows: live, side: side, isOnFullArt: art.isOut) { read(true) }.transition(.opacity) } }
                 Spacer(minLength: 16).frame(maxHeight: 36)
                 VStack(alignment: .leading, spacing: 0) {
@@ -291,12 +297,26 @@ private struct PlayerFace: View {
     /// A tap on the title or the names under it, as on Android. VoiceOver has the same in the menu.
     private func viewArtist(_ track: Track) { if !PageSong(track.title, by: track.artist).act.isEmpty { pages.view(.artist, of: track) } }
 
+    /// Who only listens to a session can't skip or seek its song.
+    private var isMine: Bool { sessions.now.map(\.isHost) ?? true }
+    private var hasNext: Bool { sessions.now != nil || player.queue.hasNext }
+    private var hasPrevious: Bool { sessions.now != nil || player.queue.hasPrevious }
+    private func swipes(from start: CGPoint) -> Bool { isMine && !isReading && !art.isOut && player.current != nil && square.contains(start) }
+
     private var pullDown: some Gesture {
         DragGesture(minimumDistance: 16)
             .onChanged { move in
+                // Sideways on the cover, it goes to another song.
+                if hand.isHeld || (pull == 0 && swipes(from: move.startLocation) && abs(move.translation.width) > abs(move.translation.height)) {
+                    return hand.move(move.translation.width, hasNext: hasNext, hasPrevious: hasPrevious)
+                }
                 if pull > 0 || move.translation.height > abs(move.translation.width) { pull = max(0, move.translation.height) }
             }
             .onEnded { end in
+                if hand.isHeld {
+                    let skip = CoverHand.skip(end.translation.width, speed: end.velocity.width, width: square.width, hasNext: hasNext, hasPrevious: hasPrevious)
+                    return hand.drop(skip, width: square.width, song: { player.queue.current?.id }, isStill: reduceMotion) { $0 == .next ? player.next() : player.songBefore() }
+                }
                 if pull > 0, end.predictedEndTranslation.height > 240 { close() } else { withAnimation(.spring(duration: 0.3)) { pull = 0 } }
             }
     }
