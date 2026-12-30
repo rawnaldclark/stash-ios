@@ -9,6 +9,7 @@ struct NowPlaying: View {
     @Environment(Library.self) private var library
     @Environment(LyricsModel.self) private var lyrics
     @Environment(SyncModel.self) private var sync
+    @Environment(Downloads.self) private var downloads
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull: CGFloat = 0
@@ -22,7 +23,10 @@ struct NowPlaying: View {
                 HStack {
                     IconButton("chevron.down", isReading ? "Back to the cover" : "Close", size: 18) { isReading ? read(false) : close() }
                     Spacer()
-                    IconButton("bookmark", "Save to Playlist", size: 18) { sync.saving = player.current }
+                    Menu { actions(track) } label: {
+                        Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More options")
                     IconButton("music.note.list", "Up next", size: 18, action: openQueue)
                 }
                 .padding(.horizontal, 8)
@@ -36,6 +40,12 @@ struct NowPlaying: View {
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { isReading ? read(false) : close() }
         }
+    }
+
+    /// What Android has in this menu, as far as the iPhone can do it.
+    @ViewBuilder private func actions(_ track: Track) -> some View {
+        SaveButton { sync.saving = track }
+        if let song = track.stream?.id { Button("Download", systemImage: "arrow.down.circle") { downloads.want(song) } }
     }
 
     private func read(_ on: Bool) { withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3)) { isReading = on } }
