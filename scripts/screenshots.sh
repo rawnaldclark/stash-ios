@@ -10,9 +10,11 @@ xcrun simctl bootstatus "$PHONE" -b > /dev/null
 xcrun simctl uninstall "$PHONE" $ID
 xcrun simctl install "$PHONE" "$APP"
 
+# The parts that wait for their first try on a real iPhone (App/Included.swift) are on in the pictures. The last ones show Stash as people get it.
+EVERYTHING=YES
 shot() { # <name> <seconds to wait> <launch arguments...>
   local name=$1 wait=$2; shift 2
-  xcrun simctl launch --terminate-running-process "$PHONE" $ID "$@" > /dev/null
+  xcrun simctl launch --terminate-running-process "$PHONE" $ID -everything $EVERYTHING "$@" > /dev/null
   sleep "$wait"
   xcrun simctl io "$PHONE" screenshot "$OUT/$name.png" 2> /dev/null
   # Still running, or it crashed. (Read whole first: grep -q closing the pipe early fails the pipeline under pipefail.)
@@ -346,4 +348,14 @@ xcrun simctl launch "$PHONE" com.apple.Preferences > /dev/null; sleep 2
 chmod 644 "$DB"
 xcrun simctl launch "$PHONE" $ID > /dev/null; sleep 4
 xcrun simctl io "$PHONE" screenshot "$OUT/light-unlocked.png" 2> /dev/null
+# Stash as people get it: without the parts that wait, whatever was set.
+xcrun simctl ui "$PHONE" appearance dark
+EVERYTHING=NO
+shot dark-released-home 9 -tab home -demo YES -community YES -invite YES
+shot dark-released-home-layout 5 -tab settings -page appearance -sheet layout -demo YES
+shot dark-released-pinning 6 -tab library -demo YES -online YES -sheet player -ask buttons
+shot dark-released-audio 6 -tab settings -page audio -lossless YES
+shot dark-released-accounts 6 -tab settings -page accounts -accounts YES -connected YES
+shot dark-released-link 5 -tab library -demo YES -sheet link -paste "https://stashfm.app/m/Pretend1"
+shot dark-released-search 5 -tab settings -settingsQuery like
 ls -l "$OUT"

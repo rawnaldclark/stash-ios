@@ -45,6 +45,14 @@ final class PlayerButtonsTests: XCTestCase {
         XCTAssertNotNil(now.reason(.speed))
     }
 
+    func testAVersionWithoutSessionsOffersNone() {
+        var now = now
+        now.hasSessions = false
+        XCTAssertFalse(PlayerBar([], now, width: 361).menu.contains(.session))
+        XCTAssertFalse(PlayerBar.choices([], now).contains(.session))
+        XCTAssertFalse(PlayerBar([.session], now, width: 361).buttons.contains(.session), "nor where another version pinned it")
+    }
+
     func testASongOnThisPhoneIsNotOfferedForDownload() {
         var now = now
         now.isHere = true

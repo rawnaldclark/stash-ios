@@ -172,6 +172,7 @@ private struct PlayerFace: View {
         let song = PageSong(track.title, by: track.artist, album: track.album)
         var now = PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere, hasCommunity: layout.hasCommunity)
         now.isInSession = sessions.now != nil
+        now.hasSessions = Included.sessions
         return now
     }
 

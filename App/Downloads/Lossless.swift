@@ -24,7 +24,7 @@ extension Lossless {
         }, allowance: { asking in
             if asking { _ = try? await tidal.askAllowance() }
             return await tidal.allowance
-        }, checkPage: { await tidal.checkPage() }, register: { try await tidal.register(solved: $0) })
+        }, checkPage: { Included.tidalCheck ? await tidal.checkPage() : nil }, register: { try await tidal.register(solved: $0) })
     }
 
     /// This install's id: the one in [store], or [new] where there is none. One that can't be read yet, as before the first unlock after a

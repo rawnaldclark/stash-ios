@@ -47,7 +47,7 @@ final class HomeLayout {
         let order: [HomeSection], hidden: Set<HomeSection>, showsLiked: Bool, rotation: MixRotation, unplayedFirst: Bool, firstTab: StashTab, cards: [Int64], hasCommunity: Bool, isCommunityUnasked: Bool
 
         @MainActor init(_ defaults: UserDefaults) {
-            order = HomeSection.order(kept: defaults.stringArray(forKey: "homeOrder") ?? [])
+            order = HomeSection.order(kept: defaults.stringArray(forKey: "homeOrder") ?? []).filter { $0 != .community || Included.community }
             hidden = Set((defaults.stringArray(forKey: "homeHidden") ?? []).compactMap(HomeSection.init))
             showsLiked = defaults.object(forKey: "homeLiked") == nil || defaults.bool(forKey: "homeLiked")
             rotation = defaults.object(forKey: "mixRotation") == nil ? .daily : MixRotation(rawValue: defaults.integer(forKey: "mixRotation")) ?? .daily
@@ -55,8 +55,8 @@ final class HomeLayout {
             let tab = defaults.string(forKey: "firstTab").flatMap(StashTab.init) ?? .home
             firstTab = HomeLayout.firstTabs.contains(tab) ? tab : .home
             cards = (defaults.array(forKey: "homeCards") as? [NSNumber] ?? []).map(\.int64Value)
-            hasCommunity = defaults.bool(forKey: "community")
-            isCommunityUnasked = defaults.object(forKey: "community") == nil && !defaults.bool(forKey: "communityAsked")
+            hasCommunity = Included.community && defaults.bool(forKey: "community")
+            isCommunityUnasked = Included.community && defaults.object(forKey: "community") == nil && !defaults.bool(forKey: "communityAsked")
         }
     }
 
