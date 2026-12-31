@@ -37,7 +37,7 @@ struct PasteLinkSheet: View {
 
     var body: some View {
         // An invite to a session too: iOS doesn't open its link in the app by itself.
-        let link = MusicLink.find(in: text).flatMap { found in if case .stashMix = found, !Included.shareMix { nil } else { found } }
+        let link = Self.link(in: text)
         let isInvite = link == nil && (Included.sessions && text.contains("/l/") && StashLinks.roomCode(text) != nil || Included.community && StashLinks.stationID(text) != nil), isWrong = link == nil && !isInvite && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -74,6 +74,12 @@ struct PasteLinkSheet: View {
         .background(Color(palette.background).ignoresSafeArea())
         .presentationDetents([.height(320), .large])
         .onAppear { isTyping = UserDefaults.standard.string(forKey: "sheet") == nil }
+    }
+
+    private static func link(in text: String) -> MusicLink? {
+        let found = MusicLink.find(in: text)
+        if case .stashMix = found, !Included.shareMix { return nil }
+        return found
     }
 
     private func go(_ link: MusicLink?) {
