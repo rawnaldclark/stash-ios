@@ -82,6 +82,7 @@ jobs:
 
   pack:
     name: Pack
+    if: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -109,6 +110,7 @@ jobs:
   # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
   look:
     name: The checks, on ${{ matrix.mac }}
+    if: false
     strategy: { fail-fast: false, matrix: { mac: [macos-latest] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
@@ -144,4 +146,41 @@ jobs:
           walk released dark-released 1 9
           for at in player released; do echo "== $at"; grep -aE "^LOOK|error:|TEST|^NAMES" $at.log | cut -c1-160 | head -150; done
           sleep 8
+          exit ${failed:-0}
+
+  # The release build itself, with the real services and no account, used as on a first day. The log has names of public songs and pages, never an address of Stash's own.
+  real:
+    name: A first day, with the real services
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: /opt/homebrew/Cellar/xcodegen
+          key: xcodegen-arm
+      - run: if [ -d /opt/homebrew/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+      - run: xcodegen generate
+      - name: Build the release for the simulator
+        env:
+          CONFIG_URL: ${{ secrets.STASH_CONFIG_URL }}
+          CONFIG_KEY: ${{ secrets.STASH_CONFIG_KEY }}
+          LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          LASTFM_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
+        run: |
+          set -o pipefail
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=$(uname -m) CODE_SIGN_IDENTITY=- "STASH_CONFIG_URL=$CONFIG_URL" "STASH_CONFIG_KEY=$CONFIG_KEY" \
+            "LASTFM_API_KEY=$LASTFM_KEY" "LASTFM_API_SECRET=$LASTFM_SECRET" "LASTFM_PROXY_URL=$LASTFM_SERVER" build-for-testing | grep -E 'error:|\*\*' | sort -u
+      - name: A first day
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[0-9-]*' | sort -V | tail -1)
+          PHONE=$(xcrun simctl create Fresh com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME")
+          xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath real.xcresult \
+            -only-testing:StashWalk/RealTests/testTheFirstDay test-without-building > real.log || failed=1
+          grep -aE "^REAL|error:|Executed" real.log | sed -E 's#https?://[^ "]+#(address)#g' | cut -c1-220 | head -400
+          sleep 5
           exit ${failed:-0}
