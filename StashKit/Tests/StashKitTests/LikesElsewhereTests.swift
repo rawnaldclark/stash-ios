@@ -82,11 +82,12 @@ final class LikesElsewhereTests: XCTestCase {
         XCTAssertEqual(end, .sent(1))
         let told = await there.told, state = await likes.state("spotify")
         XCTAssertEqual(told, ["+spotifyA"])
-        XCTAssertEqual(state, .init(), "one that isn't there is let go")
+        XCTAssertEqual(state, .init(missing: "Song b"), "one that isn't there is let go, and named")
         await likes.want(false, a, on: ["spotify"])
         await there.set()
         _ = await likes.send(to: "spotify", there)
-        let after = await there.told
+        let after = await there.told, now = await likes.state("spotify")
+        XCTAssertEqual(now, .init(), "that was about the heart before")
         XCTAssertEqual(after, ["+spotifyA", "-spotifyA"], "it is remembered which one it was")
     }
 
@@ -139,6 +140,18 @@ final class LikesElsewhereTests: XCTestCase {
         XCTAssertNil(try store.isInLiked("a", of: "youtubeMusic", at: read))
     }
 
+    /// Taken for "it isn't there", every heart was dropped and said to be up to date: seen on a real iPhone.
+    func testASearchThatCantBeReadIsNoAnswer() throws {
+        let song = "{\"__typename\":\"Track\",\"uri\":\"spotify:track:x1\",\"name\":\"Late Drives\"}"
+        let songs = { (json: String) in SpotifyClient.searchedSongs(JSON(Data(json.utf8))!)?.map(\.id) }
+        XCTAssertEqual(songs("{\"data\":{\"search\":{\"tracks\":{\"items\":[{\"track\":\(song)}]}}}}"), ["x1"])
+        XCTAssertEqual(songs("{\"data\":{\"searchV2\":{\"tracksV2\":{\"items\":[{\"item\":{\"data\":\(song)}}]}}}}"), ["x1"])
+        XCTAssertEqual(songs("{\"data\":{\"search\":{\"tracks\":{\"items\":[]}}}}"), [])
+        XCTAssertNil(songs("{\"data\":{\"search\":{\"songs\":{\"items\":[{\"track\":\(song)}]}}}}"))
+        XCTAssertNil(songs("{\"data\":{\"search\":{\"tracks\":{\"items\":[{\"song\":\(song)}]}}}}"))
+        XCTAssertNil(songs("{\"errors\":[{\"message\":\"no\"}]}"))
+    }
+
     func testHowTheServicesAreTold() async throws {
         let web = FakeWeb { r, _ in
             switch r.url!.path {
@@ -146,7 +159,7 @@ final class LikesElsewhereTests: XCTestCase {
             case "/v1/clienttoken": return (200, "{\"granted_token\":{\"token\":\"ct\"}}", [:])
             case "/pathfinder/v1/query":
                 if r.httpMethod == "POST" { return (200, "{\"data\":{}}", [:]) }
-                return (200, "{\"data\":{\"searchV2\":{\"tracksV2\":{\"items\":[{\"item\":{\"data\":{\"__typename\":\"Track\",\"uri\":\"spotify:track:x1\",\"name\":\"Late Drives\",\"duration\":{\"totalMilliseconds\":200000},\"artists\":{\"items\":[{\"profile\":{\"name\":\"Marlow Vane\"}}]}}}}]}}}}", [:])
+                return (200, "{\"data\":{\"search\":{\"tracks\":{\"items\":[{\"track\":{\"__typename\":\"Track\",\"uri\":\"spotify:track:x1\",\"name\":\"Late Drives\",\"duration\":{\"totalMilliseconds\":200000},\"artists\":{\"items\":[{\"profile\":{\"name\":\"Marlow Vane\"}}]}}}]}}}}", [:])
             default: return (200, "", [:])
             }
         }
