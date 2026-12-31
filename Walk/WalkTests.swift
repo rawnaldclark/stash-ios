@@ -30,7 +30,7 @@ final class WalkTests: XCTestCase {
         let began = Date(), environment = ProcessInfo.processInfo.environment
         // A device in the cloud is lent for 45 minutes at most.
         let end = began.addingTimeInterval(60 * (environment["MINUTES"].flatMap(Double.init) ?? 38)), most = environment["SHOTS"].flatMap(Int.init) ?? .max
-        let app = XCUIApplication()
+        let app = environment["APP"].map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
         var isDark: Bool?, seen = 0, odd = 0, pictures: [(name: String, jpeg: Data)] = []
         let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element).filter { shot in environment["SCREENS"].map { $0.isEmpty || shot.name.contains($0) } ?? true }
         let again = environment["AGAIN"].flatMap(Int.init) ?? 1

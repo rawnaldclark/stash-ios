@@ -135,10 +135,22 @@ jobs:
             TEST_RUNNER_SCREENS=$2 TEST_RUNNER_AGAIN=$3 TEST_RUNNER_SHOTS=$4 TEST_RUNNER_TREE=1 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath $1.xcresult \
               -only-testing:StashWalk/WalkTests/testOneHalf test-without-building > $1.log || failed=1
           }
-          walk player dark-player 1 1
-          grep -aE "^LOOK|error:|TEST|^NAMES" player.log | cut -c1-200 | head -75
-          walk rest "" 1 12
-          grep -aE "^LOOK|error:|TEST" rest.log | cut -c1-200 | tail -40
-          python3 scripts/pictures.py player.xcresult pictures
+          # What of the player can be reached by VoiceOver: here, in 0.2.0, and with the whole player as one place that covers the rest.
+          git fetch -q --depth 1 origin 9fddfa3c67955cfb63e39f61636f618e7e309b54; git worktree add -q old 9fddfa3c67955cfb63e39f61636f618e7e309b54; git worktree add -q fixed HEAD
+          python3 -c "p='fixed/App/Player/NowPlaying.swift'; s=open(p).read(); m='            .accessibilityAddTraits(.isModal)\n'; assert s.count(m)==1; open(p,'w').write(s.replace(m,'            .accessibilityElement(children: .contain)\n'+m))"
+          grep -n -B1 "isModal" fixed/App/Player/NowPlaying.swift
+          for at in old fixed; do
+            (cd $at && xcodegen generate -q && xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build ARCHS=$(uname -m) CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER=app.stashfm.ios.$at build | grep -E 'error:|\*\*' | sort -u)
+            xcrun simctl install "$PHONE" $at/build/Build/Products/Debug-iphonesimulator/Stash.app
+            xcrun simctl launch "$PHONE" app.stashfm.ios.$at -tab library > /dev/null; sleep 5
+            DATA=$(xcrun simctl get_app_container "$PHONE" app.stashfm.ios.$at data)
+            mkdir -p "$DATA/Documents/Demo" && cp scripts/demo/* "$DATA/Documents/Demo/"
+          done
+          for at in here old fixed; do
+            if [ $at != here ]; then export TEST_RUNNER_APP=app.stashfm.ios.$at; fi
+            walk $at dark-player 1 2
+            echo "== $at"; grep -aE "^LOOK|error:|TEST|^NAMES" $at.log | cut -c1-160 | head -70
+          done
           sleep 8
           exit ${failed:-0}
