@@ -4,6 +4,8 @@ import SwiftUI
 /// Home (Android's HomeScreen): the wordmark, Daily Discover with the listener's own mixes beside it, then rails of what there is to play: the
 /// playlists, and the services' mixes on the rails Android puts them on. Offline those are what is kept on this phone.
 struct HomePage: View {
+    /// Its tab shows, and the player isn't over it. A tab stays alive behind the others, so it appears only once.
+    let isInFront: Bool
     let openTab: (StashTab) -> Void
     @Environment(SyncModel.self) private var sync
     @Environment(Library.self) private var library
@@ -96,9 +98,9 @@ struct HomePage: View {
         // On a view of its own: one view shows one cover.
         .background { Color.clear.recaps($recap) }
         .fullScreenCover(item: $building) { MixBuilder(mix: $0.mix).stashTheme() }
-        .onAppear(perform: invite)
+        .onChange(of: isInFront, initial: true) { _, now in if now { invite() } }
         .onChange(of: posts.wanted, initial: true) { if let wanted = posts.wanted { (community, posts.wanted) = (wanted, nil) } }
-        .onChange(of: phase) { _, now in if now == .active { invite() } }
+        .onChange(of: phase) { _, now in if now == .active, isInFront { invite() } }
         .task {
             await sync.load()
             await mixes.load()
@@ -113,7 +115,8 @@ struct HomePage: View {
         }
         // `-sheet mixes`, `-sheet mix`, `-recap YES`: for the screenshots.
         #if DEBUG
-        .onChange(of: posts.played) { invite() }
+        // `-invite YES`: a screenshot can't leave Home and come back.
+        .onChange(of: posts.played) { if UserDefaults.standard.bool(forKey: "invite") { invite() } }
         // `-posts everything`, `yours` or a post's name: a page of Community.
         .task { if let name = UserDefaults.standard.string(forKey: "posts") { community = CommunityList(rawValue: name).map { .all($0) } ?? (name == "mine" ? .mine : name.hasPrefix("Station") ? .station(name) : .post(name)) } }
         // `-offer pick`, `song` or `mix`: what would be posted.
