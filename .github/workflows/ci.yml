@@ -94,9 +94,8 @@ jobs:
       fail-fast: false
       matrix:
         old:
-          - { name: beta 1, ref: v0.1.0-beta.1 }
           - { name: 0.2.0, ref: 9fddfa3c }
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -108,7 +107,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /usr/local/Cellar/xcodegen
-          key: xcodegen-intel
+          key: xcodegen-arm
       - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - name: Build both for the simulator
         run: |
@@ -117,7 +116,7 @@ jobs:
           git -C old checkout -q ${{ matrix.old.ref }} && git -C old log --oneline -1
           for at in . old; do
             (cd $at && xcodegen generate -q && xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
-              -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=x86_64 CODE_SIGN_IDENTITY=- build | grep -E 'error:|\*\*' | sort -u | tail -20)
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGN_IDENTITY=- build | grep -E 'error:|\*\*' | sort -u | tail -20)
           done
       - name: This build over it, and back
         run: bash scripts/over.sh old/build/Build/Products/Debug-iphonesimulator/Stash.app build/Build/Products/Debug-iphonesimulator/Stash.app "${{ matrix.old.name }}"

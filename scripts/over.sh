@@ -52,6 +52,8 @@ back() { # <what this is>: the older one starts on whatever is there; says wheth
   local running; running=$(xcrun simctl spawn "$PHONE" launchctl list)
   if [[ "$running" == *"$ID"* ]]; then echo "$NAME stays on $1"; else
     echo "::warning::$NAME ends by itself $1"
+    xcrun simctl spawn "$PHONE" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "app.stashfm.ios" AND eventMessage CONTAINS "exited"' | grep -aoE "Process exited.*|domain:.*" | cut -c1-400 | tail -4 || true
+    xcrun simctl spawn "$PHONE" log show --last 2m --style compact --predicate 'process == "Stash" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "Fatal")' | cut -c1-400 | tail -25 || true
     sleep 15
     find "$LOGS" -name 'Stash*' -newer "$HERE/.before" -exec python3 "$HERE/where_it_ended.py" {} \;
   fi
