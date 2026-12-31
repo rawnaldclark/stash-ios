@@ -106,16 +106,17 @@ struct HeartsRow: View {
     private var line: some View {
         let state = hearts.states[service] ?? .init(), needsYou = state.why == .needsYou || state.why == .signedOut
         return Button { Task { await hearts.send(byHand: true) } } label: {
-            Text(verbatim: Self.words(state)).stashFont(.bodySmall).foregroundStyle(needsYou ? Color(Palette.error) : state.why == .upToDate ? album.ink : Color(palette.textSecondary))
-                .padding(.horizontal, 15).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Text(verbatim: Self.words(state, on: service)).stashFont(.bodySmall)
+                .foregroundStyle(needsYou ? Color(Palette.error) : state.why == .upToDate && state.missing == nil ? album.ink : Color(palette.textSecondary))
+                .multilineTextAlignment(.leading).padding(.horizontal, 15).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!needsYou)
     }
 
-    static func words(_ state: LikesElsewhere.State) -> String {
+    static func words(_ state: LikesElsewhere.State, on service: Service) -> String {
         switch state.why {
-        case .upToDate: "Up to date"
+        case .upToDate: state.missing.map { "Not found on \(service.name): \($0)" } ?? "Up to date"
         case .waiting: "\(state.waiting) waiting"
         case .offline: "\(state.waiting) waiting for a connection"
         case .retrying: "\(state.waiting) waiting · retrying"
