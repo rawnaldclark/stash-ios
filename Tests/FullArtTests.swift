@@ -129,6 +129,13 @@ final class FullArtTests: XCTestCase {
         try await wait(for: "the square to be back") { !state.isOut }
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertGreaterThan(try colour(3, 200).green, 0.5, "nothing of it is left")
+        // The same with the way out and back to be seen.
+        state.want(true, still: false)
+        try await wait(for: "the cover to be all the way out") { state.isFull }
+        XCTAssertGreaterThan(try colour(3, 200).blue, 0.7)
+        state.want(false, still: false)
+        XCTAssertFalse(state.isFull)
+        try await wait(for: "the square to be back after the way") { !state.isOut }
     }
 
     func testTheLookOnADarkGroundComesFromTheSameCover() throws {

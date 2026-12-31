@@ -73,11 +73,18 @@ final class FullArtState {
         if on {
             guard page != nil else { return }
             isOut = true
-            withAnimation(still ? nil : Self.growth) { grown = 1 } completion: { [self] in if wanted, isOut { isFull = true } }
+            move(to: 1, still: still) { [self] in if wanted, isOut { isFull = true } }
         } else if isOut {
             isFull = false
-            withAnimation(still ? nil : Self.growth) { grown = 0 } completion: { [self] in if !wanted { isOut = false } }
+            move(to: 0, still: still) { [self] in if !wanted { isOut = false } }
         }
+    }
+    /// iOS 17 never says that a move without an animation has ended.
+    private func move(to end: Double, still: Bool, _ whenThere: @escaping () -> Void) {
+        if still {
+            withAnimation(nil) { grown = end }
+            whenThere()
+        } else { withAnimation(Self.growth) { grown = end } completion: { whenThere() } }
     }
 
     /// A song's cover is in hand. Nil: it has none, and the square takes over.
