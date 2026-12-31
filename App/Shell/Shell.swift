@@ -31,10 +31,10 @@ struct Shell: View {
             Color(palette.background).ignoresSafeArea()
             ForEach(StashTab.allCases) { t in
                 if opened.contains(t) || t == tab {
-                    NavigationStack { TabRoot(tab: t, openTab: { tab = $0 }) }
+                    NavigationStack { TabRoot(tab: t, openTab: { tab = $0 }).background { if UserDefaults.standard.integer(forKey: "behind") == 2 { Behind(is: t != tab) } } }
                         .opacity(t == tab ? 1 : 0)
                         .allowsHitTesting(t == tab)
-                        .accessibilityHidden(t != tab)
+                        .modifier(TryBehind(is: t != tab))
                         .environment(\.tab, t)
                 }
             }
@@ -186,6 +186,31 @@ private struct ClearsChrome: ViewModifier {
     @Environment(\.bottomChrome) private var height
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height) }
+    }
+}
+
+/// Test only: three ways to keep the tabs behind from VoiceOver, by `-behind`.
+private struct TryBehind: ViewModifier {
+    let isBehind: Bool
+    init(is isBehind: Bool) { self.isBehind = isBehind }
+    func body(content: Content) -> some View {
+        switch UserDefaults.standard.integer(forKey: "behind") {
+        case 1: content.accessibilityElement(children: isBehind ? .ignore : .contain).accessibilityHidden(isBehind)
+        case 3: content.accessibilityElement(children: .contain).accessibilityHidden(isBehind)
+        default: content.accessibilityHidden(isBehind)
+        }
+    }
+}
+private struct Behind: UIViewRepresentable {
+    let isBehind: Bool
+    init(is isBehind: Bool) { self.isBehind = isBehind }
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ view: UIView, context: Context) {
+        let isBehind = isBehind
+        Task { @MainActor in
+            var next: UIResponder? = view
+            while let now = next { if let stack = now as? UINavigationController { stack.view.accessibilityElementsHidden = isBehind; return }; next = now.next }
+        }
     }
 }
 

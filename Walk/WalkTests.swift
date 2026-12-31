@@ -78,6 +78,24 @@ final class WalkTests: XCTestCase {
         return wrong
     }
 
+    /// Whether the tabs behind the open one can be reached by VoiceOver, for each way to keep them from it.
+    @MainActor func testTheTabsBehind() {
+        let app = XCUIApplication()
+        for way in 0...3 {
+            app.launchArguments = ["-behind", "\(way)", "-tab", "home"]
+            app.launch()
+            let home = app.buttons["Get started"], settings = app.buttons["About & Help"].firstMatch
+            print("BEHIND way", way, "| on Home: its button", home.waitForExistence(timeout: 10))
+            for name in ["Library", "Settings", "Home", "Library"] {
+                app.buttons[name].firstMatch.tap()
+                Thread.sleep(forTimeInterval: 2)
+                let tree = (try? Looks.names(Piece(app.snapshot()))) ?? []
+                print("BEHIND way", way, "| on", name, "| Home's button in the tree:", tree.contains { $0.contains("Get started") }, "exists:", home.exists,
+                      "| Settings' rows in the tree:", tree.contains { $0.contains("About & Help") }, "exists:", settings.exists, "| names in all:", tree.count)
+            }
+        }
+    }
+
     /// The checks themselves, on screens that are wrong on purpose and on ones that aren't.
     @MainActor func testTheChecks() {
         let size = CGSize(width: 375, height: 667)

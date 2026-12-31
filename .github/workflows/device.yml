@@ -110,7 +110,6 @@ jobs:
   # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
   look:
     name: The checks, on ${{ matrix.mac }}
-    if: false
     strategy: { fail-fast: false, matrix: { mac: [macos-latest] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
@@ -140,11 +139,8 @@ jobs:
             TEST_RUNNER_SCREENS=$2 TEST_RUNNER_AGAIN=$3 TEST_RUNNER_SHOTS=$4 TEST_RUNNER_TREE=1 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath $1.xcresult \
               -only-testing:StashWalk/WalkTests/testOneHalf test-without-building > $1.log || failed=1
           }
-          TEST_RUNNER_SCREENS= xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -only-testing:StashWalk/WalkTests/testTheChecks test-without-building > checks.log || failed=1
-          grep -aE "error:|TEST|Executed" checks.log | cut -c1-200 | sort -u | head
-          walk player dark-player 1 9
-          walk released dark-released 1 9
-          for at in player released; do echo "== $at"; grep -aE "^LOOK|error:|TEST|^NAMES" $at.log | cut -c1-160 | head -150; done
+          xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -only-testing:StashWalk/WalkTests/testTheTabsBehind test-without-building > behind.log || failed=1
+          grep -aE "^BEHIND|error:|Executed" behind.log | cut -c1-260
           sleep 8
           exit ${failed:-0}
 

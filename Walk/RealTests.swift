@@ -15,7 +15,7 @@ final class RealTests: XCTestCase {
         } catch {
             failed.append(name)
             print("REAL FAIL |", name, "|", (error as? Missing)?.what ?? "\(error)")
-            names(40)
+            names(name == "The player" ? 80 : 25)
         }
         if let jpeg = XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6) { pictures.append((name, jpeg)) }
         if app.state != .runningForeground {
@@ -105,8 +105,9 @@ final class RealTests: XCTestCase {
         }
         step("The player") {
             // The small player: the song's name, above the tabs.
-            let all = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Karma Police'")).allElementsBoundByIndex
-            guard let small = all.filter({ $0.exists }).max(by: { $0.frame.midY < $1.frame.midY }) else { throw Missing(what: "no small player") }
+            let row = try find(app.buttons, "label == 'Pause'").frame.midY
+            let all = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Karma Police'")).allElementsBoundByIndex
+            guard let small = all.first(where: { abs($0.frame.midY - row) < 16 }) else { throw Missing(what: "no small player beside its button at \(Int(row))") }
             small.tap()
             let one = try place()
             Thread.sleep(forTimeInterval: 6)
@@ -181,6 +182,8 @@ final class RealTests: XCTestCase {
             field.typeText("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
             try tap(app.buttons, "label == 'Open'")
             _ = try find(app.staticTexts, "label CONTAINS[c] 'Top Hits'", within: 25)
+            // On a small iPhone the button is behind the small player until one scrolls.
+            app.swipeUp(velocity: .slow)
             let adds = app.buttons.matching(NSPredicate(format: "label == 'Add to library'")).allElementsBoundByIndex.filter { $0.isHittable }
             guard let add = adds.max(by: { $0.frame.width < $1.frame.width }) else { throw Missing(what: "no button to add it") }
             add.tap()
