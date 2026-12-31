@@ -48,7 +48,13 @@ final class RealTests: XCTestCase {
         return parts.reduce(0) { $0 * 60 + $1 }
     }
     private func length(_ place: String) -> Int { place.components(separatedBy: " of ").last.map { seconds($0) } ?? 0 }
-    @MainActor private func closeAnyMenu() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap() }
+    @MainActor private var isPlayerOpen: Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Playback position'")).firstMatch.exists }
+    /// A tap on the small player, left of its own buttons.
+    @MainActor private func openThePlayer() throws {
+        let button = try find(app.buttons, "label == 'Pause' OR label == 'Play'").frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: button.midY)).tap()
+        _ = try place()
+    }
 
     @MainActor func testTheFirstDay() throws {
         continueAfterFailure = true
@@ -105,10 +111,7 @@ final class RealTests: XCTestCase {
         }
         step("The player") {
             // The small player: the song's name, above the tabs.
-            let row = try find(app.buttons, "label == 'Pause'").frame.midY
-            let all = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Karma Police'")).allElementsBoundByIndex
-            guard let small = all.first(where: { abs($0.frame.midY - row) < 16 }) else { throw Missing(what: "no small player beside its button at \(Int(row))") }
-            small.tap()
+            try openThePlayer()
             let one = try place()
             Thread.sleep(forTimeInterval: 6)
             let two = try place()
@@ -168,7 +171,7 @@ final class RealTests: XCTestCase {
             return "\(wasOn ? "one was on by itself, and stopped; " : "")\(next) things to tap in the queue"
         }
         step("The artist's page") {
-            if !app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More options'")).firstMatch.isHittable { closeAnyMenu() }
+            if !isPlayerOpen { try openThePlayer() }
             try tap(app.buttons, "label BEGINSWITH 'More options'")
             try tap(app.buttons, "label CONTAINS[c] 'View Artist'")
             _ = try find(app.staticTexts, "label CONTAINS[c] 'albums' OR label CONTAINS[c] 'popular' OR label CONTAINS[c] 'top songs' OR label CONTAINS[c] 'singles'", within: 20)
