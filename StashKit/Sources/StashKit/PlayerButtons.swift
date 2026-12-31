@@ -79,6 +79,8 @@ public struct PlayerBar: Equatable, Sendable {
         public var hasCommunity: Bool
         /// Listening together: what comes next, how fast it goes and the radio are the room's then.
         public var isInSession = false
+        /// This version has sessions.
+        public var hasSessions = true
         public init(hasRadio: Bool = true, streams: Bool = true, hasAlbum: Bool = true, hasArtist: Bool = true, isHere: Bool = false, hasCommunity: Bool = false) {
             (self.hasRadio, self.streams, self.hasAlbum, self.hasArtist, self.isHere, self.hasCommunity) = (hasRadio, streams, hasAlbum, hasArtist, isHere, hasCommunity)
         }
@@ -86,7 +88,8 @@ public struct PlayerBar: Equatable, Sendable {
         public func allows(_ action: PlayerAction) -> Bool {
             switch action {
             case .radio: hasRadio && !isInSession
-            case .queue, .session, .speed: !isInSession
+            case .queue, .speed: !isInSession
+            case .session: hasSessions && !isInSession
             case .album: hasAlbum
             case .artist: hasArtist
             case .quality: streams
@@ -133,5 +136,5 @@ public struct PlayerBar: Equatable, Sendable {
     }
 
     /// What can be pinned: all of it, also what this song or Offline hides now. A radio that this build doesn't have, and Community while it is off, only while they are pinned.
-    public static func choices(_ pins: Set<PlayerAction>, _ now: Now) -> [PlayerAction] { PlayerAction.allCases.filter { ($0 != .radio || now.hasRadio) && ($0 != .post || now.hasCommunity) || pins.contains($0) } }
+    public static func choices(_ pins: Set<PlayerAction>, _ now: Now) -> [PlayerAction] { PlayerAction.allCases.filter { ($0 != .radio || now.hasRadio) && ($0 != .post || now.hasCommunity) && ($0 != .session || now.hasSessions) || pins.contains($0) } }
 }

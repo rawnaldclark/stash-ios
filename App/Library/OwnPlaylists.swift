@@ -246,7 +246,7 @@ struct PlaylistActions: View {
             Button("Play All", systemImage: "play") { songs { listening.play($0, isOnline: streams.isOnline, as: .playlist(playlist), on: player) } }
         }
         if open == nil { Button("Add to Queue", systemImage: "text.append") { songs { player.addToQueue($0) } } }
-        if playlist.count > 0 { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(playlist) } }
+        if Included.shareMix, playlist.count > 0 { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(playlist) } }
     }
 
     private func place(_ place: HomePlace) { Task { await sync.place(playlist.id, place) } }

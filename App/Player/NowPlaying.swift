@@ -66,6 +66,8 @@ private struct PlayerFace: View {
             .contentShape(Rectangle())
             .offset(y: pull)
             .gesture(pullDown)
+            // One place that covers the rest. Without this each button counts as such a place, and VoiceOver reaches only the last of them.
+            .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { if sessions.isUp { sessions.isUp = false } else if isReading { read(false) } else { close() } }
             .alert("Leave the session?", isPresented: asks(.leave), presenting: room) { _ in
@@ -170,6 +172,7 @@ private struct PlayerFace: View {
         let song = PageSong(track.title, by: track.artist, album: track.album)
         var now = PlayerBar.Now(hasRadio: stations.isPossible, streams: streams.isOnline, hasAlbum: song.hasAlbum(looksUp: streams.isOnline), hasArtist: !song.act.isEmpty, isHere: track.isHere, hasCommunity: layout.hasCommunity)
         now.isInSession = sessions.now != nil
+        now.hasSessions = Included.sessions
         return now
     }
 

@@ -103,7 +103,7 @@ struct PlaylistPage: View {
                 SaveCircle(isOn: now.isOn, name: now.name) { Task { await sync.pick([now.id], !now.isOn) } }
                 if now.isOwn || !shown.isEmpty {
                     Menu {
-                        if !shown.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
+                        if Included.shareMix, !shown.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
                         if !shown.isEmpty { SaveAsText(text: $text) { shown.map(\.shown) } }
                         if now.isOwn { OwnPlaylistActions(playlist: now, asked: $asked) }
                     } label: {

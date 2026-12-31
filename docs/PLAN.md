@@ -144,6 +144,10 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 40. **Likes on Spotify and YouTube Music too** (`LikesElsewhere.swift`, `HeartsElsewhere.swift`): off until the listener turns it on for a service, after a word about what it uses. A heart then goes there as well, from that moment on, and waits when there is no connection. A like that was there before is never taken back.
 41. **Edit details** (`SongEdits.swift`, `EditSongSheet.swift`): a song takes other names and another cover, from Photos or from YouTube Music's own for the same song. Only this phone's lists wear them: a sync, a radio, the words, a block, and a like or a playlist on another service go by the names it came with. A file that came without any is looked up by the listener's. Android can write them into the file for other players; on an iPhone no other player can open Stash's files, so that switch isn't here.
 
+**Built, and not in 0.2.0:** Share mix with Add to YouTube Music, Community, Sessions, Likes on Spotify and YouTube Music too, and the quick check for Stash's Tidal. Nobody has used them on a real
+iPhone yet with the real accounts and servers, so 0.2.0 shows no way into them. Loudness normalization starts off for the same reason. `App/Included.swift` has a line for each: true puts it in. The
+tests and the pictures always run with all of it, and so does a debug build that is started with `-everything YES`.
+
 Later: Stash Bot,
 Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.

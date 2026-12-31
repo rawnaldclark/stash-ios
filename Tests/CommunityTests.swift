@@ -75,7 +75,10 @@ final class CommunityTests: XCTestCase {
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         library = Library(folder: .temporaryDirectory.appending(path: UUID().uuidString))
-        let streams = Streams(source: nil, defaults: defaults, watchesNetwork: false)
+        // Every song is looked for as long as the test runs: one that couldn't play would be passed over, and quickly on a real iPhone.
+        let finder = StreamFinder(tidal: nil, youtube: { _ in try await Task.sleep(for: .seconds(60)); throw SoundProblem.noMatch }, send: { _ in throw URLError(.notConnectedToInternet) },
+                                  cache: SongCache(folder: library.folder.appending(path: "cache"), limit: 1 << 20))
+        let streams = Streams(source: nil, defaults: defaults, finder: finder, watchesNetwork: false)
         self.streams = streams
         player = Player(library: library, streams: streams)
         layout = HomeLayout(defaults: defaults)
