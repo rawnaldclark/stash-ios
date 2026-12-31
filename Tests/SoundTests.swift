@@ -98,6 +98,25 @@ final class SoundTests: XCTestCase {
         XCTAssertGreaterThan(peak, 0.85)
     }
 
+    /// The volume boost works alone: the equalizer is off, and whatever it is set to isn't heard.
+    func testTheVolumeBoostWithoutTheEqualizer() throws {
+        var eq = Equalizer()
+        eq.pick("bass")
+        eq.on = false
+        let song = { (n: Int) -> Float in 0.1 * sin(2 * .pi * 500 * Float(n % 96) / 48_000) }
+        for (db, times) in [(6, Float(1.9953)), (10, 3.1623)] {
+            let shaper = SoundShaper()
+            shaper.set(eq, comparing: false, boost: db, rate: 48_000)
+            let heard = try out(of: shaper, rate: 48_000, frames: 48_000, song), late = Int((shaper.limiter.auAudioUnit.latency * 48_000).rounded())
+            print("TEST boost \(db) dB:", heard.dropFirst(9600).map(abs).max() ?? 0, "from 0.1")
+            for n in stride(from: 9600, to: 47_000, by: 7) { XCTAssertEqual(heard[n + late], song(n) * times, accuracy: 0.001) }
+        }
+        let shaper = SoundShaper()
+        shaper.set(eq, comparing: false, boost: 10, rate: 48_000)
+        let loud = try out(of: shaper, rate: 48_000, frames: 48_000) { song($0) * 9 }
+        XCTAssertLessThanOrEqual(loud.map(abs).max() ?? 2, Limiter.ceiling)
+    }
+
     func testASongIsLeftAloneWhereNothingIsTooLoud() throws {
         let shaper = SoundShaper()
         shaper.set(Equalizer(), comparing: false, rate: 48_000)
@@ -125,6 +144,40 @@ final class SoundTests: XCTestCase {
             guard Date() < end else { return XCTFail("Waited \(seconds) s for: \(what)") }
             try await Task.sleep(for: .milliseconds(20))
         }
+    }
+
+    func testTheSongGoesOnWhenTheBoostComesAndGoes() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), library = Library(folder: folder), player = Player(library: library, rule: PlaybackTests.rule)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "boost-tests"))
+        defaults.removePersistentDomain(forName: "boost-tests")
+        let sound = Sound(player: player, defaults: defaults)
+        defer {
+            player.pause()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        await library.add([try XCTUnwrap(Bundle(for: Self.self).url(forResource: "tagged.flac", withExtension: nil))])
+        XCTAssertEqual(sound.boost, 0, "off at first")
+        player.play(library.tracks)
+        try await wait(for: "the song to begin") { player.heard > 0.2 }
+        XCTAssertFalse(player.isShaped)
+        // A finger goes up, down to 0 and lets go there: only then does the song leave the way through the boost.
+        sound.setBoost(4, isHeld: true)
+        XCTAssertTrue(player.isShaped && player.isPlaying)
+        sound.setBoost(0, isHeld: true)
+        XCTAssertTrue(player.isShaped)
+        sound.setBoost(0)
+        XCTAssertFalse(player.isShaped)
+        // The equalizer's switch and its Reset leave it alone.
+        sound.setBoost(14)
+        XCTAssertEqual(sound.boost, 10)
+        sound.setOn(true)
+        sound.edit { $0.reset() }
+        sound.setOn(false)
+        XCTAssertEqual(sound.boost, 10)
+        XCTAssertTrue(player.isShaped && player.isPlaying)
+        try await wait(for: "the song to go on") { player.heard > 0.6 }
+        try await wait(for: "the end") { !player.isPlaying }
+        XCTAssertEqual(Sound(player: player, defaults: defaults).boost, 10, "the next run has it")
     }
 
     func testTheSongGoesOnWhenTheEqualizerComesAndGoes() async throws {

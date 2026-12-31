@@ -61,10 +61,10 @@ final class StreamingTests: XCTestCase {
     private func fixture(_ name: String) throws -> URL { try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: nil), name) }
 
     /// Each song's sound is the file that its album is called; one without an album isn't found. Asked again, it is at another address.
-    private func model(_ cache: String = "Songs") -> Streams {
+    private func model(_ cache: String = "Songs", loudness: Loudness? = nil) -> Streams {
         let finder = StreamFinder(tidal: nil, youtube: { song, again in
             if song.song.album.isEmpty { throw SoundProblem.noMatch }
-            return SoundFile(url: URL(string: "https://s.invalid/" + (again ? "again/" : "") + song.song.album)!, length: nil)
+            return SoundFile(url: URL(string: "https://s.invalid/" + (again ? "again/" : "") + song.song.album)!, length: nil, loudness: loudness)
         }, send: server.send, cache: SongCache(folder: folder.appending(path: cache), limit: 50 << 20))
         return Streams(source: nil, defaults: defaults, finder: finder, watchesNetwork: false)
     }
@@ -144,6 +144,27 @@ final class StreamingTests: XCTestCase {
         streams.changed(to: .none)
         player.play(list)
         try await wait(for: "sound without a network") { player.position > 0.3 }
+    }
+
+    /// How loud its service says a stream is counts once the listener wants streams evened out too.
+    func testAStreamPlaysAsLoudAsTheOtherSongsWhenItIsToBe() async throws {
+        streams = model("Loud", loudness: Loudness(lufs: -8, peak: 0))
+        streams.isOnline = true
+        player = Player(library: library, streams: streams, rule: PlaybackTests.rule)
+        let evenness = Evenness(player: player, library: library, defaults: defaults) { false }
+        XCTAssertFalse(evenness.evensStreams, "off at first, as on Android")
+        player.play(songs([("One", "streamed.flac"), ("Two", "streamed.m4a")]))
+        try await wait(for: "sound") { !player.isBuffering && player.position > 0.1 }
+        XCTAssertEqual(player.songVolume, 1)
+        evenness.evensStreams = true
+        XCTAssertEqual(player.songVolume, 0.501, accuracy: 0.001, "6 decibels down, under the song that plays")
+        evenness.isOn = false
+        XCTAssertEqual(player.songVolume, 1, "it is a part of loudness normalization")
+        evenness.isOn = true
+        XCTAssertEqual(player.songVolume, 0.501, accuracy: 0.001)
+        try await wait(for: "the second song") { player.current?.title == "Two" && player.position > 0.1 }
+        XCTAssertEqual(player.songVolume, 0.501, accuracy: 0.001)
+        XCTAssertTrue(Evenness(player: Player(library: library, rule: PlaybackTests.rule), library: library, defaults: defaults) { false }.evensStreams, "the next run has it")
     }
 
     /// stash-desktop #93: some of YouTube's addresses have only the first minute of a song. It goes on from another one.

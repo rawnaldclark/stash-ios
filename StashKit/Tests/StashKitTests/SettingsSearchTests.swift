@@ -7,6 +7,9 @@ final class SettingsSearchTests: XCTestCase {
     func testSettingsAreFoundByTheirNamesAndByOtherWords() {
         XCTAssertEqual(names("eq"), ["Equalizer"])
         XCTAssertEqual(names("dark mode"), ["Theme"])
+        XCTAssertEqual(names("louder"), ["Volume boost"])
+        XCTAssertEqual(names("earbuds"), ["Resume when headphones reconnect"])
+        XCTAssertEqual(names("replaygain"), ["Loudness normalization", "Even out streamed songs"])
         XCTAssertEqual(names("wifi"), ["Streaming on Wi-Fi"])
         XCTAssertEqual(names("lastfm"), ["Last.fm"])
         XCTAssertEqual(names("Last.fm"), ["Last.fm"])

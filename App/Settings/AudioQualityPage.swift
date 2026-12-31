@@ -10,7 +10,7 @@ struct AudioQualityPage: View {
     @State private var sheet = UserDefaults.standard.string(forKey: "sheet").flatMap(Sheet.init)
 
     private enum Sheet: String, Identifiable {
-        case quality, flac, wifi, cellular, sound, tuning
+        case quality, flac, wifi, cellular, sound, boost, tuning
         var id: Self { self }
     }
 
@@ -50,12 +50,15 @@ struct AudioQualityPage: View {
                         TuningRow { sheet = .tuning }
                         SettingsLine()
                         SettingsValueRow(title: "Equalizer", now: sound.equalizer.on ? "On" : "Off") { sheet = .sound }
+                        SettingsLine()
+                        SettingsValueRow(title: "Volume boost", now: VolumeBoost.words(sound.boost)) { sheet = .boost }
                     }
                     .glassCard()
                 }
                 .padding(.horizontal, 16)
             }
             .clearsChrome()
+            .asPictured()
         }
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()
@@ -74,6 +77,7 @@ struct AudioQualityPage: View {
                 case .wifi: flac("Streaming on Wi-Fi", streams.wifiHiRes) { streams.wifiHiRes = $0 }
                 case .cellular: flac("Streaming on cellular", streams.cellularHiRes) { streams.cellularHiRes = $0 }
                 case .sound: SoundSheet()
+                case .boost: SoundSheet(atBoost: true)
                 case .tuning: TuningSheet()
                 }
             }

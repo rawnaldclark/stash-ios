@@ -24,6 +24,35 @@ final class LoudnessTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(measured(4, channels: 1, tone(1000, -23))).lufs, -26, accuracy: 0.1, "one channel is half the sound")
     }
 
+    /// What the services say of a stream, by Android's rules (StatedLevelTest).
+    func testWhatAServiceSaysOfItsStream() throws {
+        let loud = try XCTUnwrap(Loudness.youTube(6.5))
+        XCTAssertEqual(loud.lufs, -7.5)
+        XCTAssertEqual(loud.gain, -6.5, "turned down to where every song is")
+        XCTAssertEqual(try XCTUnwrap(Loudness.youTube(-6)).gain, -1, "a quiet one never up: nobody says how much room there is above it")
+        XCTAssertNil(Loudness.youTube(nil))
+        XCTAssertNil(Loudness.youTube(20), "no song is louder than full scale")
+        XCTAssertNil(Loudness.youTube(-80))
+
+        let tidal = try XCTUnwrap(Loudness.replayGain(-9.5, peak: 0.98))
+        XCTAssertEqual(tidal.lufs, -8.5)
+        XCTAssertEqual(tidal.gain, -5.5)
+        let quiet = try XCTUnwrap(Loudness.replayGain(4, peak: 0.25))
+        XCTAssertEqual(quiet.gain, 8, accuracy: 0.001, "Tidal says how high it goes, so it can come up")
+        XCTAssertEqual(try XCTUnwrap(Loudness.replayGain(4, peak: 0.8)).gain, 0.94, accuracy: 0.01, "and stays a decibel under full scale")
+        XCTAssertEqual(try XCTUnwrap(Loudness.replayGain(-3, peak: nil)).peak, 0)
+        XCTAssertEqual(try XCTUnwrap(Loudness.replayGain(0, peak: 0.9)).lufs, -18, "a song can need none")
+        for peak in [nil, 0.0] { XCTAssertNil(Loudness.replayGain(0, peak: peak), "that is one nobody measured") }
+        XCTAssertNil(Loudness.replayGain(nil, peak: 0.9))
+    }
+
+    func testTheVolumeBoost() {
+        XCTAssertEqual([-3, 0, 4, 10, 40].map(VolumeBoost.within), [0, 0, 4, 10, 10])
+        XCTAssertEqual([0, 1, 10].map(VolumeBoost.words), ["Off", "+1 dB", "+10 dB"])
+        XCTAssertEqual(VolumeBoost.factor(0), 1)
+        XCTAssertEqual(VolumeBoost.factor(6), 1.995, accuracy: 0.001)
+    }
+
     func testQuietPartsDontCount() throws {
         // Tech 3341's third: 10 s at -36, 60 s at -23, 10 s at -36.
         let song = try XCTUnwrap(measured(40, rate: 44_100) { t in tone(1000, t < 5 || t >= 35 ? -36 : -23)(t) })

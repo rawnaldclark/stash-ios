@@ -32,7 +32,7 @@ final class Backups {
         "theme", "pureBlack", "albumColours", "fullArt", "fullArtZoom", "fullArtPan", "fullArtBlend", "cycleAlbumArt", "playerPins", "playerTitleButton", "playerAmbient", "playerGlow", "playerCentered", "searchMoods", "recapMuted", "homeOrder", "homeHidden", "homeLiked", "community", "communityAsked", "mixRotation", "unplayedMixesFirst", "firstTab",
         "online", "streamOnCellular", "streamLossless", "streamWifiHiRes", "streamCellularHiRes", "streamSaveData", "streamPrefersAac", "songCacheLimit",
         "downloadQuality", "downloadHiRes", "downloadTidalAac", "downloadYouTubeFallback", "schedule", "syncMode.spotify", "syncMode.youtubeMusic", "stashMixes", "historyPaused",
-        "crossfade", "crossfadeSeconds", "loudness", "tuning", "equalizer", "lyricsOnCover", "lyricsOutputOffsets", "radioReach", "autoplayRadio", "radioAtOnce",
+        "crossfade", "crossfadeSeconds", "headphonesResume", "loudness", "loudnessStreams", "tuning", "equalizer", "volumeBoost", "lyricsOnCover", "lyricsOutputOffsets", "radioReach", "autoplayRadio", "radioAtOnce",
         "playlistSorts", "library.sort", "library.sort.liked", "library.sort.playlists", "library.sort.artists", "library.sort.albums", "library.sort.artistPage", "library.filter", "library.flacRate",
         "lastFmFirstArtist", "lastFmLoves", "listenBrainzNow",
     ]

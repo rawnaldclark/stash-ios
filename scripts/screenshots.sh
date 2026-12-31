@@ -280,6 +280,11 @@ shot dark-albums 10 -tab library -chip albums -accounts YES -connected YES -pret
 shot dark-better-match 10 -tab library -accounts YES -connected YES -pretend YES -online YES -stream YES -sheet player -ask match
 shot dark-sound 6 -tab library -demo YES -sheet player -ask sound -look bright
 shot dark-sound-off 6 -tab library -demo YES -sheet player -ask sound
+shot dark-boost 7 -tab settings -page audio -sheet boost -volumeBoost 6
+shot dark-boost-off 7 -tab settings -page audio -sheet boost
+shot dark-audio-output 6 -tab settings -page audio -at end -volumeBoost 6 -loudnessStreams YES
+shot dark-audio-uneven 6 -tab settings -page audio -at end -loudness NO -loudnessStreams YES
+shot dark-settings-headphones 6 -tab settings -page playback -online YES -at end -headphonesResume YES
 shot dark-player-buttons 6 -tab library -demo YES -online YES -sheet player -playerPins "(radio, lyrics, queue, save, sound)" -playerTitleButton speed -look bright
 shot dark-player-no-buttons 6 -tab library -demo YES -sheet player -playerPins "()" -playerTitleButton none
 shot dark-player-pinning 6 -tab library -demo YES -online YES -sheet player -ask buttons
@@ -315,6 +320,7 @@ shot dark-session-golive 8 -tab library -demo YES -community YES -session golive
 shot dark-session-recap 8 -tab library -demo YES -community YES -session recap
 shot dark-session-leave 9 -tab library -demo YES -sheet player -session host -ask leave
 shot dark-session-mini 9 -tab library -demo YES -session host
+shot light-boost 7 -tab settings -page audio -sheet boost -volumeBoost 6
 shot light-sound 6 -tab settings -page audio -sheet sound -lossless YES -look quiet
 # The listener's own playlists.
 xcrun simctl ui "$PHONE" appearance dark
