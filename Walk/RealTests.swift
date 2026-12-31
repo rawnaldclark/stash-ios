@@ -56,49 +56,6 @@ final class RealTests: XCTestCase {
         _ = try place()
     }
 
-    /// Only to find out what takes long on Home while a song plays: every touch and look by itself, with the card and without it.
-    @MainActor func testHomeByTheClock() throws {
-        continueAfterFailure = true
-        func timed<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
-            let start = Date(), out = try work()
-            print("REAL clock |", name, "|", String(format: "%.1f s", Date().timeIntervalSince(start)), "| at", start.formatted(.iso8601))
-            return out
-        }
-        func home(_ when: String) throws {
-            try timed("\(when): taps Home") { try tab("Home") }
-            let ask = app.buttons.matching(NSPredicate(format: "label == 'Not now'")).firstMatch
-            let isThere = timed("\(when): looks for the card") { ask.waitForExistence(timeout: 4) }
-            print("REAL clock | the card is", isThere ? "there" : "not there")
-            _ = timed("\(when): reads the whole screen") { try? app.snapshot() }
-            if isThere { print("REAL clock | can be tapped:", timed("\(when): asks whether it can be tapped") { ask.isHittable }, ask.frame) }
-            timed("\(when): swipes up") { app.swipeUp(velocity: .slow) }
-            timed("\(when): swipes down") { app.swipeDown(velocity: .slow) }
-            if when == "with the card", isThere {
-                for _ in 0..<4 where !ask.isHittable { timed("swipes up to it") { app.swipeUp(velocity: .slow) } }
-                timed("taps Not now") { ask.tap() }
-            }
-            try timed("\(when): taps Search") { try tab("Search") }
-        }
-        app.launch()
-        try tap(app.buttons, "label BEGINSWITH 'Offline. '", within: 30)
-        try tap(app.buttons, "label BEGINSWITH 'Online'")
-        try tap(app.buttons, "label == 'Got it'")
-        try tab("Search")
-        try home("before any song")
-        let field = try find(app.textFields, "placeholderValue BEGINSWITH 'Songs, artists'")
-        field.tap()
-        field.typeText("radiohead karma police\n")
-        try tap(app.buttons, "label CONTAINS[c] 'Karma Police' AND label CONTAINS[c] 'Radiohead' AND NOT label BEGINSWITH 'Download'", within: 25)
-        let pause = try find(app.buttons, "label == 'Pause'", within: 40)
-        while (pause.value as? String) == "Loading" { Thread.sleep(forTimeInterval: 0.5) }
-        let start = Date()
-        print("REAL clock | sound at", start.formatted(.iso8601))
-        try home("with the card")
-        try home("without it")
-        try openThePlayer()
-        print("REAL clock | the song is at", try place(), "after", Int(Date().timeIntervalSince(start)), "s")
-    }
-
     @MainActor func testTheFirstDay() throws {
         continueAfterFailure = true
         let quiet = addUIInterruptionMonitor(withDescription: "iOS asks something") { alert in
