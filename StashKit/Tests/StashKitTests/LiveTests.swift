@@ -159,6 +159,34 @@ final class LiveTests: XCTestCase {
         XCTAssertGreaterThan(songs.count, 5)
     }
 
+    // 48: a followed mix as Android sends it, names and no covers. Made here: nobody's mix is read, and nothing is told to Stash's own site.
+    func testCoversOfAFollowedMix() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let keys = LastFmKeys(key: environment["LASTFM_API_KEY"] ?? "", secret: environment["LASTFM_API_SECRET"] ?? "", server: environment["LASTFM_PROXY_URL"] ?? "", version: "0.2.0") else { return say("covers: not tried, this run was given no keys") }
+        let names = [("Radiohead", "Karma Police"), ("Daft Punk, Pharrell Williams, Nile Rodgers", "Get Lucky (feat. Pharrell Williams and Nile Rodgers)"), ("Björk", "Hyperballad"), ("The Killers", "Somebody Told Me"),
+                     ("Tyler, The Creator", "EARFQUAKE"), ("Earth, Wind & Fire", "September"), ("Billie Eilish", "BIRDS OF A FEATHER"), ("Kendrick Lamar, SZA", "luther"), ("Fleetwood Mac", "Dreams - 2004 Remaster"),
+                     ("M83", "Midnight City"), ("Ali Farka Touré, Ry Cooder", "Ai Du"), ("Tame Impala", "The Less I Know The Better"), ("Sigur Rós", "Hoppípolla"), ("Arctic Monkeys", "505"), ("Bad Bunny", "Tití Me Preguntó"),
+                     ("Nirvana", "Smells Like Teen Spirit"), ("Dua Lipa, DaBaby", "Levitating (feat. DaBaby)"), ("Miles Davis", "So What (feat. John Coltrane, Cannonball Adderley & Bill Evans)"), ("Cocteau Twins", "Heaven or Las Vegas"),
+                     ("椎名林檎", "丸ノ内サディスティック"), ("The Weeknd", "Blinding Lights"), ("Fred again.., Baby Keem", "leavemealone"), ("Queen", "Bohemian Rhapsody - Remastered 2011"), ("Burna Boy", "Last Last")]
+        let path = folder.appendingPathComponent("library.db").path, store = try LibraryStore(path: path), start = Date()
+        let songs = names.enumerated().compactMap { n, name in SharedSong(title: name.1, artist: name.0, durationMs: 200_000, spotify: String(format: "%022d", n)) }
+        let list = try store.follow(SharedMix(id: "Mix00001", version: 1, name: "Live", by: nil, covers: [], songs: songs), at: Date())
+        XCTAssertEqual(try store.songs(in: list).filter { $0.song.artURL != nil }.count, 0)
+        final class Shown: @unchecked Sendable { var after: [Double] = [] }
+        let shown = Shown()
+        await (try MixMaker(path: path, keys: keys, send: Self.send, isOnline: { true })).coverPlaylists { shown.after.append(Date().timeIntervalSince(start)) }
+        let found = try store.songs(in: list).map(\.song)
+        say("covers: \(found.filter { $0.artURL != nil }.count) of \(found.count) found in \(Int(Date().timeIntervalSince(start))) s; shown after \(shown.after.map { String(format: "%.1f", $0) }.joined(separator: ", ")) s")
+        for song in found where song.artURL == nil { say("covers: none for \(song.title) by \(song.artists.joined(separator: ", "))") }
+        var whole = 0
+        for address in found.compactMap(\.artURL) {
+            guard let url = URL(string: address), let (data, answer) = try? await Self.send(URLRequest(url: url)) else { continue }
+            if answer.statusCode == 200, data.count > 2_000, data.starts(with: [0xFF, 0xD8]) || data.starts(with: [0x89, 0x50]) || data.prefix(12).suffix(4) == Data("WEBP".utf8) { whole += 1 } else { say("covers: an address answered \(answer.statusCode) with \(data.count) bytes") }
+        }
+        say("covers: \(whole) of them are whole pictures")
+        XCTAssertGreaterThan(whole, names.count * 3 / 4)
+    }
+
     // 47: only the search, no sound: that would count against the day's songs.
     func testFindInFlac() async throws {
         let environment = ProcessInfo.processInfo.environment
