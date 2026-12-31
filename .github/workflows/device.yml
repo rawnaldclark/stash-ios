@@ -96,12 +96,12 @@ jobs:
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
-      - run: scripts/device_zip.sh StashWalk 1-checked-screens-one-half.zip:WalkTests/testOneHalf 2-checked-screens-the-other-half.zip:WalkTests/testTheOtherHalf
+      - run: scripts/device_zip.sh StashWalk 1-pictures-one-half.zip:WalkTests/testOneHalf 2-pictures-the-other-half.zip:WalkTests/testTheOtherHalf
       # As they are, not in a zip once more: Test Lab takes them the way they are downloaded.
       - uses: actions/upload-artifact@v7
-        with: { archive: false, path: 1-checked-screens-one-half.zip, retention-days: 30, if-no-files-found: error }
+        with: { archive: false, path: 1-pictures-one-half.zip, retention-days: 30, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
-        with: { archive: false, path: 2-checked-screens-the-other-half.zip, retention-days: 30, if-no-files-found: error }
+        with: { archive: false, path: 2-pictures-the-other-half.zip, retention-days: 30, if-no-files-found: error }
 
   # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
   look:
@@ -130,8 +130,12 @@ jobs:
           RUNTIME=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[0-9-]*' | sort -V | tail -1)
           PHONE=$(xcrun simctl create SE com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME")
           xcrun simctl bootstatus "$PHONE" -b > /dev/null
-          TEST_RUNNER_SHOTS=14 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath walk.xcresult test-without-building > walk.log || failed=1
-          grep -E "error:|Executed|TEST|LOOK|\*\*" walk.log | tail -150
-          echo "what a result holds:"; find walk.xcresult -type f -size +60k -exec sh -c 'echo "$(stat -f %z "$1") $(file -b "$1" | cut -c1-60) $1"' _ {} \; | sort -rn | head -12
-          find walk.xcresult -type f | wc -l; find walk.xcresult -maxdepth 1
+          TEST_RUNNER_SCREENS=player TEST_RUNNER_SHOTS=3 TEST_RUNNER_TREE=1 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath walk.xcresult \
+            -only-testing:StashWalk/WalkTests/testTheChecks -only-testing:StashWalk/WalkTests/testOneHalf test-without-building > walk.log || failed=1
+          grep -aE "^LOOK|error:|Executed|TEST" walk.log | tail -40
+          # The first screen as XCTest sees it.
+          grep -aE "StaticText|Button|ScrollView|Other|Window" walk.log | cut -c1-150 | head -60
+          echo "what a result holds:"
+          python3 scripts/pictures.py walk.xcresult pictures
+          ls -l pictures; sleep 5
           exit ${failed:-0}

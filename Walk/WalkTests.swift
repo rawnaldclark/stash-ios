@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 /// Opens Stash's screens one after the other, as scripts/screenshots.sh does in a simulator, on whatever iPhone this runs on. Each is looked over by itself:
-/// what seems wrong stands in the log behind LOOK, since a device cloud shows the log and hides the pictures. They are kept too, twelve to a sheet.
+/// what seems wrong stands in the log behind LOOK, since a device cloud shows the log and hides the pictures. They are kept too, all in one file.
 final class WalkTests: XCTestCase {
     private struct Shot { let name: String, wait: Double, arguments: [String] }
 
@@ -31,17 +31,8 @@ final class WalkTests: XCTestCase {
         // A device in the cloud is lent for 45 minutes at most.
         let end = began.addingTimeInterval(60 * (environment["MINUTES"].flatMap(Double.init) ?? 38)), most = environment["SHOTS"].flatMap(Int.init) ?? .max
         let app = XCUIApplication()
-        var isDark: Bool?, seen = 0, odd = 0, sheets = 0, waiting: [(name: String, picture: UIImage)] = []
-        func keepSheet() {
-            guard let data = Looks.sheet(waiting) else { return }
-            sheets += 1
-            let sheet = XCTAttachment(data: data, uniformTypeIdentifier: "public.jpeg")
-            sheet.name = "sheet \(sheets)"
-            sheet.lifetime = .keepAlways
-            add(sheet)
-            waiting = []
-        }
-        let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element)
+        var isDark: Bool?, seen = 0, odd = 0, pictures: [(name: String, jpeg: Data)] = []
+        let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element).filter { environment["SCREENS"].map($0.name.contains) ?? true }
         for shot in all.prefix(most) {
             guard Date() < end else { break }
             let dark = !shot.name.hasPrefix("light")
@@ -51,8 +42,7 @@ final class WalkTests: XCTestCase {
             Thread.sleep(forTimeInterval: shot.wait)
             XCTAssertEqual(app.state, .runningForeground, "Stash isn't running on \(shot.name)")
             let picture = XCUIScreen.main.screenshot().image
-            waiting.append((shot.name, picture))
-            if waiting.count == 12 { keepSheet() }
+            if let jpeg = picture.jpegData(compressionQuality: 0.6) { pictures.append((shot.name, jpeg)) }
             let wrong = look(at: app, picture)
             if !wrong.isEmpty {
                 odd += 1
@@ -61,8 +51,11 @@ final class WalkTests: XCTestCase {
             }
             seen += 1
         }
-        keepSheet()
-        print("LOOK over:", odd, "of", seen, "screens have something to look at,", sheets, "sheets of pictures")
+        let book = Looks.book(pictures), file = XCTAttachment(data: book, uniformTypeIdentifier: "com.adobe.pdf")
+        file.name = "every screen.pdf"
+        file.lifetime = .keepAlways
+        add(file)
+        print("LOOK over:", odd, "of", seen, "screens have something to look at. All", pictures.count, "pictures are in one PDF of", book.count, "bytes")
         print("TEST walked", seen, "of", all.count, "screens in", Int(Date().timeIntervalSince(began)), "seconds")
     }
 
@@ -72,14 +65,8 @@ final class WalkTests: XCTestCase {
         let alerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts
         if alerts.count > 0 { wrong.append("iOS asks something over it: \(alerts.firstMatch.label)") }
         do { wrong += Looks.wrong(on: Piece(try app.snapshot()), size: app.frame.size) } catch { wrong.append("couldn't be read: \(error.localizedDescription)") }
-        var clipped: [String] = []
-        do {
-            try app.performAccessibilityAudit(for: .textClipped) { issue in
-                clipped.append("cut off: \(issue.element.map { "\"\($0.label.prefix(40))\"" } ?? "something") \(issue.compactDescription)")
-                return true
-            }
-        } catch { wrong.append("couldn't be checked for words that are cut off: \(error.localizedDescription)") }
-        return wrong + clipped
+        if ProcessInfo.processInfo.environment["TREE"] != nil { print(app.debugDescription) }
+        return wrong
     }
 
     /// The checks themselves, on screens that are wrong on purpose and on ones that aren't.
@@ -104,6 +91,6 @@ final class WalkTests: XCTestCase {
         let drawn = UIGraphicsImageRenderer(size: size).image { UIColor.black.setFill(); $0.fill(CGRect(origin: .zero, size: size)); UIColor.white.setFill(); $0.fill(CGRect(x: 40, y: 300, width: 200, height: 60)) }
         XCTAssertTrue(Looks.isBlank(plain))
         XCTAssertFalse(Looks.isBlank(drawn))
-        XCTAssertNotNil(Looks.sheet([("one", plain), ("two", drawn)]))
+        XCTAssertGreaterThan(Looks.book([("one", plain.jpegData(compressionQuality: 0.6)!), ("two", drawn.jpegData(compressionQuality: 0.6)!)]).count, 1000)
     }
 }

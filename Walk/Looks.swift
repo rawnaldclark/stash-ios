@@ -85,22 +85,17 @@ enum Looks {
         return Int(below.max() ?? 0) - Int(below.min() ?? 0) < 8
     }
 
-    /// Several pictures on one, each with its name, so that a few files show every screen.
-    static func sheet(_ pictures: [(name: String, picture: UIImage)], across: Int = 4) -> Data? {
-        guard let first = pictures.first?.picture else { return nil }
-        let wide: CGFloat = 300, high = (wide * first.size.height / first.size.width).rounded(), line: CGFloat = 22, gap: CGFloat = 8
-        let rows = (pictures.count + across - 1) / across
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let size = CGSize(width: CGFloat(across) * (wide + gap) + gap, height: CGFloat(rows) * (high + line + gap) + gap)
-        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.75) { context in
-            UIColor.gray.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-            for (i, one) in pictures.enumerated() {
-                let x = gap + CGFloat(i % across) * (wide + gap), y = gap + CGFloat(i / across) * (high + line + gap)
-                (one.name as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 15), .foregroundColor: UIColor.white])
-                one.picture.draw(in: CGRect(x: x, y: y + line, width: wide, height: high))
+    /// Every picture in one file, a page for each with its name on top: one file to fetch from a device cloud, and any computer opens it.
+    static func book(_ pictures: [(name: String, jpeg: Data)]) -> Data {
+        let wide: CGFloat = 375, line: CGFloat = 24
+        return UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: wide, height: 700)).pdfData { context in
+            for one in pictures {
+                // Drawn from its JPEG, so that the file keeps that and stays small.
+                guard let picture = UIImage(data: one.jpeg), picture.size.width > 0 else { continue }
+                let high = (wide * picture.size.height / picture.size.width).rounded()
+                context.beginPage(withBounds: CGRect(x: 0, y: 0, width: wide, height: high + line), pageInfo: [:])
+                (one.name as NSString).draw(at: CGPoint(x: 8, y: 4), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 13), .foregroundColor: UIColor.black])
+                picture.draw(in: CGRect(x: 0, y: line, width: wide, height: high))
             }
         }
     }
