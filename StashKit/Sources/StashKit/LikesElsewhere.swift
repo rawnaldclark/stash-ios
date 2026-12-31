@@ -28,8 +28,16 @@ extension YouTubeMusicClient: LikeTaker {
 }
 
 extension SpotifyClient: LikeTaker {
-    /// Spotify has no way to ask: see `LibraryStore.isInLiked`.
-    public func isLiked(_ song: String) async -> Bool? { nil }
+    /// What the web player asks before it draws a song's tick.
+    public func isLiked(_ song: String) async -> Bool? {
+        guard let answer = try? await query(.areEntitiesInLibrary, variables: Self.variables(["uris": ["spotify:track:" + song]])) else { return nil }
+        return Self.isSaved(answer)
+    }
+    static func isSaved(_ json: JSON) -> Bool? {
+        // Half an answer is none: what is missing in it could read as "no".
+        guard json["errors"] == nil, case .bool(let isSaved)? = json["data"]?["lookup"]?.array?.first?["data"]?["saved"] else { return nil }
+        return isSaved
+    }
     public func setLiked(_ song: String, _ isLiked: Bool) async throws {
         let answer = try await query(isLiked ? .addToLibrary : .removeFromLibrary, variables: Self.variables(["libraryItemUris": ["spotify:track:" + song]]), isChange: true)
         if answer["errors"] != nil { throw ServiceProblem.unreadable }
@@ -127,8 +135,9 @@ public actor LikesElsewhere {
                 try? store.found(id, for: heart)
                 var was: Bool?
                 if heart.isWanted {
-                    was = try? store.isInLiked(id, of: service, at: now())
-                    if was == nil { was = await taker.isLiked(id) }
+                    // The service knows best. Its Liked list as it was synced is only a copy, for when it doesn't say.
+                    was = await taker.isLiked(id)
+                    if was == nil { was = try? store.isInLiked(id, of: service, at: now()) }
                     if was == true { try? store.settle(heart, isOurs: false); continue }
                 }
                 try await taker.setLiked(id, heart.isWanted)

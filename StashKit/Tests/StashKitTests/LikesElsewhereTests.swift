@@ -34,6 +34,36 @@ final class LikesElsewhereTests: XCTestCase {
         return Track(id: -song.id, title: "Song \(ref)", artist: "Marlow Vane", durationMs: 200_000, fileName: "")
     }
 
+    /// Stash liked it in one account; in the next one the like is the listener's own.
+    func testALikeInAnotherAccountIsntStashs() async throws {
+        let likes = try likes(), before = Taker(), after = Taker(["a"]), a = try song("a", on: "spotify"), b = try song("b", on: "spotify")
+        try store.signedIn("one", to: "spotify")
+        await likes.want(true, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", before)
+        await likes.want(true, b, on: ["spotify"])
+        try store.signedOut(of: "spotify")
+        XCTAssertTrue(try store.signedIn("two", to: "spotify"))
+        await likes.want(false, a, on: ["spotify"])
+        let end = await likes.send(to: "spotify", after), told = await (before.told, after.told)
+        XCTAssertEqual(told.0, ["+a"])
+        XCTAssertEqual(told.1, [], "neither taken away, nor given a heart that was meant for the other account")
+        XCTAssertEqual(end, .sent(0))
+    }
+
+    /// Signed out and in again as the same one: Stash still knows its own.
+    func testTheSameAccountAgainKeepsStashsLikes() async throws {
+        let likes = try likes(), there = Taker(), a = try song("a", on: "spotify")
+        try store.signedIn("one", to: "spotify")
+        await likes.want(true, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", there)
+        try store.signedOut(of: "spotify")
+        XCTAssertFalse(try store.signedIn("one", to: "spotify"))
+        await likes.want(false, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", there)
+        let told = await there.told
+        XCTAssertEqual(told, ["+a", "-a"])
+    }
+
     func testAHeartGoesOutAndIsTakenBack() async throws {
         let likes = try likes(), there = Taker(), a = try song("a")
         await likes.want(true, a, on: ["youtubeMusic"])
@@ -71,6 +101,40 @@ final class LikesElsewhereTests: XCTestCase {
         _ = await likes.send(to: "youtubeMusic", there)
         told = await there.told
         XCTAssertEqual(told, ["+b"])
+    }
+
+    /// The synced list still has a song that the listener has taken out there since: its heart goes out all the same.
+    func testTheServiceIsAskedBeforeTheSyncedList() async throws {
+        let read = Date(timeIntervalSince1970: 1_000_000), likes = try likes(at: read + 60), there = Taker(), a = try song("a", on: "spotify")
+        try store.list(Remote([RemotePlaylist(id: "liked", name: "Liked", count: 1)], isComplete: true), kind: .liked, of: "spotify", at: read)
+        try store.fill(try XCTUnwrap(store.playlists().first { $0.kind == .liked }), with: Remote([RemoteTrack(id: "a", title: "Song a", artists: ["Marlow Vane"], durationMs: 200_000)], isComplete: true), at: read)
+        XCTAssertEqual(try store.isInLiked("a", of: "spotify", at: read + 60), true)
+        for isWanted in [true, false] {
+            await likes.want(isWanted, a, on: ["spotify"])
+            _ = await likes.send(to: "spotify", there)
+        }
+        let told = await there.told
+        XCTAssertEqual(told, ["+a", "-a"])
+    }
+
+    func testSpotifySaysWhetherASongIsSaved() async throws {
+        let web = FakeWeb { r, _ in
+            switch r.url!.path {
+            case "/api/token": return (200, "{\"accessToken\":\"t\",\"accessTokenExpirationTimestampMs\":9999999999000,\"clientId\":\"c\"}", [:])
+            case "/v1/clienttoken": return (200, "{\"granted_token\":{\"token\":\"ct\"}}", [:])
+            case "/pathfinder/v1/query":
+                let asked = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                guard asked.first(where: { $0.name == "operationName" })?.value == "areEntitiesInLibrary" else { return (400, "", [:]) }
+                let variables = asked.first { $0.name == "variables" }?.value ?? ""
+                if variables.contains("spotify:track:half") { return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"TrackResponseWrapper\",\"data\":{\"__typename\":\"Track\",\"saved\":false}}]},\"errors\":[{\"message\":\"no\"}]}", [:]) }
+                if variables.contains("spotify:track:odd") { return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"UnknownType\"}]}}", [:]) }
+                return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"TrackResponseWrapper\",\"data\":{\"__typename\":\"Track\",\"saved\":\(variables.contains("spotify:track:mine"))}}]}}", [:])
+            default: return (200, "", [:])
+            }
+        }
+        let spotify = SpotifyClient(cookie: "c", send: web.send)
+        let mine = await spotify.isLiked("mine"), other = await spotify.isLiked("other"), odd = await spotify.isLiked("odd"), half = await spotify.isLiked("half")
+        XCTAssertEqual([mine, other, odd, half], [true, false, nil, nil])
     }
 
     func testASongFromElsewhereIsLookedFor() async throws {
@@ -123,7 +187,7 @@ final class LikesElsewhereTests: XCTestCase {
         XCTAssertEqual(end, .sent(1))
     }
 
-    /// Spotify can't be asked: its Liked list, as it was synced, says what it can.
+    /// For when Spotify doesn't answer: its Liked list, as it was synced, says what it can.
     func testSpotifysLikedListSaysWhatIsThere() throws {
         let read = Date(timeIntervalSince1970: 1_000_000), song = { (id: String) in RemoteTrack(id: id, title: id, artists: ["A"], durationMs: 1) }
         XCTAssertNil(try store.isInLiked("a", of: "spotify", at: read), "it was never synced")

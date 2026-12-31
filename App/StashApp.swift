@@ -107,6 +107,7 @@ struct StashApp: App {
         _toYouTube = State(initialValue: .built(accounts, sync, library))
         #endif
         sharing.onChange = { [weak sync] in await sync?.followedChanged() }
+        sharing.findCovers = { [weak mixes, weak sync] in await mixes?.coverPlaylists { [weak sync] in await sync?.followedChanged() } }
         mixes.onChange = { [weak sharing] in sharing?.changed() }
         #if DEBUG
         let listening = DebugLaunch.listening(library) ?? .built(library)
