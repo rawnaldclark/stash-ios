@@ -44,8 +44,7 @@ final class SharingTests: XCTestCase {
     @MainActor private final class Covers { var asked = 0 }
 
     private struct Phone {
-        let covers = Covers()
-        let library: Library, sync: SyncModel, sharing: Sharing, defaults: UserDefaults
+        let covers: Covers, library: Library, sync: SyncModel, sharing: Sharing, defaults: UserDefaults
 
         @MainActor init(_ name: String, _ site: Site) throws {
             let library = Library(folder: .temporaryDirectory.appending(path: UUID().uuidString)), defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -54,8 +53,9 @@ final class SharingTests: XCTestCase {
             let sharing = Sharing(library: library, defaults: defaults, calm: 0.05) { try SharedMixes(path: $0, send: { try site.answer($0) }) }
             sharing.onChange = { [weak sync] in await sync?.followedChanged() }
             sync.onChange = { [weak sharing] in sharing?.changed() }
-            sharing.findCovers = { [covers] in covers.asked += 1 }
-            (self.library, self.defaults, self.sync, self.sharing) = (library, defaults, sync, sharing)
+            let covers = Covers()
+            sharing.findCovers = { covers.asked += 1 }
+            (self.covers, self.library, self.defaults, self.sync, self.sharing) = (covers, library, defaults, sync, sharing)
         }
         @MainActor func songs(_ names: String...) -> [Track] { library.file(names.enumerated().map { RemoteTrack(id: "video00000\($0)", title: $1, artists: ["Ines Okoro"], album: "Low", durationMs: 200_000) }) }
         @MainActor func clear() { try? FileManager.default.removeItem(at: library.folder) }
