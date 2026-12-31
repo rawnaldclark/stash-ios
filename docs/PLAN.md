@@ -50,7 +50,8 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
     top of the screen stays dark.
 11. **Theme (built).** Settings › Appearance: dark, light or as the phone is; pure black in the dark, on at first as on Android; and album colours, or a neutral app with only the player in them.
 12. **Loudness normalization (built).** Settings › Audio & Quality, on at first as on Android: every song on this phone is brought to -14 LUFS, by the same rules. Songs are measured one at a time
-    while the phone charges, and a song that plays before that is measured then, for the next time. What streams plays as loud as it is, as on Android.
+    while the phone charges, and a song that plays before that is measured then, for the next time. What streams
+    plays as loud as it is, unless "Even out streamed songs" is on (42).
 13. **Moods and genres (built).** Search before anything is typed: YouTube Music's own tiles, and a page for each with its songs, playlists and albums. Read once a day, and never while
     Offline; a tile's two covers are read only when it is looked at, and never on mobile data with Data saver. Settings › Appearance has the switch.
 14. **Because you like (built).** Online, Home has up to three rows, each begun by a song that was played a lot or liked lately: what YouTube Music relates to it, mostly songs that weren't
@@ -143,6 +144,12 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 39. **Search in Settings, and the queue's own words** (`SettingsSearch.swift`): every setting is found by its name and by other words for it, and its page opens. The queue says what it plays from and how far it is, and a song that is swiped out of it can be put back.
 40. **Likes on Spotify and YouTube Music too** (`LikesElsewhere.swift`, `HeartsElsewhere.swift`): off until the listener turns it on for a service, after a word about what it uses. A heart then goes there as well, from that moment on, and waits when there is no connection. A song that isn't found there is named under the switch. A like that was there before is never taken back.
 41. **Edit details** (`SongEdits.swift`, `EditSongSheet.swift`): a song takes other names and another cover, from Photos or from YouTube Music's own for the same song. Only this phone's lists wear them: a sync, a radio, the words, a block, and a like or a playlist on another service go by the names it came with. A file that came without any is looked up by the listener's. Android can write them into the file for other players; on an iPhone no other player can open Stash's files, so that switch isn't here.
+42. **AirPlay, and three settings from Android.** The player's bar has an AirPlay button from the start, and the menu has it when it isn't pinned; it is lit while the sound goes to a speaker. The list is Apple's.
+    *Resume when headphones reconnect* (Settings › Playback, `App/Player/Headphones.swift`): off at first. Music that unplugging paused goes on when headphones are back within five minutes, unless anything else
+    happened to it meanwhile. iOS puts an app to sleep that plays nothing, so for those minutes Stash's engine runs on, silent, and the lock screen may take it for playing.
+    *Even out streamed songs* (Settings › Audio & Quality): off at first, and a part of loudness normalization. YouTube and Tidal say how loud their songs are (`Loudness.stated`). YouTube gives no peak, so its
+    songs are only turned down. A song that an earlier version kept whole has no such word until it is fetched again.
+    *Volume boost* (there, and in the Sound sheet): up to 10 dB more than the phone's highest volume, with the equalizer on or off. It sits in `Limiter`, right in front of the limiting.
 
 **Built, and held back until it was tried on a real iPhone:** Share mix with Add to YouTube Music, Community, private sessions, Likes on Spotify and YouTube Music too, and
 Loudness normalization from the start were tried on December 30 and 31 (iPhone 13 Pro, iOS 18.7.1) and are in 0.2.0. The quick check for Stash's Tidal waits for the server. `App/Included.swift` has a line for each: true puts it in.

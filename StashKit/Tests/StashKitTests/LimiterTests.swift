@@ -37,6 +37,52 @@ final class LimiterTests: XCTestCase {
         XCTAssertEqual(Array(out[..<limiter.delay]), [Float](repeating: 0, count: limiter.delay))
     }
 
+    /// Android's volume boost: everything that much louder, and what doesn't fit is the limiter's.
+    func testABoostMakesItLouderAndNeverClips() {
+        let quiet = limiter(channels: 2), sound = tone(0.1, 440)
+        quiet.boost(to: VolumeBoost.factor(10))
+        let out = run(quiet, [sound, sound.map { -$0 }]), late = quiet.delay
+        XCTAssertEqual(Array(out[0][..<late]), [Float](repeating: 0, count: late))
+        // Whole after 120 ms, on both sides alike.
+        for n in stride(from: rate / 5, to: rate - 1, by: 97) {
+            XCTAssertEqual(out[0][n + late], sound[n] * 3.1623, accuracy: 0.0001)
+            XCTAssertEqual(out[1][n + late], -out[0][n + late])
+        }
+        // It got there without a step.
+        XCTAssertLessThan(zip(out[0].dropFirst(late), out[0].dropFirst(late + 1)).prefix(rate / 5).map { abs($1 - $0) }.max()!, 0.1 * 3.17 * Float(2 * .pi * 440 / Double(rate)) * 1.05)
+
+        let loud = limiter()
+        loud.boost(to: VolumeBoost.factor(10))
+        let most = run(loud, [tone(0.9, 440)])[0]
+        XCTAssertLessThanOrEqual(most.map(abs).max()!, Limiter.ceiling)
+        XCTAssertGreaterThan(most[(rate / 2)...].map(abs).max()!, Limiter.ceiling * 0.97)
+    }
+
+    func testABoostHoldsFromSongToSongAndLeavesNothingBehind() {
+        let limiter = limiter(), sound = tone(0.1, 440)
+        limiter.boost(to: 2)
+        _ = run(limiter, [sound])
+        // Another song, of another rate: it begins as loud as the last one was.
+        limiter.configure(rate: 48_000, channels: 1)
+        var out = run(limiter, [sound])[0]
+        for n in stride(from: 1, to: 2000, by: 7) { XCTAssertEqual(out[n + limiter.delay], sound[n] * 2, accuracy: 0.00001) }
+        // Off again, not a sample is touched.
+        limiter.boost(to: 1)
+        _ = run(limiter, [sound])
+        limiter.reset()
+        out = run(limiter, [sound])[0]
+        XCTAssertEqual(Array(out[limiter.delay...]), sound)
+        // Out of the way for a while, and back with another boost: up from where the song was, and not down from the last one.
+        limiter.boost(to: 3)
+        _ = run(limiter, [sound])
+        limiter.comesIn()
+        limiter.boost(to: 1.5)
+        limiter.reset()
+        out = run(limiter, [[Float](repeating: 0.1, count: rate)])[0]
+        XCTAssertEqual(out[limiter.delay + 1], 0.1, accuracy: 0.0002)
+        XCTAssertEqual(out[(limiter.delay + 1)...].max()!, 0.15, accuracy: 0.00001)
+    }
+
     func testTheSizeOfThePiecesChangesNothing() {
         let sound = tone(1.6, 220)
         XCTAssertEqual(run(limiter(), [sound], piece: 1), run(limiter(), [sound], piece: 2048))

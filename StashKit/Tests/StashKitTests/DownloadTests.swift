@@ -98,6 +98,17 @@ final class YouTubeSoundTests: XCTestCase {
         XCTAssertEqual(other.url.host, "p.example")
     }
 
+    /// One of YouTube's apps is told it of each file, another of the song (as both answered on 2026-12-31).
+    func testHowLoudYouTubeSaysASongIs() throws {
+        let plain = Self.playable("https://v.example/aac")
+        func loudness(_ answer: String) throws -> Loudness? { YouTubeSound.best(try XCTUnwrap(JSON(Data(answer.utf8))))?.loudness }
+        let ofTheSong = plain.replacingOccurrences(of: #""streamingData""#, with: #""playerConfig":{"audioConfig":{"loudnessDb":0.9899998,"perceptualLoudnessDb":-13.01}},"streamingData""#)
+        XCTAssertEqual(try XCTUnwrap(loudness(ofTheSong)).lufs, -13.01, accuracy: 0.001)
+        let ofTheFile = ofTheSong.replacingOccurrences(of: #""bitrate":130000"#, with: #""bitrate":130000,"loudnessDb":4.5"#)
+        XCTAssertEqual(try XCTUnwrap(loudness(ofTheFile)).lufs, -9.5, "the file's own counts first")
+        XCTAssertNil(try loudness(plain))
+    }
+
     func testAYouTubeSongIsItsOwnVideo() async throws {
         let id = try await sound().video(of: wanted("T", "A", service: "youtubeMusic", id: "dQw4w9WgXcQ"))
         XCTAssertEqual(id, "dQw4w9WgXcQ")

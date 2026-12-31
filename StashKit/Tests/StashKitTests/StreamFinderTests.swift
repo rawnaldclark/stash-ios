@@ -14,6 +14,8 @@ final class StreamFinderTests: XCTestCase {
     private actor Sources {
         var tidal: (any Error)?, youtube: (any Error)?
         var codec = "flac", path = "/flac"
+        var loudness: Loudness?
+        func say(_ loudness: Loudness?) { self.loudness = loudness }
         private(set) var asked = ["find": 0, "sound": 0, "youtube": 0]
         private(set) var tiers: [DownloadChoice.Quality] = []
         func set(tidal: (any Error)? = nil, youtube: (any Error)? = nil, codec: String = "flac", path: String = "/flac") { (self.tidal, self.youtube, self.codec, self.path) = (tidal, youtube, codec, path) }
@@ -25,12 +27,12 @@ final class StreamFinderTests: XCTestCase {
         func sound(_ choice: DownloadChoice) throws -> TidalSound {
             asked["sound"]! += 1
             tiers.append(choice.quality)
-            return TidalSound(url: URL(string: "https://s.invalid\(path)")!, inPieces: false, codec: choice.quality == .aac ? "aac" : codec, bitDepth: 24, sampleRate: 44_100)
+            return TidalSound(url: URL(string: "https://s.invalid\(path)")!, inPieces: false, codec: choice.quality == .aac ? "aac" : codec, bitDepth: 24, sampleRate: 44_100, loudness: loudness)
         }
         func file(_ length: Int) throws -> SoundFile {
             asked["youtube"]! += 1
             if let youtube { throw youtube }
-            return SoundFile(url: URL(string: "https://s.invalid/aac")!, length: length)
+            return SoundFile(url: URL(string: "https://s.invalid/aac")!, length: length, loudness: loudness)
         }
     }
 
@@ -118,6 +120,32 @@ final class StreamFinderTests: XCTestCase {
         XCTAssertNotNil(kept)
         let other = try await finder.kept(song("s2"))
         XCTAssertNil(other)
+    }
+
+    /// How loud the service says the song is stays with its sound, also in the cache.
+    func testASongsLoudnessComesWithItsSound() async throws {
+        let (finder, _) = try finder(), youtube = DownloadChoice(quality: .youtube)
+        await sources.say(Loudness(lufs: -9, peak: -0.5))
+        for choice in [DownloadChoice(), youtube] {
+            let id = "s-\(choice.quality)"
+            for _ in 0..<2 {
+                let stream = try await finder.stream(song(id), choice), about = await stream.about
+                XCTAssertEqual(about?.loudness, Loudness(lufs: -9, peak: -0.5))
+                try await playedThrough(stream)
+            }
+        }
+        // Kept by a version of Stash that didn't ask: said the next time its service is asked where it is.
+        await sources.say(nil)
+        let old = try await finder.stream(song("old"), youtube)
+        var about = await old.about
+        XCTAssertNil(about?.loudness)
+        await old.close()
+        await sources.say(Loudness(lufs: -7, peak: 0))
+        clock.now += 700
+        let now = try await finder.stream(song("old"), youtube)
+        about = await now.about
+        XCTAssertEqual(about?.loudness?.lufs, -7)
+        try await playedThrough(now)
     }
 
     func testYouTubeStandsInForASongTidalHasNot() async throws {

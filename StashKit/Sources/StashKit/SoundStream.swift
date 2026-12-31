@@ -13,9 +13,11 @@ public struct SoundAbout: Codable, Equatable, Sendable {
     public var sampleRate: Int?
     /// YouTube's: which video it is.
     public var video: String?
+    /// How loud its service says it is.
+    public var loudness: Loudness?
 
-    public init(source: String, codec: String, bitDepth: Int? = nil, sampleRate: Int? = nil, video: String? = nil) {
-        self.source = source; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate; self.video = video
+    public init(source: String, codec: String, bitDepth: Int? = nil, sampleRate: Int? = nil, video: String? = nil, loudness: Loudness? = nil) {
+        self.source = source; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate; self.video = video; self.loudness = loudness
     }
 }
 
@@ -108,8 +110,9 @@ public actor SoundStream {
         if key != nil, key != found.key { key = nil }
         if var kept = await cache?.sound(found.key) {
             key = found.key
-            if found.settles > kept.settles {
-                kept.settles = found.settles
+            // One that was kept before its service was asked how loud it is hears it now.
+            if found.settles > kept.settles || kept.about.loudness == nil && found.about.loudness != nil {
+                (kept.settles, kept.about.loudness) = (max(kept.settles, found.settles), found.about.loudness ?? kept.about.loudness)
                 await cache?.keep(kept, as: found.key)
             }
             await cache?.hold(found.key)

@@ -9,7 +9,9 @@ public struct SoundFile: Equatable, Sendable {
     public let length: Int?
     /// The video it is from.
     public var video: String?
-    public init(url: URL, length: Int?, video: String? = nil) { self.url = url; self.length = length; self.video = video }
+    /// How loud YouTube says it is.
+    public var loudness: Loudness?
+    public init(url: URL, length: Int?, video: String? = nil, loudness: Loudness? = nil) { self.url = url; self.length = length; self.video = video; self.loudness = loudness }
     /// YouTube's servers slow down a request for a whole file that doesn't say which bytes it wants.
     public var request: URLRequest {
         var r = URLRequest(url: url, timeoutInterval: 60)
@@ -103,12 +105,14 @@ public actor YouTubeSound {
     static func isVideo(_ id: String) -> Bool { id.count == 11 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") } }
 
     static func best(_ answer: JSON) -> SoundFile? {
+        // One of its apps hears of each file how loud it is, another of the song.
+        let song = answer["playerConfig"]?["audioConfig"]?["loudnessDb"]?.number
         let files = (answer["streamingData"]?["adaptiveFormats"]?.array ?? []).compactMap { f -> (Double, SoundFile)? in
             // A scrambled address has no plain `url`. A levelled-out or dubbed version isn't the song as it was made.
             guard f["mimeType"]?.text?.hasPrefix("audio/mp4; codecs=\"mp4a.40") == true, let url = f["url"]?.text.flatMap({ URL(string: $0) }), url.scheme == "https",
                   f["isDrc"]?.isTrue != true, f["audioTrack"]?["audioIsDefault"] != .bool(false) else { return nil }
             let length = f["contentLength"]?.text.flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
-            return (f["bitrate"]?.number ?? 0, SoundFile(url: url, length: length))
+            return (f["bitrate"]?.number ?? 0, SoundFile(url: url, length: length, loudness: .youTube(f["loudnessDb"]?.number ?? song)))
         }
         return files.max { $0.0 < $1.0 }?.1
     }

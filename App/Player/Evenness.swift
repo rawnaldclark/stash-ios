@@ -15,6 +15,14 @@ final class Evenness {
             if isOn { catchUp() } else { stop() }
         }
     }
+    /// Songs that stream are evened out too, by what their service says of how loud they are. It counts only while [isOn]; off at first, as on Android.
+    var evensStreams: Bool {
+        didSet {
+            guard evensStreams != oldValue else { return }
+            defaults.set(evensStreams, forKey: "loudnessStreams")
+            tell()
+        }
+    }
     /// How many songs are on this phone, and how many of them nobody has measured.
     private(set) var all = 0
     private(set) var left = 0
@@ -32,6 +40,7 @@ final class Evenness {
         self.defaults = defaults
         self.isCharging = isCharging
         isOn = Self.kept(in: defaults)
+        evensStreams = defaults.bool(forKey: "loudnessStreams")
         open()
         NotificationCenter.default.addObserver(forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.catchUp() }
@@ -52,10 +61,15 @@ final class Evenness {
     }
 
     /// Reads the choice again: see `StashApp.openAgain`.
-    func read() { isOn = Self.kept(in: defaults) }
-    private static func kept(in defaults: UserDefaults) -> Bool { defaults.object(forKey: "loudness") as? Bool ?? Included.loudnessAtFirst }
+    func read() {
+        isOn = Self.kept(in: defaults)
+        evensStreams = defaults.bool(forKey: "loudnessStreams")
+    }
+    private static func kept(in defaults: UserDefaults) -> Bool { defaults.object(forKey: "loudness") == nil ? Included.loudnessAtFirst : defaults.bool(forKey: "loudness") }
 
-    private func tell() { player.setLevels(isOn ? { [weak self] in self?.known[$0.id]?.factor ?? 1 } : nil) }
+    private func tell() { player.setLevels(isOn ? { [weak self] in self?.level($0, stated: $1) ?? 1 } : nil) }
+    /// What was measured here goes before a service's word.
+    private func level(_ track: Track, stated: Loudness?) -> Float { (known[track.id] ?? (evensStreams ? stated : nil))?.factor ?? 1 }
     private func count() async { if let now = try? await book?.counts() { (all, left) = (now.all, now.left) } }
 
     // MARK: Measuring
@@ -123,7 +137,7 @@ final class Evenness {
     }
 }
 
-/// Settings › Audio & Quality › Output: its switch, and while songs are still being measured, how many are done (Android's LoudnessRow).
+/// Settings › Audio & Quality › Output: its switch, and while songs are still being measured, how many are done (Android's LoudnessRow); under it the one for streams.
 struct EvennessRow: View {
     @Environment(Evenness.self) private var evenness
     @Environment(\.palette) private var palette
@@ -143,6 +157,12 @@ struct EvennessRow: View {
                 .padding(.horizontal, 15)
                 .padding(.bottom, 14)
             }
+            SettingsLine()
+            // Without the switch above it does nothing: it shows off then, and what was chosen comes back with it.
+            SettingsToggleRow("Even out streamed songs", evenness.isOn ? "Streamed songs play at a consistent volume too. Loud ones get quieter." : "Turn on Loudness normalization first.",
+                              Binding { evenness.isOn && evenness.evensStreams } set: { evenness.evensStreams = $0 })
+                .disabled(!evenness.isOn)
+                .opacity(evenness.isOn ? 1 : 0.6)
         }
     }
 }

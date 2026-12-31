@@ -37,6 +37,7 @@ final class PlayerButtons {
 extension PlayerAction {
     var icon: String {
         switch self {
+        case .airplay: "airplayaudio"
         case .radio: "dot.radiowaves.left.and.right"
         case .lyrics: "quote.bubble"
         case .queue: "music.note.list"
@@ -79,6 +80,7 @@ struct PlayerActionButton: View {
 
     var body: some View {
         switch action {
+        case .airplay: AirPlayButton(size: size)
         case .radio: RadioButton(track: track)
         case .download where downloads.isFetching(track):
             ProgressView().controlSize(.small).frame(width: 48, height: 48).accessibilityLabel("Downloading")
@@ -155,7 +157,7 @@ struct PlayerButtonsSheet: View {
                     label("Beside the title")
                     ForEach(TitleButton.all, id: \.self) { choice($0) }
                     if buttons.pins != PlayerAction.usualPins {
-                        Button("Reset to Radio and Queue") { buttons.reset() }.stashFont(.label).foregroundStyle(album.ink).buttonStyle(Pressed()).frame(maxWidth: .infinity, minHeight: 48).padding(.top, 8)
+                        Button("Reset to AirPlay, Radio and Queue") { buttons.reset() }.stashFont(.label).foregroundStyle(album.ink).buttonStyle(Pressed()).frame(maxWidth: .infinity, minHeight: 48).padding(.top, 8)
                     }
                 }
                 .padding(.bottom, 24)
