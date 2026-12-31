@@ -30,6 +30,8 @@ final class Sharing {
     @ObservationIgnored private let calm: Double
     /// Told when a playlist came, went or changed.
     @ObservationIgnored var onChange: () async -> Void = {}
+    /// Looks up the covers that a link doesn't bring.
+    @ObservationIgnored var findCovers: () async -> Void = {}
 
     init(library: Library, defaults: UserDefaults = .standard, calm: Double = 30, make: @escaping Make) {
         self.library = library
@@ -80,6 +82,7 @@ final class Sharing {
             await mixes.publish()
             if await mixes.look(all: all) { await self.onChange() }
         }.value
+        await findCovers()
     }
 
     /// Something in the library changed. It is sent when the listener is done, and otherwise when Stash is next on the screen.
@@ -142,6 +145,7 @@ final class Sharing {
         guard let mixes, let done = try? await work(mixes) else { return nil }
         await load()
         await onChange()
+        Task { await findCovers() }
         return done
     }
 

@@ -41,7 +41,10 @@ final class SharingTests: XCTestCase {
         }
     }
 
+    @MainActor private final class Covers { var asked = 0 }
+
     private struct Phone {
+        let covers = Covers()
         let library: Library, sync: SyncModel, sharing: Sharing, defaults: UserDefaults
 
         @MainActor init(_ name: String, _ site: Site) throws {
@@ -51,6 +54,7 @@ final class SharingTests: XCTestCase {
             let sharing = Sharing(library: library, defaults: defaults, calm: 0.05) { try SharedMixes(path: $0, send: { try site.answer($0) }) }
             sharing.onChange = { [weak sync] in await sync?.followedChanged() }
             sync.onChange = { [weak sharing] in sharing?.changed() }
+            sharing.findCovers = { [covers] in covers.asked += 1 }
             (self.library, self.defaults, self.sync, self.sharing) = (library, defaults, sync, sharing)
         }
         @MainActor func songs(_ names: String...) -> [Track] { library.file(names.enumerated().map { RemoteTrack(id: "video00000\($0)", title: $1, artists: ["Ines Okoro"], album: "Low", durationMs: 200_000) }) }
@@ -106,6 +110,7 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(followed.id, id)
         XCTAssertEqual(friend.sync.shown, [followed], "it is there Offline too")
         XCTAssertEqual(friend.sync.own, [], "and nothing can be saved to it")
+        try await until("its covers are looked for") { friend.covers.asked == 1 }
         XCTAssertEqual(friend.sharing.place(of: "Mix00001").playlist, id)
         XCTAssertEqual(friend.sharing.links[.playlist(followed.id)]?.by, "Ines")
 
@@ -115,6 +120,7 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(friend.sync.current(followed).count, 2, "looked at just now")
         await friend.sharing.catchUp(all: true)
         XCTAssertEqual(friend.sync.current(followed).count, 3)
+        XCTAssertEqual(friend.covers.asked, 3, "and those of what came since")
 
         var trouble = await owner.sharing.stop(.playlist(playlist.id))
         XCTAssertNil(trouble)
