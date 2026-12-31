@@ -76,6 +76,9 @@ final class Mixes {
         await load()
     }
 
+    /// Looks up the covers of the playlists' songs that came without one, as those of a followed mix do. [shown] is told as they come in.
+    func coverPlaylists(_ shown: @escaping @Sendable () async -> Void) async { await maker?.coverPlaylists(shown) }
+
     // MARK: What there is
 
     /// The mixes on Home, Daily Discover first. It holds its place while it is being made, and isn't there when there is nothing to go by.
