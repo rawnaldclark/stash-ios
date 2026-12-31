@@ -66,6 +66,8 @@ private struct PlayerFace: View {
             .contentShape(Rectangle())
             .offset(y: pull)
             .gesture(pullDown)
+            // One place that covers the rest. Without this each button counts as such a place, and VoiceOver reaches only the last of them.
+            .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { if sessions.isUp { sessions.isUp = false } else if isReading { read(false) } else { close() } }
             .alert("Leave the session?", isPresented: asks(.leave), presenting: room) { _ in
