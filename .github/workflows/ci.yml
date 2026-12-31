@@ -95,7 +95,7 @@ jobs:
       matrix:
         old:
           - { name: 0.2.0, ref: 9fddfa3c }
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /usr/local/Cellar/xcodegen
-          key: xcodegen-arm
+          key: xcodegen-intel
       - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - name: Build both for the simulator
         run: |
