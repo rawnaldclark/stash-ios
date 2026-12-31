@@ -166,6 +166,19 @@ extension LibraryStore {
             """, [.text(Self.found), .real(date.timeIntervalSince1970 - 14 * 86_400)]) { ($0.int(0), $0.text(1) ?? "", $0.text(2) ?? "") }
     }
 
+    /// The songs in the listener's playlists that have no cover, no more than [limit]: a followed mix says what its songs are called, not
+    /// what they look like. None that was looked up in the last two weeks, and none whose file is on this phone.
+    func playlistSongsWithoutCover(at date: Date, _ limit: Int = 500) throws -> [(id: Int64, artist: String, title: String)] {
+        try db.query("""
+            SELECT s.id, s.artists, s.title FROM playlist_songs l JOIN playlists p ON p.id = l.playlist_id JOIN songs s ON s.id = l.song_id
+            WHERE p.service IN \(Self.ours) AND s.track_id IS NULL AND s.art_url IS NULL AND s.artists <> '' AND s.title <> ''
+                AND (s.looked_up_at IS NULL OR s.looked_up_at < ?) GROUP BY s.id ORDER BY MIN(l.position), s.id LIMIT ?
+            """, [.real(date.timeIntervalSince1970 - 14 * 86_400), .int(Int64(limit))]) {
+            // Last.fm knows a song by who made it, not by everyone who is on it.
+            ($0.int(0), ($0.text(1) ?? "").replacingOccurrences(of: Self.artistMark, with: ", ").firstArtist, $0.text(2) ?? "")
+        }
+    }
+
     func setAbout(_ song: Int64, art: String?, durationMs: Int?, at date: Date) throws {
         try db.run("UPDATE songs SET art_url = COALESCE(art_url, ?), duration_ms = CASE WHEN duration_ms > 0 THEN duration_ms ELSE ? END, looked_up_at = ? WHERE id = ?",
                    [art.map { .text($0) } ?? .null, .int(Int64(durationMs ?? 0)), .real(date.timeIntervalSince1970), .int(song)])
