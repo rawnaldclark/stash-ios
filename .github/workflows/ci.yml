@@ -17,12 +17,16 @@ on:
         description: Only build the files for a phone, and try one over beta 1 and over 0.2.0
         type: boolean
         default: false
+      over:
+        description: Only try this build over beta 1 and over 0.2.0
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -85,7 +89,7 @@ jobs:
 
   over:
     name: Over ${{ matrix.old.name }}
-    if: inputs.phone
+    if: inputs.phone || inputs.over
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +124,7 @@ jobs:
 
   kit:
     name: StashKit tests
-    if: ${{ !inputs.phone }}
+    if: ${{ !inputs.phone && !inputs.over }}
     runs-on: ubuntu-24.04
     container: swift:6.2
     timeout-minutes: 15

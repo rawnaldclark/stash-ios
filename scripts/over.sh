@@ -44,11 +44,32 @@ echo "$NAME left: $(grep -c '^song' before.txt) songs, $(grep -c '^playlist' bef
 if diff before.txt after.txt; then echo "All of it is there after the update"; else echo "::error::The update changed what $NAME left"; exit 1; fi
 
 # The way back: the older one can't open a library that this build has opened. What matters is that it leaves it alone.
+LOGS=~/Library/Logs/DiagnosticReports
+back() { # <what this is>: the older one starts on whatever is there; says whether it stays on, and if not, where it ended
+  touch "$HERE/.before"
+  xcrun simctl launch --terminate-running-process "$PHONE" $ID -tab library > /dev/null || true
+  sleep 15
+  local running; running=$(xcrun simctl spawn "$PHONE" launchctl list)
+  if [[ "$running" == *"$ID"* ]]; then echo "$NAME stays on $1"; else
+    echo "::warning::$NAME ends by itself $1"
+    sleep 15
+    find "$LOGS" -name 'Stash*' -newer "$HERE/.before" -exec python3 "$HERE/where_it_ended.py" {} \;
+  fi
+}
 xcrun simctl install "$PHONE" "$OLD"
-run 10 -tab library
+back "over a library of this build"
 kept back.txt
 if diff played.txt back.txt; then echo "$NAME, put back over this build, leaves the library as it is"; else echo "::error::$NAME changed the library"; exit 1; fi
 xcrun simctl install "$PHONE" "$NEW"
 run 10 -tab library
 kept again.txt
 if diff played.txt again.txt; then echo "This build, once more over that, has all of it"; else echo "::error::Something is gone after going back and forth"; exit 1; fi
+
+# Whether it is the library or the settings: the older one alone, on a library of its own that says it is from a newer version.
+xcrun simctl uninstall "$PHONE" $ID
+xcrun simctl install "$PHONE" "$OLD"
+run 10 -tab library
+xcrun simctl terminate "$PHONE" $ID; sleep 1
+STASH="$(xcrun simctl get_app_container "$PHONE" $ID data)/Library/Application Support/Stash"
+sqlite3 "$STASH/library.db" "pragma user_version = 9999"
+back "with only the library's number from a newer version"
