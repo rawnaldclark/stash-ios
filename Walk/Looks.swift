@@ -63,6 +63,11 @@ enum Looks {
         return found
     }
 
+    /// Everything with a name, one to a line, for a screen that seems empty.
+    static func names(_ piece: Piece, _ depth: Int = 0) -> [String] {
+        (piece.label.isEmpty ? [] : ["\(depth) \(piece.kind) \(say(piece))"]) + piece.inside.flatMap { names($0, depth + 1) }
+    }
+
     static func say(_ piece: Piece) -> String {
         let f = piece.frame, label = piece.label.replacingOccurrences(of: "\n", with: " ")
         return "\"\(label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"

@@ -33,7 +33,8 @@ final class WalkTests: XCTestCase {
         let app = XCUIApplication()
         var isDark: Bool?, seen = 0, odd = 0, pictures: [(name: String, jpeg: Data)] = []
         let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element).filter { environment["SCREENS"].map($0.name.contains) ?? true }
-        for shot in all.prefix(most) {
+        let again = environment["AGAIN"].flatMap(Int.init) ?? 1
+        for shot in Array(repeating: all.prefix(most), count: again).joined() {
             guard Date() < end else { break }
             let dark = !shot.name.hasPrefix("light")
             if dark != isDark { XCUIDevice.shared.appearance = dark ? .dark : .light; isDark = dark }
@@ -64,8 +65,15 @@ final class WalkTests: XCTestCase {
         if Looks.isBlank(picture) { wrong.append("the picture is one colour") }
         let alerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts
         if alerts.count > 0 { wrong.append("iOS asks something over it: \(alerts.firstMatch.label)") }
-        do { wrong += Looks.wrong(on: Piece(try app.snapshot()), size: app.frame.size) } catch { wrong.append("couldn't be read: \(error.localizedDescription)") }
-        if ProcessInfo.processInfo.environment["TREE"] != nil { print(app.debugDescription) }
+        do {
+            let screen = Piece(try app.snapshot()), size = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame.size
+            let found = Looks.wrong(on: screen, size: size)
+            wrong += found
+            if ProcessInfo.processInfo.environment["TREE"] != nil || found.contains(where: { $0.hasPrefix("almost") }) {
+                print("NAMES on", size, "and the app on", app.frame)
+                for name in Looks.names(screen).prefix(60) { print("NAMES", name) }
+            }
+        } catch { wrong.append("couldn't be read: \(error.localizedDescription)") }
         return wrong
     }
 

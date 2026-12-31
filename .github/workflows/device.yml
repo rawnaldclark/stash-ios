@@ -105,15 +105,16 @@ jobs:
 
   # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
   look:
-    name: The checks, in a simulator
-    runs-on: macos-15-intel
+    name: The checks, on ${{ matrix.mac }}
+    strategy: { fail-fast: false, matrix: { mac: [macos-15-intel, macos-latest] } }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: /usr/local/Cellar/xcodegen
-          key: xcodegen-intel
+          key: xcodegen-${{ matrix.mac == 'macos-latest' && 'arm' || 'intel' }}
       - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - run: xcodegen generate
       - name: The newest Xcode there is
@@ -124,18 +125,24 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*Walk/|\*\*' | sort -u
+            ARCHS=$(uname -m) CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*Walk/|\*\*' | sort -u
       - name: The checks themselves, and some screens
         run: |
           RUNTIME=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[0-9-]*' | sort -V | tail -1)
           PHONE=$(xcrun simctl create SE com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME")
           xcrun simctl bootstatus "$PHONE" -b > /dev/null
-          TEST_RUNNER_SCREENS=player TEST_RUNNER_SHOTS=3 TEST_RUNNER_TREE=1 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath walk.xcresult \
-            -only-testing:StashWalk/WalkTests/testTheChecks -only-testing:StashWalk/WalkTests/testOneHalf test-without-building > walk.log || failed=1
-          grep -aE "^LOOK|error:|Executed|TEST" walk.log | tail -40
-          # The first screen as XCTest sees it.
-          grep -aE "StaticText|Button|ScrollView|Other|Window" walk.log | cut -c1-150 | head -60
-          echo "what a result holds:"
-          python3 scripts/pictures.py walk.xcresult pictures
-          ls -l pictures; sleep 5
+          walk() { # <result> <screens> <times>
+            TEST_RUNNER_SCREENS=$2 TEST_RUNNER_AGAIN=$3 TEST_RUNNER_TREE=1 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath $1.xcresult \
+              -only-testing:StashWalk/WalkTests/testOneHalf test-without-building > $1.log || failed=1
+          }
+          walk player dark-player 1
+          grep -aE "^LOOK|error:|TEST|^NAMES" player.log | cut -c1-200 | tail -75
+          # Once, in a simulator that was very slow, Stash was gone from this one.
+          walk light light-player 6
+          grep -aE "^LOOK|error:|Executed|TEST" light.log | cut -c1-250 | tail -20
+          xcrun simctl spawn "$PHONE" log show --last 12m --style compact --predicate 'eventMessage CONTAINS "app.stashfm.ios" AND (eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "kill" OR eventMessage CONTAINS[c] "watchdog")' | cut -c1-260 | tail -40 || true
+          xcrun simctl spawn "$PHONE" log show --last 12m --style compact --predicate 'process == "Stash" AND messageType == fault' | cut -c1-300 | tail -20 || true
+          find ~/Library/Logs/DiagnosticReports -name '*tash*' -newer build | head
+          python3 scripts/pictures.py player.xcresult pictures
+          sleep 8
           exit ${failed:-0}
