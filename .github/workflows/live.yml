@@ -1,0 +1,24 @@
+# Test only, never merged: the parts that need no account, against the real services.
+name: Real services
+on: { push: { branches: [claude/ios-real-services-kuf4to] } }
+permissions: { contents: read }
+concurrency: { group: live, cancel-in-progress: true }
+jobs:
+  kit:
+    name: Real services
+    runs-on: ubuntu-24.04
+    container: swift:6.2
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && apt-get install -yqq libsqlite3-dev > /dev/null
+      - run: swift build --package-path StashKit --build-tests 2>&1 | grep -E "error|Compiling|Complete" | tail -30
+      - env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          LASTFM_PROXY_URL: ${{ secrets.LASTFM_PROXY_URL }}
+        run: |
+          swift test --package-path StashKit --skip-build --filter LiveTests > live.log 2>&1 || failed=1
+          grep -E "LIVE|error:|Executed" live.log | sed -E 's#https?://[^ "]+#(address)#g'
+          sleep 3
+          exit ${failed:-0}

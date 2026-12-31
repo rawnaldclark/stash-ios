@@ -1,0 +1,164 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import StashKit
+import XCTest
+
+/// Test only, never merged: the parts that need no account, against the real services. It prints counts and public names, never an address or a key.
+final class LiveTests: XCTestCase {
+    static let send: Send = { request in
+        for n in 0..<3 {
+            do {
+                let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+                return (data, response as! HTTPURLResponse)
+            } catch where n < 2 { try await Task.sleep(for: .seconds(2)) }
+        }
+        throw URLError(.notConnectedToInternet)
+    }
+    let youTube = YouTubeSound(send: LiveTests.send)
+    func say(_ words: String) { print("LIVE " + words) }
+    var folder: URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    // 28, 29, 30
+    func testMoods() async throws {
+        let grids = try await youTube.moods()
+        say("moods: \(grids.moods.count) moods, \(grids.genres.count) genres, colours \((grids.moods + grids.genres).filter { $0.color != nil }.count), first \(grids.moods.first?.title ?? "none")")
+        XCTAssertGreaterThan(grids.moods.count, 5); XCTAssertGreaterThan(grids.genres.count, 10)
+        for tile in [grids.moods[0], grids.moods[grids.moods.count / 2], grids.genres[0], grids.genres[grids.genres.count - 1]] {
+            let page = try await youTube.mood(tile), cards = page.shelves.flatMap(\.cards), songs = page.shelves.flatMap(\.songs)
+            say("mood \(tile.title): \(page.shelves.count) shelves, \(cards.count) cards, \(songs.count) songs, covers \(page.covers(4).count)")
+            XCTAssertFalse(cards.isEmpty && songs.isEmpty, tile.title)
+            guard let card = cards.first(where: { !$0.id.hasPrefix("MPRE") }) else { continue }
+            let list = try await youTube.playlist(card.id)
+            say("  its playlist \(card.title): \(list.songs.count) songs, with a length \(list.songs.filter { $0.durationMs > 0 }.count), with an artist \(list.songs.filter { !$0.artists.isEmpty }.count)")
+            XCTAssertGreaterThan(list.songs.count, 3)
+        }
+    }
+    func testRelated() async throws {
+        for (title, artist) in [("Midnight City", "M83"), ("Hallucinate", "Dua Lipa"), ("Jóga", "Björk")] {
+            guard let song = try await youTube.song(artist, title) else { XCTFail(title); continue }
+            let related = try await youTube.related(to: song.id)
+            say("because you like \(title): found by \(song.artists.first ?? "nobody"), \(related.count) songs, by others \(related.filter { !$0.artists.contains(artist) }.count)")
+            XCTAssertGreaterThan(related.count, 5)
+        }
+    }
+    func testNewFromArtists() async throws {
+        let year = Calendar.current.component(.year, from: Date())
+        for name in ["Taylor Swift", "Radiohead", "Björk", "King Gizzard & the Lizard Wizard"] {
+            guard let (artist, isExact) = try await youTube.lookUp(artist: name) else { XCTFail(name); continue }
+            let page = try await youTube.artist(artist.id)
+            let recent = (page.albums + page.singles).filter { Int($0.year ?? "") ?? 0 >= year - 1 }.count
+            say("new from \(name): exact \(isExact), \(page.songs.count) songs, \(page.albums.count) albums, \(page.singles.count) singles, with a year \((page.albums + page.singles).filter { $0.year != nil }.count), since last year \(recent)")
+            XCTAssertTrue(isExact); XCTAssertFalse(page.albums.isEmpty)
+        }
+    }
+
+    // 22
+    func testArtistAndAlbumOfASong() async throws {
+        for (title, artist, album) in [("Karma Police", "Radiohead", "OK Computer"), ("Blinding Lights", "The Weeknd", ""), ("Hyperballad", "Björk", "Post"), ("Shape of You", "Ed Sheeran", "÷ (Deluxe)")] {
+            let song = PageSong(title, by: artist, album: album), act = await youTube.artist(of: song), found = await youTube.album(of: song)
+            var songs = 0
+            if let found { songs = try await youTube.album(found.id).songs.count }
+            say("pages of \(title): artist \(act?.name ?? "NONE"), album \(found?.title ?? "NONE") with \(songs) songs")
+            XCTAssertNotNil(act); XCTAssertNotNil(found); XCTAssertGreaterThan(songs, 3)
+        }
+    }
+
+    // 43, 44
+    func testVersions() async throws {
+        for (title, artist) in [("Running Up That Hill", "Kate Bush"), ("Creep", "Radiohead")] {
+            let words = YouTubeSound.words(for: title, by: artist), songs = try await youTube.songVersions(words), videos = try await youTube.videoVersions(words)
+            say("versions of \(title): \(songs.count) songs of which \(SongVersion.only(songs, of: title, by: artist).count) fit, \(videos.count) videos of which \(SongVersion.only(videos, of: title, by: artist).count) fit, lengths on \((songs + videos).filter { $0.song.durationMs > 0 }.count)")
+            XCTAssertGreaterThan(SongVersion.only(songs, of: title, by: artist).count, 2); XCTAssertGreaterThan(SongVersion.only(videos, of: title, by: artist).count, 2)
+        }
+        let same = await youTube.versions(onAlbumOf: PageSong("Karma Police", by: "Radiohead", album: "OK Computer"))
+        say("versions on its album: \(same.count)")
+        XCTAssertGreaterThan(same.count, 5)
+    }
+
+    // 34
+    private func read(_ what: String, _ link: String) async {
+        guard let found = MusicLink.find(in: link) else { return XCTFail("not a link: \(what)") }
+        do {
+            let page = try await LinkReader(send: Self.send, youTube: youTube).read(found)
+            say("link \(what): \(page.kind) from \(page.service), \"\(page.name)\" by \(page.by ?? "nobody"), \(page.songs.count) songs, lengths \(page.songs.filter { $0.durationMs > 0 }.count), cover \(page.cover != nil), only some \(page.isPartial)")
+        } catch {
+            say("link \(what): FAILED \(error)")
+            XCTFail("\(what): \(error)")
+        }
+    }
+    func testSpotifyLinks() async throws {
+        await read("Spotify song", "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl?si=abc")
+        await read("Spotify album", "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy")
+        await read("Spotify playlist", "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        await read("Spotify playlist, long", "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe")
+    }
+    func testDeezerLinks() async throws {
+        await read("Deezer song", "https://www.deezer.com/track/3135556")
+        await read("Deezer album", "https://www.deezer.com/en/album/302127")
+        await read("Deezer playlist", "https://www.deezer.com/playlist/908622995")
+    }
+    func testYouTubeLinks() async throws {
+        await read("YouTube song", "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        await read("YouTube video", "https://youtu.be/dQw4w9WgXcQ")
+        await read("YouTube playlist", "https://www.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj")
+        guard let album = await youTube.album(of: PageSong("Karma Police", by: "Radiohead", album: "OK Computer")) else { return XCTFail("no album") }
+        await read("YouTube Music album", "https://music.youtube.com/browse/\(album.id)")
+    }
+    func testListenBrainzLinks() async throws {
+        for part in ["createdfor", ""] {
+            let (data, _) = try await Self.send(URLRequest(url: URL(string: "https://api.listenbrainz.org/1/user/rob/playlists\(part.isEmpty ? "" : "/" + part)")!))
+            guard let address = JSON(data)?["playlists"]?.array?.compactMap({ $0["playlist"]?["identifier"]?.text }).first else { say("ListenBrainz: no playlist to try (\(part))"); continue }
+            await read("ListenBrainz \(part.isEmpty ? "own" : "made for a listener")", address)
+        }
+    }
+
+    // 61
+    func testAlbumBacks() async throws {
+        let backs = try AlbumBacks(path: folder.appendingPathComponent("library.db").path, brain: MusicBrainz(send: Self.send), send: Self.send)
+        var with = 0
+        for (artist, title) in [("Pink Floyd", "The Dark Side of the Moon"), ("Radiohead", "OK Computer"), ("Daft Punk", "Discovery")] {
+            let start = Date(), found = await backs.find(BackAlbum(artist: artist, title: title)!)
+            say("back of \(title): \(found == nil ? "NO ANSWER" : found?.back != nil ? "a back" : "none"), \(found?.inside.count ?? 0) pages inside, \(Int(Date().timeIntervalSince(start))) s")
+            if let back = found?.back, let url = URL(string: back) {
+                with += 1
+                let (data, response) = try await Self.send(URLRequest(url: url))
+                say("  its picture: status \(response.statusCode), \(data.count / 1024) KB")
+                XCTAssertEqual(response.statusCode, 200)
+            }
+        }
+        XCTAssertGreaterThan(with, 1)
+    }
+
+    // 20
+    func testRadio() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let keys = LastFmKeys(key: environment["LASTFM_API_KEY"] ?? "", secret: environment["LASTFM_API_SECRET"] ?? "", server: environment["LASTFM_PROXY_URL"] ?? "", version: "0.2.0") else { return say("radio: not tried, this run was given no keys") }
+        for reach in RadioReach.allCases {
+            let radio = try Radio(path: folder.appendingPathComponent("library.db").path, keys: keys, send: Self.send, youTube: Self.send), start = Date()
+            let seed = RadioSeed(songs: [.init("Midnight City", by: "M83")])
+            let preview = try await radio.preview(seed, reach), took = Int(Date().timeIntervalSince(start))
+            let (station, first) = try await radio.start(seed, reach), more = await radio.more(of: station)
+            say("radio, \(reach.rawValue): sheet after \(took) s, leans on \(preview.leans.joined(separator: ", ")); \(first.count) songs, then \(more.count); artists \(Set((first + more).compactMap(\.artists.first)).count); twice \(first.count + more.count - Set((first + more).map(\.id)).count)")
+            XCTAssertGreaterThan(first.count, 7); XCTAssertGreaterThan(more.count, 5)
+        }
+        let radio = try Radio(path: folder.appendingPathComponent("library.db").path, keys: keys, send: Self.send, youTube: Self.send)
+        let (_, songs) = try await radio.start(RadioSeed(artists: ["Ali Farka Touré"]), .mixed)
+        say("radio of an artist: \(songs.count) songs")
+        XCTAssertGreaterThan(songs.count, 5)
+    }
+
+    /// Where the sound of a found song is: YouTube may ask a Mac or a server at GitHub whether it is a bot, which says nothing about a phone at home.
+    func testWhereTheSoundIs() async throws {
+        guard let song = try await youTube.song("M83", "Midnight City") else { return XCTFail("not found") }
+        do {
+            let file = try await youTube.file(of: song.id)
+            say("sound: \(file.length ?? 0) bytes")
+        } catch { say("sound: \(error)") }
+    }
+}
