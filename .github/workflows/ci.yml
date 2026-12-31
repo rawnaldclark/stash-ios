@@ -86,7 +86,7 @@ jobs:
 
   over:
     name: Over ${{ matrix.old.name }}
-    if: inputs.phone || inputs.over
+    if: inputs.over
     strategy:
       fail-fast: false
       matrix:
