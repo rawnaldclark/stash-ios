@@ -78,6 +78,42 @@ final class MixMakerTests: XCTestCase {
         XCTAssertEqual(world.questions.count, asked)
     }
 
+    /// A link says what a mix's songs are called and nothing of their covers.
+    func testAFollowedMixGetsItsCovers() async throws {
+        func said(_ title: String, _ artist: String, _ video: String? = nil) throws -> SharedSong {
+            try XCTUnwrap(SharedSong(title: title, artist: artist, durationMs: 193_000, youTube: video))
+        }
+        world.about(Song("Low", "Words"), art: "https://lastfm.freetls.fastly.net/i/u/300x300/aa.png", ms: 180_000)
+        world.about(Song("Ride", "Vapour Trail"), art: "https://lastfm.freetls.fastly.net/i/u/300x300/bb.png", ms: 180_000)
+        let mix = SharedMix(id: "Mix00001", version: 1, name: "Late Drives", by: "Ines", covers: [],
+                            songs: [try said("Words", "Low"), try said("Vapour Trail", "Ride, Guest"), try said("Unheard Of", "Nobody"), try said("Lorelei", "Cocteau Twins", "video000001")])
+        let list = try store.follow(mix, at: world.now)
+        func covers() throws -> [String?] { try store.songs(in: list).map(\.song.artURL) }
+        XCTAssertEqual(try covers(), [nil, nil, nil, "https://i.ytimg.com/vi/video000001/hqdefault.jpg"])
+
+        online = false
+        try await maker().coverPlaylists {}
+        XCTAssertEqual(world.count("track.getInfo"), 0, "nothing is asked without a connection")
+        online = true
+        let maker = try maker(), shown = Count()
+        await maker.coverPlaylists { shown.changes += 1 }
+        let found = ["https://lastfm.freetls.fastly.net/i/u/770x0/aa.jpg", "https://lastfm.freetls.fastly.net/i/u/770x0/bb.jpg", nil, "https://i.ytimg.com/vi/video000001/hqdefault.jpg"]
+        XCTAssertEqual(try covers(), found)
+        XCTAssertEqual(try store.songs(in: list).map(\.song.durationMs), [193_000, 193_000, 193_000, 193_000], "the link's own lengths stay")
+        XCTAssertEqual(shown.changes, 1)
+        XCTAssertEqual(count.changes, 0, "no mix of Stash's has changed")
+
+        // What nobody knows isn't asked about each time.
+        let asked = world.questions.count
+        await maker.coverPlaylists { shown.changes += 1 }
+        XCTAssertEqual(world.questions.count, asked)
+        XCTAssertEqual(shown.changes, 1)
+
+        // The owner's changes leave the covers as they are.
+        try store.update(list, to: SharedMix(id: "Mix00001", version: 2, name: "Late Drives", by: "Ines", covers: [], songs: Array(mix.songs.prefix(2))), at: world.now)
+        XCTAssertEqual(try covers(), Array(found.prefix(2)))
+    }
+
     func testNothingPlayedYetGoesByWhatTheListenerHas() async throws {
         for n in 1...3 { try own("Slowdive", "Song \(n)") }
         try own("Ride", "Vapour Trail")

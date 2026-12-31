@@ -31,7 +31,7 @@ struct Shell: View {
             Color(palette.background).ignoresSafeArea()
             ForEach(StashTab.allCases) { t in
                 if opened.contains(t) || t == tab {
-                    NavigationStack { TabRoot(tab: t, openTab: { tab = $0 }) }
+                    NavigationStack { TabRoot(tab: t, isInFront: t == tab && !playerOpen, openTab: { tab = $0 }) }
                         .opacity(t == tab ? 1 : 0)
                         .allowsHitTesting(t == tab)
                         .accessibilityHidden(t != tab)
@@ -225,13 +225,14 @@ struct Notice: View {
 /// A tab's first page.
 private struct TabRoot: View {
     let tab: StashTab
+    let isInFront: Bool
     let openTab: (StashTab) -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
         Group {
             switch tab {
-            case .home: HomePage(openTab: openTab)
+            case .home: HomePage(isInFront: isInFront, openTab: openTab)
             case .library: LibraryPage(openTab: openTab)
             case .search: SearchPage()
             case .sync: SyncPage()

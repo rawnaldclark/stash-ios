@@ -48,7 +48,7 @@ public actor SpotifyClient: MusicService {
 
     /// The web player's persisted queries, as of Android 0.9.128. They change with its builds; a stale one is read again from the live player.
     public enum Operation: String, Sendable {
-        case profileAttributes, libraryV3, fetchPlaylist, fetchLibraryTracks, home, searchDesktop, getAlbum, addToLibrary, removeFromLibrary
+        case profileAttributes, libraryV3, fetchPlaylist, fetchLibraryTracks, home, searchDesktop, getAlbum, areEntitiesInLibrary, addToLibrary, removeFromLibrary
         var hash: String {
             switch self {
             case .profileAttributes: "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0"
@@ -58,6 +58,7 @@ public actor SpotifyClient: MusicService {
             case .home: "76243c78b0e20ecdbe41b794dec8cbe73f75e585b0a7201b8d2e84578412847a"
             case .searchDesktop: "75bbf6bfcfdf85b8fc828417bfad92b7cd66bf7f556d85670f4da8292373ebec"
             case .getAlbum: "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f"
+            case .areEntitiesInLibrary: "134337999233cc6fdd6b1e6dbf94841409f04a946c5c7b744b09ba0dfe5a85ed"
             // One document has both.
             case .addToLibrary, .removeFromLibrary: "1ad0d40b3c09660d818b9e770eb1e84745dfbe941df159a64f8772b6fa2bfc3a"
             }

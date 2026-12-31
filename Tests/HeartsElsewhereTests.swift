@@ -42,7 +42,8 @@ final class HeartsElsewhereTests: XCTestCase {
         hearts.hearted(song, true)
         try await until("the one that can be reached") { youTube.all == ["+video"] }
         try await until("the other waits") { hearts.states[.spotify]?.why == .offline }
-        XCTAssertEqual(HeartsRow.words(try XCTUnwrap(hearts.states[.spotify])), "1 waiting for a connection")
+        XCTAssertEqual(HeartsRow.words(try XCTUnwrap(hearts.states[.spotify]), on: .spotify), "1 waiting for a connection")
+        XCTAssertEqual(HeartsRow.words(.init(missing: "Late Drives"), on: .spotify), "Not found on Spotify: Late Drives")
         spotify.goAway(false)
         // The app is opened again.
         let again = model()
