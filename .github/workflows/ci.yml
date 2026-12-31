@@ -18,10 +18,20 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration ${{ matrix.build }} -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            ARCHS=arm64 CODE_SIGN_IDENTITY=- build | grep -E 'error:|\*\*' | sort -u
-      - name: Pictures
-        run: bash scripts/moodshots.sh build/Build/Products/${{ matrix.build }}-iphonesimulator/Stash.app shots
+          xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration ${{ matrix.build }} -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|\*\*' | sort -u
+      - name: Walk
+        run: |
+          mkdir -p shots
+          for v in 18 26; do
+            R=$(xcrun simctl list runtimes available | grep -oE "com\.apple\.CoreSimulator\.SimRuntime\.iOS-$v-[0-9-]*" | sort -V | tail -1)
+            PHONE=$(xcrun simctl create "mood $v" com.apple.CoreSimulator.SimDeviceType.iPhone-13-Pro "$R") || PHONE=$(xcrun simctl create "mood $v" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$R")
+            xcrun simctl bootstatus "$PHONE" -b > /dev/null; xcrun simctl ui "$PHONE" appearance light
+            (n=0; while true; do n=$((n+1)); xcrun simctl io "$PHONE" screenshot --type=jpeg "shots/$v-$(printf %03d $n).jpg" 2> /dev/null; sleep 1.5; done) & LOOP=$!
+            xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration ${{ matrix.build }} -destination "id=$PHONE" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- \
+              -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > "shots/$v.log" 2>&1 || true
+            kill $LOOP; grep -E "WALK|error:|Executed" "shots/$v.log" | tail -20; xcrun simctl shutdown "$PHONE"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "moods-${{ matrix.build }}", path: shots }
+        with: { name: "walk-${{ matrix.build }}", path: shots }

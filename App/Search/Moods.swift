@@ -25,6 +25,7 @@ final class Moods {
 
     static func built(_ streams: Streams) -> Moods {
         let youtube = YouTubeSound(send: Downloads.youTube), folder = URL.cachesDirectory.appending(path: "Moods")
+        if UserDefaults.standard.bool(forKey: "moodFresh") { try? FileManager.default.removeItem(at: folder) }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return Moods(book: MoodBook(folder: folder, grids: { try await youtube.moods() }, page: { try await youtube.mood($0) }), streams: streams)
     }
@@ -69,7 +70,7 @@ struct MoodGrid: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                section("Moods & moments", moods.grids.moods)
+                section("Moods \(MoodTry.how) \(moods.covers.count)", moods.grids.moods)
                 section("Genres", moods.grids.genres)
             }
             .padding(.horizontal, 20)
@@ -111,7 +112,7 @@ struct MoodCard: View {
             ZStack(alignment: .leading) {
                 LinearGradient(colors: [Color(tile.tint).opacity(0.55), Color(tile.tint).opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .background(Color(palette.elevated))
-                if !covers.isEmpty, MoodTry.how != "C" { fan(fades: runsOn || lines == 2).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 2) }
+                if !covers.isEmpty, MoodTry.how != "C" { fan(fades: runsOn || lines == 2).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 2).transition(MoodTry.how == "D" ? .identity : .opacity) }
                 Text(tile.title)
                     .font(.custom(Self.face, size: Self.size, relativeTo: .headline))
                     .foregroundStyle(Color(palette.text))
