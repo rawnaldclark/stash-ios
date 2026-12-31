@@ -69,8 +69,8 @@ final class RealTests: XCTestCase {
         step("Opens on Home") {
             _ = try find(app.buttons, "label == 'Home'", within: 30)
             _ = try find(app.buttons, "label BEGINSWITH 'Offline. '")
-            if app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Community'")).firstMatch.exists { throw Missing(what: "Community shows, which this version doesn't have yet") }
-            return "Offline at first, no Community"
+            if app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Community'")).firstMatch.exists { throw Missing(what: "Home speaks of Community before a song was played") }
+            return "Offline at first, and nothing about Community yet"
         }
         step("Goes Online") {
             try tap(app.buttons, "label BEGINSWITH 'Offline. '")
@@ -108,6 +108,21 @@ final class RealTests: XCTestCase {
             while (pause.value as? String) == "Loading", Date() < end { Thread.sleep(forTimeInterval: 0.5) }
             guard (pause.value as? String) != "Loading" else { throw Missing(what: "still loading after 40 s") }
             return String(format: "the button changed after %.0f s, sound after %.0f s", after, Date().timeIntervalSince(start))
+        }
+        step("Home asks about Community, once a song was played") {
+            // Home was there before the song, behind the tab that is open: it has to notice that it is in front again.
+            defer { try? tab("Search") }
+            try tab("Home")
+            let ask = app.buttons.matching(NSPredicate(format: "label == 'Not now'")).firstMatch
+            // On a small iPhone it can begin below the edge, where the list hasn't made it yet.
+            for _ in 0..<4 where !(ask.waitForExistence(timeout: 4) && ask.isHittable) { app.swipeUp(velocity: .slow) }
+            guard ask.exists else { throw Missing(what: "no card about it") }
+            guard app.buttons["Turn on"].exists else { throw Missing(what: "no way to turn it on") }
+            // Its other button would ask Stash's own server, which this walk leaves alone.
+            ask.tap()
+            Thread.sleep(forTimeInterval: 2)
+            guard !ask.exists else { throw Missing(what: "it stays after Not now") }
+            return "the card came, and went with Not now"
         }
         step("The player") {
             // The small player: the song's name, above the tabs.
