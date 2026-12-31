@@ -47,7 +47,7 @@ struct MixPage: View {
                 Spacer()
                 Menu {
                     MixActions(mix: now, edit: { isEditing = true }, deleted: { dismiss() })
-                    if !tracks.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
+                    if Included.shareMix, !tracks.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
                     if !tracks.isEmpty { SaveAsText(text: $text) { tracks } }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())

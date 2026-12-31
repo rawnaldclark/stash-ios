@@ -50,7 +50,8 @@ struct SettingsPage: View {
 
     /// The settings that the words fit, each on its page. A page that this build doesn't have has none.
     @ViewBuilder private var found: some View {
-        let hidden = Set((stations.isPossible ? [] : ["Autoplay radio", "Start radio right away", "Radio reach"]) + (mixes.isPossible ? [] : ["Stash Mixes"]) + (scrobbling.hasLastFm ? [] : ["Last.fm"]))
+        let hidden = Set((stations.isPossible ? [] : ["Autoplay radio", "Start radio right away", "Radio reach"]) + (mixes.isPossible ? [] : ["Stash Mixes"]) + (scrobbling.hasLastFm ? [] : ["Last.fm"])
+                         + (Included.likesElsewhere ? [] : ["Like on Spotify too", "Like on YouTube Music too"]))
         let pages = Set(FoundSetting.Page.allCases.filter { $0 != .audio || downloads.source != nil }), all = FoundSetting.search(query, on: pages).filter { !hidden.contains($0.title) }
         if all.isEmpty {
             Text(verbatim: "No settings found for \"\(query)\"").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -249,7 +250,7 @@ struct AccountsPage: View {
             }
             .padding(16)
             if service == .youtubeMusic, case .connected = accounts.state(service) { profileRow }
-            if case .connected = accounts.state(service) { HeartsRow(service: service) }
+            if Included.likesElsewhere, case .connected = accounts.state(service) { HeartsRow(service: service) }
         }
         .glassCard()
     }

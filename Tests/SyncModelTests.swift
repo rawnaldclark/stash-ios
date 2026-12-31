@@ -1,3 +1,4 @@
+import BackgroundTasks
 import StashKit
 import UIKit
 import XCTest
@@ -390,10 +391,10 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(m.picked.map(\.count), [1, 1])
     }
 
-    func testTheBackgroundTaskHasTheNameThisCopyPermits() {
+    func testTheBackgroundTaskHasTheNameThisCopyPermits() async {
         XCTAssertEqual(AutoSync.id, "app.stashfm.ios.sync")
         XCTAssertEqual(AutoSync.name(in: ["BGTaskSchedulerPermittedIdentifiers": ["app.stashfm.ios.AB12CD34EF.sync"]]), "app.stashfm.ios.AB12CD34EF.sync")
-        // The simulator refuses every request: the log says so.
+        // The simulator refuses every request, and the log says so. A real iPhone takes it.
         func refusals() -> Int { Journal.shared.text().components(separatedBy: "iOS won't wake Stash for it: BGTaskSchedulerErrorDomain").count }
         let before = refusals()
         var schedule = SyncSchedule()
@@ -401,7 +402,16 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(refusals(), before, "Auto-sync is off")
         schedule.isOn = true
         AutoSync.plan(schedule)
+        let asked = await BGTaskScheduler.shared.pendingTaskRequests().map(\.identifier)
+        #if targetEnvironment(simulator)
         XCTAssertEqual(refusals(), before + 1)
+        XCTAssertEqual(asked, [])
+        #else
+        XCTAssertEqual(refusals(), before, "iOS refused it")
+        XCTAssertEqual(asked, [AutoSync.id])
+        schedule.isOn = false
+        AutoSync.plan(schedule)
+        #endif
     }
 
     func testStoppingAndARefusedSignIn() async throws {

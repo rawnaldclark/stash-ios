@@ -4,7 +4,7 @@ import StashKit
 import SwiftUI
 
 /// Loudness normalization (Android's LoudnessController with its LoudnessBackfillWorker): every song that has been measured plays as loud as any other.
-/// On at first. Songs are measured one at a time while the phone charges, and a song that plays unmeasured is measured then, for the next time.
+/// Songs are measured one at a time while the phone charges, and a song that plays unmeasured is measured then, for the next time.
 @MainActor @Observable
 final class Evenness {
     var isOn: Bool {
@@ -53,7 +53,7 @@ final class Evenness {
 
     /// Reads the choice again: see `StashApp.openAgain`.
     func read() { isOn = Self.kept(in: defaults) }
-    private static func kept(in defaults: UserDefaults) -> Bool { defaults.object(forKey: "loudness") == nil || defaults.bool(forKey: "loudness") }
+    private static func kept(in defaults: UserDefaults) -> Bool { defaults.object(forKey: "loudness") as? Bool ?? Included.loudnessAtFirst }
 
     private func tell() { player.setLevels(isOn ? { [weak self] in self?.known[$0.id]?.factor ?? 1 } : nil) }
     private func count() async { if let now = try? await book?.counts() { (all, left) = (now.all, now.left) } }
