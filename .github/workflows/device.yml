@@ -94,27 +94,44 @@ jobs:
       - run: xcodegen generate
       - name: The newest Xcode there is
         run: |
-          ls -d /Applications/Xcode*.app
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
-          xcrun simctl list devices available | grep -E '^--|iPhone' | head -20
-      - run: scripts/device_zip.sh StashWalk 1-screens-one-half.zip:WalkTests/testOneHalf 2-screens-the-other-half.zip:WalkTests/testTheOtherHalf
-      - run: scripts/device_zip.sh Stash 3-every-test.zip
+      - run: scripts/device_zip.sh StashWalk 1-checked-screens-one-half.zip:WalkTests/testOneHalf 2-checked-screens-the-other-half.zip:WalkTests/testTheOtherHalf
       # As they are, not in a zip once more: Test Lab takes them the way they are downloaded.
       - uses: actions/upload-artifact@v7
-        with: { archive: false, path: 1-screens-one-half.zip, retention-days: 30, if-no-files-found: error }
+        with: { archive: false, path: 1-checked-screens-one-half.zip, retention-days: 30, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
-        with: { archive: false, path: 2-screens-the-other-half.zip, retention-days: 30, if-no-files-found: error }
-      - uses: actions/upload-artifact@v7
-        with: { archive: false, path: 3-every-test.zip, retention-days: 30, if-no-files-found: error }
-      # The same way of leaving only one half, tried where it can be.
-      - name: Four screens of one half in a simulator
+        with: { archive: false, path: 2-checked-screens-the-other-half.zip, retention-days: 30, if-no-files-found: error }
+
+  # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
+  look:
+    name: The checks, in a simulator
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-intel
+      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+      - run: xcodegen generate
+      - name: The newest Xcode there is
         run: |
-          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
           xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            ARCHS=x86_64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|\*\*' | sort -u
-          RUN=$(ls build/Build/Products/*.xctestrun)
-          python3 scripts/only_tests.py "$RUN" "$RUN" WalkTests/testTheOtherHalf
-          TEST_RUNNER_SHOTS=4 xcodebuild -xctestrun "$RUN" -destination "id=$PHONE" -collect-test-diagnostics never test-without-building > walk.log || failed=1
-          grep -E "error:|Executed|TEST|\*\*|Test Case" walk.log | sort -u | tail -40
+            ARCHS=x86_64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*Walk/|\*\*' | sort -u
+      - name: The checks themselves, and some screens
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[0-9-]*' | sort -V | tail -1)
+          PHONE=$(xcrun simctl create SE com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME")
+          xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          TEST_RUNNER_SHOTS=14 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath walk.xcresult test-without-building > walk.log || failed=1
+          grep -E "error:|Executed|TEST|LOOK|\*\*" walk.log | tail -150
+          echo "what a result holds:"; find walk.xcresult -type f -size +60k -exec sh -c 'echo "$(stat -f %z "$1") $(file -b "$1" | cut -c1-60) $1"' _ {} \; | sort -rn | head -12
+          find walk.xcresult -type f | wc -l; find walk.xcresult -maxdepth 1
           exit ${failed:-0}
