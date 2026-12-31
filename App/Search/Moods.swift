@@ -111,7 +111,7 @@ struct MoodCard: View {
             ZStack(alignment: .leading) {
                 LinearGradient(colors: [Color(tile.tint).opacity(0.55), Color(tile.tint).opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .background(Color(palette.elevated))
-                if !covers.isEmpty { fan(fades: runsOn || lines == 2).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 2) }
+                if !covers.isEmpty, MoodTry.how != "C" { fan(fades: runsOn || lines == 2).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 2) }
                 Text(tile.title)
                     .font(.custom(Self.face, size: Self.size, relativeTo: .headline))
                     .foregroundStyle(Color(palette.text))
@@ -122,6 +122,7 @@ struct MoodCard: View {
                     .padding(.trailing, runsOn ? Self.start : Self.clear)
             }
         }
+        .overlay(alignment: .trailing) { if !covers.isEmpty, MoodTry.how == "C" { fan(fades: false).padding(.trailing, 2) } }
         .frame(height: Self.height)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .contentShape(Rectangle())
@@ -149,11 +150,7 @@ struct MoodCard: View {
             cover(covers[0], 48, -6).offset(x: 28, y: 13)
         }
         .frame(width: 84, height: Self.height)
-        .mask {
-            if fades {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.55), location: 0.42), .init(color: .black, location: 0.7)], startPoint: .leading, endPoint: .trailing)
-            } else { Color.black.padding(-20) }
-        }
+        .modifier(MoodTry(fades: fades))
     }
 
     private func cover(_ url: String, _ side: CGFloat, _ turn: Double) -> some View {
@@ -195,4 +192,16 @@ struct MoodView: View {
 
     /// The row plays from that song.
     private func play(_ songs: [RemoteTrack], _ id: String) { player.play(library.file(songs), from: songs.firstIndex { $0.id == id } ?? 0) }
+}
+
+/// Test only: how the covers are masked, by `-moodTry`.
+struct MoodTry: ViewModifier {
+    static let how = UserDefaults.standard.string(forKey: "moodTry") ?? "now"
+    let fades: Bool
+    private var fade: LinearGradient { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.55), location: 0.42), .init(color: .black, location: 0.7)], startPoint: .leading, endPoint: .trailing) }
+    func body(content: Content) -> some View {
+        if Self.how == "now" {
+            content.mask { if fades { fade } else { Color.black.padding(-20) } }
+        } else if fades { content.mask { fade } } else { content }
+    }
 }
