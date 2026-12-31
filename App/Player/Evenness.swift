@@ -65,7 +65,7 @@ final class Evenness {
         isOn = Self.kept(in: defaults)
         evensStreams = defaults.bool(forKey: "loudnessStreams")
     }
-    private static func kept(in defaults: UserDefaults) -> Bool { defaults.object(forKey: "loudness") as? Bool ?? Included.loudnessAtFirst }
+    private static func kept(in defaults: UserDefaults) -> Bool { defaults.object(forKey: "loudness") == nil ? Included.loudnessAtFirst : defaults.bool(forKey: "loudness") }
 
     private func tell() { player.setLevels(isOn ? { [weak self] in self?.level($0, stated: $1) ?? 1 } : nil) }
     /// What was measured here goes before a service's word.
