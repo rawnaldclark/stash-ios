@@ -402,7 +402,9 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(refusals(), before, "Auto-sync is off")
         schedule.isOn = true
         AutoSync.plan(schedule)
-        let asked = await BGTaskScheduler.shared.pendingTaskRequests().map(\.identifier)
+        let asked: [String] = await withCheckedContinuation { done in
+            BGTaskScheduler.shared.getPendingTaskRequests { @Sendable requests in done.resume(returning: requests.map(\.identifier)) }
+        }
         #if targetEnvironment(simulator)
         XCTAssertEqual(refusals(), before + 1)
         XCTAssertEqual(asked, [])
