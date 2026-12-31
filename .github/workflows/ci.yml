@@ -108,6 +108,7 @@ jobs:
           key: xcodegen-arm
       - run: if [ -d /opt/homebrew/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - name: Build both for the simulator
+        id: both
         run: |
           set -o pipefail
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
@@ -120,7 +121,7 @@ jobs:
       - name: Its sign-ins and settings
         run: bash scripts/kept.sh old "${{ matrix.old.name }}"
       - name: This build over it, and back
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.both.outcome == 'success' }}
         run: bash scripts/over.sh old/build/Build/Products/Debug-iphonesimulator/Stash.app build/Build/Products/Debug-iphonesimulator/Stash.app "${{ matrix.old.name }}"
 
   kit:
