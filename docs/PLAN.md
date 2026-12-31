@@ -148,8 +148,7 @@ The Android app, rebuilt in Swift: the same screens, names and look. Each screen
 Loudness normalization from the start were tried on December 30 and 31 (iPhone 13 Pro, iOS 18.7.1) and are in 0.2.0. The quick check for Stash's Tidal waits for the server. `App/Included.swift` has a line for each: true puts it in.
 The tests and the pictures always run with all of it, and so does a debug build that is started with `-everything YES`.
 
-Later: Stash Bot,
-Sessions, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
+Later: Stash Bot, the Stash account, more accounts and sources, translations, the widget. In lyrics: picking lines to copy, words saved beside the song's file, looking through the whole
 library.
 
 **Before Stash's Tidal asks every phone for a pass:** Android gets one by itself, or through a quick check on a page. The iPhone can only do the second (built): Settings › Audio & Quality offers
