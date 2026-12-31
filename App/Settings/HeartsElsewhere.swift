@@ -134,7 +134,7 @@ struct AsksAboutHearts: ViewModifier {
             Button("Cancel", role: .cancel) {}
             Button("I understand") { hearts.set(service, true) }
         } message: { service in
-            Text(verbatim: "Hearting a song in Stash will also Like it on \(service.name), and removing the heart takes that Like away again, but never a Like that was already there. Only likes you add from now on are mirrored.\n\nThis uses the private endpoint the \(service.name) web player uses, not an official API. It can stop working at any time, and in rare cases unofficial access can get an account flagged.")
+            Text(verbatim: "Hearting a song in Stash will also Like it on \(service.name). Removing the heart takes that Like away again when Stash is sure that you hadn't liked the song there yourself. Otherwise the Like stays. Only likes you add from now on are mirrored.\n\nThis uses the private endpoint the \(service.name) web player uses, not an official API. It can stop working at any time, and in rare cases unofficial access can get an account flagged.")
         }
     }
 }
