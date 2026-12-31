@@ -1,0 +1,48 @@
+# Test only, never merged: every test and every screen on the older iOS versions that Stash says it runs on.
+name: Older iOS
+on: { push: { branches: [claude/ios-older-systems-kuf4to] } }
+permissions: { contents: read }
+concurrency: { group: older, cancel-in-progress: true }
+jobs:
+  older:
+    name: iOS ${{ matrix.ios }}
+    strategy: { fail-fast: false, matrix: { ios: ['18', '17'] } }
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: /opt/homebrew/Cellar/xcodegen, key: xcodegen-arm }
+      - run: if [ -d /opt/homebrew/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+      - run: xcodegen generate
+      - name: The newest Xcode there is, and this iOS
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          xcrun simctl list runtimes | grep iOS
+          if ! xcrun simctl list runtimes available | grep -q "SimRuntime.iOS-${{ matrix.ios }}-"; then
+            xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.ios == '17' && '17.5' || '18.6' }} | tail -2
+          fi
+      - name: Build for the simulator, with the tests
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|\*\*' | sort -u
+      - name: Every test
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-${{ matrix.ios }}-[0-9-]*' | sort -V | tail -1)
+          # The script for the screens takes the first iPhone there is: this one is put in front.
+          PHONE=$(xcrun simctl create "iPhone old" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME"); echo "$RUNTIME"; echo "PHONE=$PHONE" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > tests.log || failed=1
+          grep -E "error:|Executed|TEST|crash|Fatal" tests.log | grep -v ProcessSuspension | tail -80
+          exit ${failed:-0}
+      - name: Every screen opens
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          sed -i '' "s/^PHONE=.*/PHONE=$PHONE/" scripts/screenshots.sh; grep -n '^PHONE=' scripts/screenshots.sh
+          bash scripts/screenshots.sh build/Build/Products/Debug-iphonesimulator/Stash.app shots | tail -30
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with: { name: 'screens on iOS ${{ matrix.ios }}', path: shots }
