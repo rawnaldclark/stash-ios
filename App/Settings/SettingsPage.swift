@@ -8,31 +8,89 @@ struct SettingsPage: View {
     @Environment(Streams.self) private var streams
     @Environment(Mixes.self) private var mixes
     @Environment(Scrobbling.self) private var scrobbling
+    @Environment(ThemeChoice.self) private var theme
+    @Environment(Stations.self) private var stations
     @Environment(\.palette) private var palette
+    @State private var query = UserDefaults.standard.string(forKey: "settingsQuery") ?? ""
+    @FocusState private var isTyping: Bool
     @State private var accountsOpen = UserDefaults.standard.string(forKey: "page") == "accounts"
     @State private var audioOpen = UserDefaults.standard.string(forKey: "page") == "audio"
     @State private var playbackOpen = UserDefaults.standard.string(forKey: "page") == "playback"
     @State private var storageOpen = UserDefaults.standard.string(forKey: "page") == "storage"
+    @State private var appearanceOpen = UserDefaults.standard.string(forKey: "page") == "appearance"
     @State private var aboutOpen = ["about", "diagnostics"].contains(UserDefaults.standard.string(forKey: "page"))
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                row("play.fill", "Playback", streams.isOnline ? "Online" : "Offline") { playbackOpen = true }
-                // Only where there is something to choose: a build without Stash's Tidal downloads from YouTube alone.
-                if downloads.source != nil { row("waveform", "Audio & Quality", downloads.summary) { audioOpen = true } }
-                row("person.fill", "Accounts & Sync", summary) { accountsOpen = true }
-                row("folder.fill", "Library & Storage", mixes.isPossible ? "Stash Mixes, song cache" : "Song cache") { storageOpen = true }
-                row("info.circle.fill", "About & Help", "v\(Diagnostics.version)") { aboutOpen = true }
+                FilterField(query: $query, isTyping: $isTyping, words: "Search settings")
+                if query.contains(where: { !$0.isWhitespace }) { found } else { pages }
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .clearsChrome()
         .navigationDestination(isPresented: $accountsOpen) { AccountsPage() }
         .navigationDestination(isPresented: $audioOpen) { AudioQualityPage() }
         .navigationDestination(isPresented: $playbackOpen) { PlaybackPage() }
         .navigationDestination(isPresented: $storageOpen) { StoragePage() }
+        .navigationDestination(isPresented: $appearanceOpen) { AppearancePage() }
         .navigationDestination(isPresented: $aboutOpen) { AboutPage() }
+    }
+
+    @ViewBuilder private var pages: some View {
+        row("play.fill", "Playback", streams.isOnline ? "Online" : "Offline") { playbackOpen = true }
+        // Only where there is something to choose: a build without Stash's Tidal downloads from YouTube alone.
+        if downloads.source != nil { row("waveform", "Audio & Quality", downloads.summary) { audioOpen = true } }
+        row("person.fill", "Accounts & Sync", summary) { accountsOpen = true }
+        row("folder.fill", "Library & Storage", mixes.isPossible ? "Stash Mixes, song cache" : "Song cache") { storageOpen = true }
+        row("paintpalette.fill", "Appearance", theme.summary) { appearanceOpen = true }
+        row("info.circle.fill", "About & Help", "v\(Diagnostics.version)") { aboutOpen = true }
+    }
+
+    /// The settings that the words fit, each on its page. A page that this build doesn't have has none.
+    @ViewBuilder private var found: some View {
+        let hidden = Set((stations.isPossible ? [] : ["Autoplay radio", "Start radio right away", "Radio reach"]) + (mixes.isPossible ? [] : ["Stash Mixes"]) + (scrobbling.hasLastFm ? [] : ["Last.fm"])
+                         + (Included.likesElsewhere ? [] : ["Like on Spotify too", "Like on YouTube Music too"]))
+        let pages = Set(FoundSetting.Page.allCases.filter { $0 != .audio || downloads.source != nil }), all = FoundSetting.search(query, on: pages).filter { !hidden.contains($0.title) }
+        if all.isEmpty {
+            Text(verbatim: "No settings found for \"\(query)\"").stashFont(.body).foregroundStyle(Color(palette.textSecondary)).frame(maxWidth: .infinity).padding(.vertical, 24)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(all) { setting in
+                    if setting != all.first { SettingsLine() }
+                    Button { open(setting.page) } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: setting.title).stashFont(.body)
+                                Text(verbatim: setting.page.name).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(palette.textTertiary)).accessibilityHidden(true)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(15)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .glassCard()
+        }
+    }
+
+    private func open(_ page: FoundSetting.Page) {
+        isTyping = false
+        query = ""
+        switch page {
+        case .playback: playbackOpen = true
+        case .audio: audioOpen = true
+        case .accounts: accountsOpen = true
+        case .storage: storageOpen = true
+        case .appearance: appearanceOpen = true
+        case .about: aboutOpen = true
+        }
     }
 
     private func row(_ icon: String, _ title: String, _ summary: String, _ open: @escaping () -> Void) -> some View {
@@ -131,7 +189,7 @@ struct AccountsPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task { await accounts.check() }
         .task { await scrobbling.count() }
         .fullScreenCover(item: $signingIn) { service in
@@ -152,6 +210,7 @@ struct AccountsPage: View {
         } message: { service in
             Text("Stash signs out of \(service.name) on this phone and stops syncing it. Songs from \(service.name) still waiting to download are dropped from the queue.\n\nSongs you've already downloaded stay in your library, and you can reconnect any time.")
         }
+        .modifier(AsksAboutHearts())
         .sheet(isPresented: $choosesProfile) {
             ProfileSheet { profile, name in
                 accounts.use(profile, named: name, of: .youtubeMusic)
@@ -191,6 +250,7 @@ struct AccountsPage: View {
             }
             .padding(16)
             if service == .youtubeMusic, case .connected = accounts.state(service) { profileRow }
+            if Included.likesElsewhere, case .connected = accounts.state(service) { HeartsRow(service: service) }
         }
         .glassCard()
     }

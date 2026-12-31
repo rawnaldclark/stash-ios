@@ -82,6 +82,8 @@ final class PlaybackTests: XCTestCase {
 
     func testPauseSeekAndSkip() async throws {
         await library.add(try ["tagged.flac", "tagged.mp3"].map(fixture))
+        // The clock is looked at four times a second, and a real iPhone's sound begins a little later: half of these two seconds is soon heard.
+        player = Player(library: library, rule: Listen.Rule(least: 1.8))
         player.play([try song("Flac Song"), try song("MP3 Song")])
         try await wait(for: "sound") { player.position > 0.2 }
         player.pause()
@@ -98,6 +100,11 @@ final class PlaybackTests: XCTestCase {
         XCTAssertTrue(player.isPlaying)
         player.previous()
         XCTAssertEqual(player.current?.title, "Flac Song")
+        player.next()
+        player.songBefore()
+        XCTAssertEqual(player.current?.title, "Flac Song")
+        player.songBefore()
+        XCTAssertEqual(player.current?.title, "Flac Song", "there is none before it")
         XCTAssertEqual(try song("Flac Song").playCount, 0, "a skipped song isn't a play")
         XCTAssertEqual(try plays(), [])
     }

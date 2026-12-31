@@ -120,6 +120,7 @@ final class ReportTests: XCTestCase {
             (#"{"accessToken":"BQDx.y","clientId":"1"}"#, #"{"accessToken=[REDACTED],"clientId":"1"}"#),
             ("write to a.b+c@example.co.uk now", "write to [REDACTED_EMAIL] now"),
             ("https://tidal.example.com/v1/aB3dEfGh1jKlMn0pQr/search", "https://tidal.example.com/v1/[REDACTED]/search"),
+            ("https://tidal.example.com/v1/aB3dEfGh1jKlMn0pQr.sT-4_v/search", "https://tidal.example.com/v1/[REDACTED]/search"),
             ("GET music.youtube.com/youtubei/v1/browse 200", "GET music.youtube.com/youtubei/v1/browse 200"),
             ("NSErrorFailingURLKey=https://lgf.audio.example.com/x/0.mp4?token=1~2&sig=3, code", "NSErrorFailingURLKey=https://lgf.audio.example.com/x/0.mp4?[REDACTED] code"),
         ]

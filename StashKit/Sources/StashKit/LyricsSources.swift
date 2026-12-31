@@ -12,6 +12,7 @@ struct WordsWanted: Equatable, Sendable {
     var video: String?
 
     init(_ track: Track) {
+        let track = track.lookedUp
         title = track.title; artist = track.artist; album = track.album
         seconds = track.durationMs > 0 ? track.durationMs / 1000 : nil
         video = track.stream.flatMap { $0.service == "youtubeMusic" ? $0.ref : nil }

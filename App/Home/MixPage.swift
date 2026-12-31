@@ -31,9 +31,12 @@ struct MixPage: View {
     @Environment(Mixes.self) private var mixes
     @Environment(Player.self) private var player
     @Environment(Streams.self) private var streams
+    @Environment(Sharing.self) private var sharing
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var isEditing = false
+    @State private var text: TextFile?
+    @State private var selection = Picking()
 
     var body: some View {
         let now = mixes.all.first { $0.id == mix.id } ?? mix, tracks = mixes.tracks(of: now), isOnline = streams.isOnline
@@ -42,7 +45,11 @@ struct MixPage: View {
             HStack {
                 IconButton("chevron.left", "Back", size: 19) { dismiss() }
                 Spacer()
-                Menu { MixActions(mix: now, edit: { isEditing = true }, deleted: { dismiss() }) } label: {
+                Menu {
+                    MixActions(mix: now, edit: { isEditing = true }, deleted: { dismiss() })
+                    if Included.shareMix, !tracks.isEmpty { Button("Share mix", systemImage: "square.and.arrow.up") { sharing.opening = .init(now) } }
+                    if !tracks.isEmpty { SaveAsText(text: $text) { tracks } }
+                } label: {
                     Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium)).frame(width: 48, height: 48).contentShape(Rectangle())
                 }
                 .accessibilityLabel("More options")
@@ -57,15 +64,17 @@ struct MixPage: View {
                 }
                 ForEach(tracks) { track in
                     if isOnline || track.stream == nil {
-                        SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0) }
+                        SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0, as: .mix(now)) }
                     } else { WaitingRow(title: track.title, artist: track.artist, art: track.stream?.artURL).songRow() }
                 }
             }
             .stashList()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .picks(here, with: selection, canDelete: false)
+        .stashPage()
         .fullScreenCover(isPresented: $isEditing) { MixBuilder(mix: now).stashTheme() }
+        .savesText($text, as: now.name)
     }
 
     private func header(_ now: Mix, _ here: [Track]) -> some View {
@@ -73,7 +82,7 @@ struct MixPage: View {
             SongCover(track: mixes.cover(of: now), side: 200, corner: 12)
             Text(now.name).stashFont(.headline).multilineTextAlignment(.center).padding(.top, 10).accessibilityAddTraits(.isHeader)
             Text(now.isDaily && !streams.isOnline ? "Go Online for today's finds" : now.isDaily ? "Updated daily · \(now.line)" : now.line).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            if !here.isEmpty { PlayButtons(tracks: here) }
+            if !here.isEmpty { PlayButtons(tracks: here, list: .mix(now)) }
         }
         .frame(maxWidth: .infinity)
     }

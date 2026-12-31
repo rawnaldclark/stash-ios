@@ -27,6 +27,7 @@ final class Scrobbling {
     /// How many plays wait to be sent.
     private(set) var waitingForLastFm = 0
     private(set) var waitingForListenBrainz = 0
+    private(set) var weekly = Weekly.unread
     /// "Send now" is under way.
     private(set) var isSendingToLastFm = false
     private(set) var isSendingToListenBrainz = false
@@ -51,6 +52,10 @@ final class Scrobbling {
     let hasLastFm: Bool
     /// The listener's name on Last.fm.
     var user: String? { session?.name }
+    /// The listener's sign-in there while they are connected, for the recaps of their page.
+    var lastFmAccount: LastFm.Session? { if case .connected = lastFm { session } else { nil } }
+    /// Told when the account has gone.
+    @ObservationIgnored var onLastFmGone: () -> Void = {}
 
     @ObservationIgnored private let tools: Tools
     @ObservationIgnored private let api: LastFm?
@@ -72,6 +77,13 @@ final class Scrobbling {
         lovesToo = defaults.bool(forKey: "lastFmLoves")
         showsNow = defaults.object(forKey: "listenBrainzNow") as? Bool ?? true
         open()
+    }
+
+    /// Reads the choices again: see `StashApp.readSettings`.
+    func read() {
+        firstArtistOnly = defaults.bool(forKey: "lastFmFirstArtist")
+        lovesToo = defaults.bool(forKey: "lastFmLoves")
+        showsNow = defaults.object(forKey: "listenBrainzNow") as? Bool ?? true
     }
 
     static func built(_ library: Library) -> Scrobbling {
@@ -229,6 +241,7 @@ final class Scrobbling {
     func disconnectLastFm() {
         guard (try? store.remove("lastFm")) != nil else { return }
         (session, lastFm, said) = (nil, .signedOut, nil)
+        onLastFmGone()
         Journal.shared.note("accounts", "Last.fm disconnected")
     }
 
@@ -236,10 +249,24 @@ final class Scrobbling {
     private func turnedAway(_ old: LastFm.Session) {
         guard session == old, (try? store.remove("lastFm")) != nil else { return }
         (session, lastFm) = (nil, .failed("Last.fm no longer accepts Stash's sign-in. Connect again to send your plays."))
+        onLastFmGone()
         Journal.shared.note("accounts", "Last.fm: the sign-in no longer works")
     }
 
     // MARK: ListenBrainz
+
+    /// What ListenBrainz's card shows of the playlists that ListenBrainz makes for this listener.
+    enum Weekly: Equatable { case unread, reading, unavailable, some([WeeklyPlaylist]) }
+    var listenBrainzToken: String? { account?.token }
+
+    func readWeekly() async {
+        guard let account, weekly != .reading else { return }
+        weekly = .reading
+        let found = await ListenBrainz(send: tools.send).weekly(account.token)
+        // Another account, or none, by now.
+        guard account == self.account else { return weekly = .unread }
+        weekly = Task.isCancelled ? .unread : found.map { .some($0) } ?? .unavailable
+    }
 
     func connectListenBrainz(_ token: String) async {
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -264,7 +291,7 @@ final class Scrobbling {
 
     func disconnectListenBrainz() {
         guard (try? store.remove("listenBrainz")) != nil else { return }
-        (account, listenBrainz, waitingForListenBrainz) = (nil, .signedOut, 0)
+        (account, listenBrainz, waitingForListenBrainz, weekly) = (nil, .signedOut, 0, .unread)
         Journal.shared.note("accounts", "ListenBrainz disconnected")
     }
 }

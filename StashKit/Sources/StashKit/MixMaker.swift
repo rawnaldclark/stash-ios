@@ -17,6 +17,8 @@ public actor MixMaker {
     /// The mixes being made: a second request for one joins it.
     private var working: [Int64: Task<Void, Never>] = [:]
     private var all: Task<Void, Never>?
+    /// Whether covers for playlists are being looked up, and whether more were asked for since.
+    private var isCovering = false, wantsCovers = false
 
     /// So many new songs a mix takes in a day.
     static let aDay = 40
@@ -128,9 +130,10 @@ public actor MixMaker {
         try Task.checkCancellation()
         // What the listener has isn't new, and what they keep skipping isn't wanted.
         let have = Set(try store.owned(streaming: await isOnline()).map(\.key)), banned = try store.skipped(since: now().addingTimeInterval(-90 * 86_400), early: true).filter { $0.value >= 3 }
+        let blocks = try store.blocks()
         let new = finds.filter { f in
             let key = SongWords.key(f.artist, f.title)
-            return !have.contains(key) && banned[key] == nil
+            return !have.contains(key) && banned[key] == nil && !blocks.has(f.artist, f.title)
         }
         if try store.add(new, to: mix.id, aDay: Self.aDay, at: now()) > 0 { try await arrange(mix, chance) }
     }
@@ -291,9 +294,24 @@ public actor MixMaker {
     // MARK: Covers and tags
 
     /// Last.fm names a song and nothing more: its cover and its length are asked for next.
-    private func lookUpCovers() async throws {
+    private func lookUpCovers() async throws { try await lookUp(store.findsWithoutCover(at: now()), changed) }
+
+    /// The same for the songs in playlists that came without one. [shown] is told as they come in.
+    public func coverPlaylists(_ shown: @escaping @Sendable () async -> Void) async {
+        wantsCovers = true
+        guard !isCovering else { return }
+        isCovering = true
+        defer { isCovering = false }
+        while wantsCovers {
+            wantsCovers = false
+            guard await isOnline() else { return }
+            do { try await lookUp(store.playlistSongsWithoutCover(at: now()), shown) } catch { Journal.shared.note("mixes", "covers couldn't be looked up: \(Journal.words(error))") }
+        }
+    }
+
+    private func lookUp(_ songs: [(id: Int64, artist: String, title: String)], _ changed: @Sendable () async -> Void) async throws {
         var misses = 0, isNew = 0
-        for song in try store.findsWithoutCover(at: now()) {
+        for song in songs {
             do {
                 let about = try await lastFm.about(LastFm.Song(song.artist, song.title), .now)
                 try store.setAbout(song.id, art: about.art, durationMs: about.durationMs, at: now())

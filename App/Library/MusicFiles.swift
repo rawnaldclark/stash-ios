@@ -1,6 +1,8 @@
 import AVFoundation
 import CryptoKit
+import ImageIO
 import StashKit
+import UIKit
 
 /// A song's sound as it came in: files in the temporary folder, which the one who downloaded them removes.
 enum Came: Sendable {
@@ -46,6 +48,32 @@ struct MusicFiles: Sendable {
     func cover(_ name: String) -> URL { root.appending(path: "Covers").appending(path: name) }
     func musicHere() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Music").path(percentEncoded: false))) }
 
+    /// How many bytes each file has. Off the main thread: a library can have thousands.
+    func sizes() async -> [String: Int] {
+        await Task.detached(priority: .userInitiated) {
+            let files = (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Music"), includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return Dictionary(files.map { ($0.lastPathComponent, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }, uniquingKeysWith: { a, _ in a })
+        }.value
+    }
+
+    /// The samples a second of lossless files, by name. A file never changes, so [known] ones aren't read again; one that can't be read isn't in it.
+    func rates(of names: [String], known: [String: Int]) async -> [String: Int] {
+        let new = names.filter { known[$0] == nil }
+        if new.isEmpty { return known }
+        return await Task.detached(priority: .userInitiated) {
+            var rates = known
+            for name in new { if let rate = Self.rate(of: music(name)) { rates[name] = rate } }
+            return rates
+        }.value
+    }
+    private static func rate(of file: URL) -> Int? {
+        if let handle = try? FileHandle(forReadingFrom: file) {
+            defer { try? handle.close() }
+            if let head = try? handle.read(upToCount: SoundRate.bytes), let rate = SoundRate.flac(head) { return rate }
+        }
+        return (try? AVAudioFile(forReading: file)).map { Int($0.fileFormat.sampleRate) }
+    }
+
     /// Downloaded songs would fill the listener's iCloud, or their computer, and can come in again. New ones are marked as they come in
     /// (`keep`); this is for those from before.
     func leaveOutOfBackup(_ names: Set<String>) {
@@ -60,6 +88,18 @@ struct MusicFiles: Sendable {
     }
 
     func deleteMusic(_ name: String) { try? FileManager.default.removeItem(at: music(name)) }
+    /// A picture of the listener's own among the covers, for a playlist or a song: cut to a square of [side], in a file of its own so that nothing shows an old one. Nil when it is no picture.
+    func keepPicture(_ data: Data, for id: Int64, side: Int = 512, as kind: String = "playlist") -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let whole = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary) else { return nil }
+        let cutout = min(whole.width, whole.height), square = CGSize(width: side, height: side), format = UIGraphicsImageRendererFormat()
+        guard let cut = whole.cropping(to: CGRect(x: (whole.width - cutout) / 2, y: (whole.height - cutout) / 2, width: cutout, height: cutout)) else { return nil }
+        (format.scale, format.opaque) = (1, true)
+        let jpeg = UIGraphicsImageRenderer(size: square, format: format).jpegData(withCompressionQuality: 0.85) { _ in UIImage(cgImage: cut).draw(in: CGRect(origin: .zero, size: square)) }
+        let name = "\(kind)-\(abs(id))-\(UUID().uuidString).jpg"
+        do { try jpeg.write(to: cover(name), options: .atomic) } catch { return nil }
+        return name
+    }
     func deleteCover(_ name: String) { try? FileManager.default.removeItem(at: cover(name)) }
 
     /// Copies [url] in and reads its tags. Throws, leaving nothing behind, when the player couldn't play it.

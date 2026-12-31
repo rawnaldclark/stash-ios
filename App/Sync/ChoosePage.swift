@@ -39,7 +39,7 @@ struct ChoosePage: View {
         }
         .background(alignment: .top) { AmbientBackdrop(arts: all.compactMap(\.artURL), height: 400) }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
     }
 
@@ -99,6 +99,8 @@ struct ChoosePage: View {
                 pill("Playlists \(all.filter { $0.kind == .playlist }.count)", .playlist)
                 pill("Mixes \(all.filter { $0.kind == .mix }.count)", .mix)
                 if all.contains(where: { $0.kind == .liked }) { pill("Liked", .liked) }
+                let albums = all.filter { $0.kind == .album }.count
+                if albums > 0 { pill("Albums \(albums)", .album) }
             }
             .padding(.horizontal, 20)
         }
@@ -141,17 +143,22 @@ struct ChoosePage: View {
 /// A playlist in a list: its cover, its name, how many songs.
 struct PlaylistText: View {
     let playlist: Playlist
+    /// In the Library: whether it is pinned to the top there.
+    var showsPin = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 14) {
-            RemoteCover(url: playlist.artURL, size: 56).frame(width: 56, height: 56)
+            PlaylistCover(playlist: playlist, side: 56)
             VStack(alignment: .leading, spacing: 2) {
                 Text(playlist.name).font(.custom("Inter-SemiBold", size: 16, relativeTo: .body))
                 Text(playlist.keptLine).stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary))
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if showsPin, playlist.isPinned {
+                Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Color(palette.textSecondary)).accessibilityLabel("Pinned")
+            }
         }
         .contentShape(Rectangle())
     }
@@ -208,71 +215,6 @@ struct SaveCircle: View {
         .accessibilityLabel("Save \(name)")
         .accessibilityValue(isOn ? "Saved" : "Not saved")
         .accessibilityAddTraits(.isToggle)
-    }
-}
-
-/// A playlist's songs. Those whose file is here play. The rest stream while Stash is Online; Offline they wait, dimmed, for their download.
-struct PlaylistPage: View {
-    let playlist: Playlist
-    @Environment(SyncModel.self) private var sync
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @Environment(Streams.self) private var streams
-    @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
-    /// Nil until they've been read from the library.
-    @State private var songs: [SyncedSong]?
-
-    private var now: Playlist { sync.playlists.first { $0.id == playlist.id } ?? playlist }
-
-    var body: some View {
-        let now = now
-        let tracks = Dictionary(library.songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), isOnline = streams.isOnline
-        let rows: [(SyncedSong, Track?)] = (songs ?? []).map { song in (song, song.trackID.flatMap { tracks[$0] } ?? (isOnline ? tracks[-song.id] ?? Track(streaming: song) : nil)) }
-        let here = rows.compactMap(\.1)
-        VStack(spacing: 0) {
-            HStack {
-                IconButton("chevron.left", "Back", size: 19) { dismiss() }
-                Spacer()
-                SaveCircle(isOn: now.isOn, name: now.name) { Task { await sync.pick([now.id], !now.isOn) } }
-            }
-            .padding(.horizontal, 8)
-            List {
-                header(now, here).songRow()
-                if songs != nil {
-                    if rows.isEmpty { waiting(now).songRow() }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        if let track = row.1 {
-                            SongRow(track: track) { player.play(here, from: here.firstIndex { $0.id == track.id } ?? 0) }
-                        } else { WaitingRow(title: row.0.song.title, artist: row.0.song.artists.joined(separator: ", "), art: row.0.song.artURL).songRow() }
-                    }
-                }
-            }
-            .stashList()
-        }
-        .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .task(id: now) {
-            songs = await sync.songs(in: now.id)
-            if isOnline, now.syncedAt == nil { await sync.read(now) }
-        }
-    }
-
-    private func header(_ now: Playlist, _ here: [Track]) -> some View {
-        VStack(spacing: 6) {
-            RemoteCover(url: now.artURL, corner: 12, size: 200).frame(width: 200, height: 200)
-            Text(now.name).stashFont(.headline).multilineTextAlignment(.center).padding(.top, 10).accessibilityAddTraits(.isHeader)
-            Text(now.keptLine).stashFont(.body).foregroundStyle(Color(palette.textSecondary))
-            if !here.isEmpty { PlayButtons(tracks: here) }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func waiting(_ now: Playlist) -> some View {
-        let text = if now.syncedAt != nil { "This playlist is empty." } else if now.isOn || streams.isOnline { "Its songs show up here once they've been read." } else {
-            "Tap the arrow to keep this playlist on your phone."
-        }
-        return Text(text).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.center).padding(.top, 12).frame(maxWidth: .infinity)
     }
 }
 

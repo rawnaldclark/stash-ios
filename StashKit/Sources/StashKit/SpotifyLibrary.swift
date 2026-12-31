@@ -73,6 +73,7 @@ extension SpotifyClient {
     public func tracks(of playlist: String) async throws -> Remote<RemoteTrack> { try await tracks(of: playlist, from: nil) { _ in } }
 
     public func tracks(of playlist: String, from place: ReadPlace?, keep: KeepPlace) async throws -> Remote<RemoteTrack> {
+        if playlist.hasPrefix(Self.albumRef) { return try await tracks(ofAlbum: String(playlist.dropFirst(Self.albumRef.count))) }
         let read = try await walk(size: 100, from: place, keep: keep) { offset, size in
             let v: [String: Any] = ["uri": "spotify:playlist:\(playlist)", "offset": offset, "limit": size, "enableWatchFeedEntrypoint": false]
             return Self.playlistPage(try await self.query(.fetchPlaylist, variables: Self.variables(v)), isFirst: offset == 0)
@@ -160,7 +161,7 @@ extension SpotifyClient {
 
     /// Reads pages until one isn't full. When the first fails there is nothing to return, so it throws; a later one leaves the
     /// result incomplete.
-    private func walk<Item>(size: Int, firstMustWork: Bool = true, _ page: (Int, Int) async throws -> Page<Item>?) async throws -> Remote<Item> {
+    func walk<Item>(size: Int, firstMustWork: Bool = true, _ page: (Int, Int) async throws -> Page<Item>?) async throws -> Remote<Item> {
         var result = Remote<Item>([], isComplete: true), offset = 0, raw = 0, total: Int?, isUnsure = false
         while true {
             do {
@@ -208,7 +209,7 @@ extension SpotifyClient {
 
     enum LibraryRow: Equatable, Sendable { case playlist(RemotePlaylist), folder(String) }
 
-    private static func hasErrors(_ json: JSON) -> Bool {
+    static func hasErrors(_ json: JSON) -> Bool {
         switch json["errors"] {
         case nil, .null?, .array([])?: false
         default: true
@@ -240,7 +241,7 @@ extension SpotifyClient {
                               count: Int(data["content"]?["totalCount"]?.number ?? 0), revision: data["revisionId"]?.text, isMix: isMix)
     }
 
-    private static func largest(_ sources: JSON?) -> String? {
+    static func largest(_ sources: JSON?) -> String? {
         var best: (url: String, width: Double)?
         for s in sources?.array ?? [] {
             guard let url = s["url"]?.text else { continue }
@@ -302,7 +303,7 @@ extension SpotifyClient {
         if isMissing || ["GenericError", "RestrictedContent"].contains(type) { page.isUnsure = true } else { page.isDamaged = true }
     }
 
-    private static func track(_ data: JSON?, uri: String?) -> RemoteTrack? {
+    static func track(_ data: JSON?, uri: String?) -> RemoteTrack? {
         guard let data, let uri, uri.hasPrefix("spotify:track:") else { return nil }
         // A song Spotify no longer has can still come with its address: without this it would be filed as "Unknown".
         if let type = data["__typename"]?.text, type != "Track" { return nil }

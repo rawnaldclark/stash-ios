@@ -56,8 +56,14 @@ public struct MixForm: Codable, Hashable, Sendable {
 
     /// Names what was picked, in any order, for the chance of the day.
     var key: String {
-        (genres.sorted() + moods.map { "~" + $0.rawValue }.sorted() + (years.map { ["\($0.lowerBound)-\($0.upperBound)"] } ?? []) + seeds.map { "=" + SongWords.key($0.artist, $0.title) }.sorted())
-            .joined(separator: "+") + (isBlend ? "/blend" : "")
+        // Step by step: in one line this takes the compiler twenty seconds.
+        var parts: [String] = genres.sorted()
+        let felt: [String] = moods.map { "~" + $0.rawValue }
+        parts += felt.sorted()
+        if let years { parts.append("\(years.lowerBound)-\(years.upperBound)") }
+        let like: [String] = seeds.map { "=" + SongWords.key($0.artist, $0.title) }
+        parts += like.sorted()
+        return parts.joined(separator: "+") + (isBlend ? "/blend" : "")
     }
 
     func only(_ genre: String) -> MixForm {

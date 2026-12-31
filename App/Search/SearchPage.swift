@@ -7,19 +7,21 @@ struct SearchPage: View {
     @Environment(Search.self) private var search
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
+    @Environment(Moods.self) private var moods
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @FocusState private var typing: Bool
     @State private var opened: Place?
 
-    /// A page under the search: an album's, or an artist's.
+    /// A page under the search: an album's, an artist's, or a mood's.
     enum Place: Hashable {
-        case album(FoundAlbum), artist(FoundArtist)
+        case album(FoundAlbum), artist(FoundArtist), mood(MoodTile)
 
         @ViewBuilder var page: some View {
             switch self {
             case .album(let a): AlbumView(album: a)
             case .artist(let a): ArtistView(artist: a)
+            case .mood(let m): MoodView(tile: m)
             }
         }
     }
@@ -29,7 +31,9 @@ struct SearchPage: View {
             Text("Search").stashFont(.headline).accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
             field(Binding(get: { search.query }, set: { search.typed($0) }))
             switch search.status {
-            case .idle: if search.recents.isEmpty { prompt } else { recents }
+            case .idle:
+                // Moods and genres, until the listener is about to type.
+                if moods.isShown, !typing { MoodGrid { opened = .mood($0) } } else if search.recents.isEmpty { prompt } else { recents }
             case .loading: ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity).clearsChrome().accessibilityLabel("Searching")
             case .empty: say("magnifyingglass", "No results found", "Try a different search term")
             case .failed(let why):
@@ -49,15 +53,22 @@ struct SearchPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationDestination(item: $opened) { $0.page }
         .task { open(Self.firstPlace) }
+        .task(id: streams.isOnline && moods.isOn) { await moods.look() }
     }
 
     /// `-search 'words'` searches at once, `-album YES` and `-artist YES` open the first of each, `-pick YES` wants the first three songs and
-    /// `-pick 8` the first eight: the screenshots in CI use them.
+    /// `-pick 8` the first eight, `-mood 'Rock'` opens that tile's page: the screenshots in CI use them.
     private static var firstPlace: String? { ["album", "artist"].first { UserDefaults.standard.bool(forKey: $0) } }
 
     private func open(_ kind: String?) {
         if let words = UserDefaults.standard.string(forKey: "search"), search.query.isEmpty { search.again(words) }
         let picks = UserDefaults.standard.string(forKey: "pick").map { Int($0) ?? 3 } ?? 0
+        if let name = UserDefaults.standard.string(forKey: "mood") {
+            Task {
+                await moods.look()
+                if let tile = (moods.grids.moods + moods.grids.genres).first(where: { $0.title == name }) { opened = .mood(tile) }
+            }
+        }
         guard kind != nil || picks > 0 else { return }
         Task {
             await search.settle()
@@ -83,6 +94,13 @@ struct SearchPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear")
+            } else if typing, moods.isShown {
+                // An iPhone has no Back that puts the keyboard away.
+                Button { typing = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.textTertiary)).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to moods and genres")
             }
         }
         .padding(.leading, 14)
@@ -240,15 +258,16 @@ struct ArtistCard: View {
 /// Android's AlbumSquareCard.
 struct AlbumCard: View {
     let album: FoundAlbum
+    var side: CGFloat = 140
     @Environment(\.palette) private var palette
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            RemoteCover(url: album.cover, corner: 10, size: 140).frame(width: 140, height: 140)
+            RemoteCover(url: album.cover, corner: 10, size: side).frame(width: side, height: side)
             Text(album.title).stashFont(.body).lineLimit(1)
             Text([album.artist, album.year ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                 .stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).lineLimit(1)
         }
-        .frame(width: 140, alignment: .leading)
+        .frame(width: side, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -296,6 +315,8 @@ struct FoundSongRow: View {
     var number: Int?
     /// The songs it is one of, which play on after it: an album's, or an artist's.
     var among: [RemoteTrack] = []
+    /// What it is played from.
+    var list = PlayedFrom.search
     @Environment(Downloads.self) private var downloads
     @Environment(Streams.self) private var streams
     @Environment(Library.self) private var library
@@ -339,12 +360,7 @@ struct FoundSongRow: View {
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 4))
         .listRowBackground(isCurrent ? album.ink.opacity(0.06) : Color.clear)
         .listRowSeparator(.hidden)
-        .contextMenu {
-            if track != nil || streams.isOnline {
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
-                Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
-            }
-        }
+        .contextMenu { FoundSongMenu(song: song, plays: track != nil || streams.isOnline) }
     }
 
     /// On an album every row has the album's name: there the artists are enough.
@@ -355,8 +371,8 @@ struct FoundSongRow: View {
     private func tapped() {
         if streams.isOnline {
             let songs = among.isEmpty ? [song] : among
-            player.play(library.file(songs), from: songs.firstIndex { $0.id == song.id } ?? 0)
-        } else if let track { player.play([track]) } else if standing == nil || isFailed { downloads.pick([song]) }
+            player.play(library.file(songs), from: songs.firstIndex { $0.id == song.id } ?? 0, as: list)
+        } else if let track { player.play([track], as: list) } else if standing == nil || isFailed { downloads.pick([song]) }
     }
 
     private var isFailed: Bool { if case .failed = standing { true } else { false } }
@@ -374,6 +390,25 @@ struct FoundSongRow: View {
         case nil:
             IconButton("arrow.down.circle", "Download \(song.title)", size: 20) { downloads.pick([song]) }.foregroundStyle(Color(palette.textSecondary))
         }
+    }
+}
+
+/// What can be done with a song that YouTube Music lists.
+struct FoundSongMenu: View {
+    let song: RemoteTrack
+    let plays: Bool
+    @Environment(SyncModel.self) private var sync
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        if plays {
+            Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { if let now = library.file([song]).first { player.playNext(now) } }
+            Button("Add to queue", systemImage: "text.append") { if let now = library.file([song]).first { player.addToQueue(now) } }
+        }
+        StartRadioButton { .song(song) }
+        SaveButton { sync.saving = Saving(library.file([song]).first) }
+        PageButtons(song: PageSong(song)) { library.file([song]).first }
     }
 }
 

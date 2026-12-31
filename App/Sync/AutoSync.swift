@@ -10,12 +10,14 @@ enum AutoSync {
     static let id = name(in: Bundle.main.infoDictionary ?? [:])
 
     /// Must happen before the app has finished launching.
-    static func register(_ sync: SyncModel, _ downloads: Downloads) {
+    /// [last]: what else the time is good for.
+    static func register(_ sync: SyncModel, _ downloads: Downloads, last: @escaping @MainActor () async -> Void) {
         let isPermitted = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
             MainActor.assumeIsolated {
                 Journal.shared.note("sync", "iOS woke Stash for it")
                 let work = Task {
                     await Self.use(sync, downloads)
+                    if !Task.isCancelled { await last() }
                     task.setTaskCompleted(success: !Task.isCancelled)
                 }
                 task.expirationHandler = {
@@ -237,6 +239,8 @@ struct SyncHistoryPage: View {
             .padding(.vertical, 8)
             ScrollView {
                 if let point = sync.undoPoint, !sync.isSyncing { undoCard(point) }
+                BlockedSongsCard()
+                LeavingCards()
                 if sync.isPaused {
                     Text("Auto-sync paused after Undo. Tap Sync to resume.")
                         .stashFont(.bodySmall)
@@ -264,7 +268,7 @@ struct SyncHistoryPage: View {
             .clearsChrome()
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .task(id: sync.isSyncing) { runs = await sync.history() }
         .alert("Undo last sync?", isPresented: $isAsking) {
             Button("Cancel", role: .cancel) {}

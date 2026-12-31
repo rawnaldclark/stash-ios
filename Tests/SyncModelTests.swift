@@ -1,3 +1,4 @@
+import BackgroundTasks
 import StashKit
 import UIKit
 import XCTest
@@ -12,6 +13,9 @@ private actor PretendLibrary: MusicService {
     /// The service's playlists.
     private var names = ["p", "q"]
     func set(names: [String]) { self.names = names }
+    /// What every playlist has, in place of a song of its own.
+    private var songs: [String]?
+    func set(songs: [String]) { self.songs = songs }
 
     func profile() throws -> AccountProfile { AccountProfile(id: "a", name: "A") }
     func playlists() throws -> Remote<RemotePlaylist> {
@@ -24,6 +28,7 @@ private actor PretendLibrary: MusicService {
         read.append(playlist)
         while waits { try await Task.sleep(for: .milliseconds(10)) }
         if fails { throw ServiceProblem.refused(500) }
+        if let songs { return Remote(songs.map { RemoteTrack(id: $0, title: $0, artists: ["A"], durationMs: 1) }, isComplete: true) }
         return Remote([RemoteTrack(id: "s" + playlist, title: "S", artists: ["A"], album: "", artURL: nil, durationMs: 1, explicit: nil)], isComplete: true)
     }
 }
@@ -81,6 +86,42 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(songs.map(\.song.id), ["sq"])
     }
 
+    /// Accumulate, which it starts with, keeps what left a playlist. Refresh lets it go, and its download only once no service keeps songs.
+    func testASongThatLeftItsPlaylistStaysUntilRefreshIsPicked() async throws {
+        await service.set(names: ["p"])
+        await service.set(songs: ["a", "b"])
+        let m = model()
+        var refreshed = 0
+        m.isOnline = { true }
+        m.onRefreshed = { refreshed += 1 }
+        XCTAssertEqual(m.counting, [])
+        m.start()
+        await m.finish()
+        let p = try id("p", m)
+        await service.set(songs: ["b", "c"])
+        m.start()
+        await m.finish()
+        var songs = await m.songs(in: p)
+        XCTAssertEqual(songs.map(\.song.id), ["a", "b", "c"])
+        XCTAssertEqual(refreshed, 0)
+        XCTAssertEqual(m.counting, [.spotify])
+
+        m.setMode(.refresh, of: .spotify)
+        m.start()
+        await m.finish()
+        songs = await m.songs(in: p)
+        XCTAssertEqual(songs.map(\.song.id), ["b", "c"])
+        XCTAssertEqual(refreshed, 1)
+        // The other service isn't connected and has nothing here, so its Accumulate doesn't count.
+        XCTAssertEqual(m.mode(of: .youtubeMusic), .accumulate)
+        XCTAssertEqual(model().mode(of: .spotify), .refresh, "still so after a restart")
+        // A sync that was stopped may not have seen everything.
+        m.start()
+        m.stop()
+        await m.finish()
+        XCTAssertEqual(refreshed, 1)
+    }
+
     /// Online every playlist shows and is read; Offline only what is kept on this phone does.
     func testOnlineEveryPlaylistIsThereWithItsSongs() async throws {
         var isOnline = false, streams: [Track] = []
@@ -107,6 +148,56 @@ final class SyncModelTests: XCTestCase {
         await m.modeChanged()
         XCTAssertEqual(streams, [])
         XCTAssertEqual(m.serviceLikes, [])
+    }
+
+    /// The listener's own playlists are there Online and Offline, and a sync leaves them alone.
+    func testTheListenersOwnPlaylists() async throws {
+        var isOnline = false, streams: [Track] = [], changes = 0
+        let m = model()
+        m.isOnline = { isOnline }
+        m.onStreams = { streams = $0 }
+        m.onChange = { changes += 1 }
+        let store = try LibraryStore(path: folder.appending(path: "library.db").path(percentEncoded: false))
+        let found = try store.file([RemoteTrack(id: "v", title: "Late", artists: ["A"], durationMs: 200_000)], from: "youtubeMusic")
+        let streaming = Track(streaming: try XCTUnwrap(found.first)), here = try store.add(Track(title: "Here", artist: "A", durationMs: 200_000, fileName: "h.m4a", format: "AAC"))
+        let unnamed = await m.make("  ")
+        XCTAssertNil(unnamed)
+        let made = await m.make(" Late Drives ", with: [streaming]), list = try XCTUnwrap(made)
+        XCTAssertEqual(list.name, "Late Drives")
+        XCTAssertEqual(m.shown, [list], "Offline too, though nothing of it is on this phone")
+        XCTAssertEqual(m.playlists, [], "it is no service's")
+        let isSaved = await m.save(here, to: list)
+        XCTAssertTrue(isSaved)
+        XCTAssertEqual(m.current(list).keptLine, "2 songs · 1 on this phone")
+        // The first moves to the end: the playlist looks the same, but its page has to read it again.
+        let before = m.ownChanges, looked = m.current(list)
+        _ = await m.save(streaming, to: list)
+        XCTAssertEqual(m.current(list), looked)
+        XCTAssertEqual(m.ownChanges, before + 1)
+        var songs = await m.songs(in: list.id)
+        XCTAssertEqual(songs.map(\.song.title), ["Here", "Late"])
+        XCTAssertGreaterThan(changes, 0, "kept on this phone, it may want other songs")
+
+        m.start()
+        await m.finish()
+        isOnline = true
+        await m.modeChanged()
+        await m.finish()
+        XCTAssertEqual(m.shown.map(\.name), ["Late Drives", "Liked Songs", "p", "q"])
+        XCTAssertEqual(m.picked, [])
+        XCTAssertTrue(streams.contains { $0.title == "Late" }, "a song saved to it is in the library while Online")
+        await m.pick([list.id], true)
+        XCTAssertTrue(m.current(list).isOn)
+        XCTAssertEqual(m.picked, [], "the Sync tab counts the services' only")
+
+        _ = await m.rename(list, to: "Night Shift")
+        _ = await m.take(songs[0], from: list)
+        songs = await m.songs(in: list.id)
+        XCTAssertEqual(songs.map(\.song.title), ["Late"])
+        XCTAssertEqual(m.own.map(\.name), ["Night Shift"])
+        _ = await m.remove(list)
+        XCTAssertEqual(m.own, [])
+        XCTAssertEqual(try store.tracks().map(\.id), [here.id])
     }
 
     /// Library's Liked list shows them.
@@ -202,7 +293,7 @@ final class SyncModelTests: XCTestCase {
     private func downloads(for m: SyncModel) async throws -> Downloads {
         let service = service!, library = Library(folder: folder)
         try await DownloadQueue(path: folder.appending(path: "library.db").path(percentEncoded: false)).pick([RemoteTrack(id: "a", title: "A", artists: ["A"], durationMs: 200_000)])
-        let downloads = Downloads(library: library, defaults: defaults, sound: { _ in
+        let downloads = Downloads(library: library, defaults: defaults, sound: { _, _ in
             _ = try await service.tracks(of: "download")
             throw CancellationError()
         }, watchesNetwork: false)
@@ -300,10 +391,10 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(m.picked.map(\.count), [1, 1])
     }
 
-    func testTheBackgroundTaskHasTheNameThisCopyPermits() {
+    func testTheBackgroundTaskHasTheNameThisCopyPermits() async {
         XCTAssertEqual(AutoSync.id, "app.stashfm.ios.sync")
         XCTAssertEqual(AutoSync.name(in: ["BGTaskSchedulerPermittedIdentifiers": ["app.stashfm.ios.AB12CD34EF.sync"]]), "app.stashfm.ios.AB12CD34EF.sync")
-        // The simulator refuses every request: the log says so.
+        // The simulator refuses every request, and the log says so. A real iPhone takes it.
         func refusals() -> Int { Journal.shared.text().components(separatedBy: "iOS won't wake Stash for it: BGTaskSchedulerErrorDomain").count }
         let before = refusals()
         var schedule = SyncSchedule()
@@ -311,7 +402,18 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(refusals(), before, "Auto-sync is off")
         schedule.isOn = true
         AutoSync.plan(schedule)
+        let asked: [String] = await withCheckedContinuation { done in
+            BGTaskScheduler.shared.getPendingTaskRequests { @Sendable requests in done.resume(returning: requests.map(\.identifier)) }
+        }
+        #if targetEnvironment(simulator)
         XCTAssertEqual(refusals(), before + 1)
+        XCTAssertEqual(asked, [])
+        #else
+        XCTAssertEqual(refusals(), before, "iOS refused it")
+        XCTAssertEqual(asked, [AutoSync.id])
+        schedule.isOn = false
+        AutoSync.plan(schedule)
+        #endif
     }
 
     func testStoppingAndARefusedSignIn() async throws {

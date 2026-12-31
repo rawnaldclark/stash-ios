@@ -4,6 +4,7 @@ import SwiftUI
 /// What is being downloaded, what comes next, and how the last ones went (Android's DownloadManagementScreen).
 struct DownloadsPage: View {
     @Environment(Downloads.self) private var downloads
+    @Environment(Library.self) private var library
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
     @Environment(\.dismiss) private var dismiss
@@ -29,7 +30,7 @@ struct DownloadsPage: View {
                 .overlay { if isEmpty { nothing } }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .stashPage()
         .onAppear { downloads.refresh() }
         .alert("Clear queue?", isPresented: $clearing) {
             Button("Keep", role: .cancel) {}
@@ -104,7 +105,10 @@ struct DownloadsPage: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            if failed { IconButton("arrow.clockwise", "Retry \(song.title)", size: 16) { downloads.retry(d.id) } } else if !isDone {
+            if failed {
+                IconButton("arrow.clockwise", "Retry \(song.title)", size: 16) { downloads.retry(d.id) }
+                IconButton("nosign", "Block \(song.title)", size: 16) { library.block([Track(streaming: d.song)]) }.foregroundStyle(Color(palette.textSecondary))
+            } else if !isDone {
                 IconButton("xmark", "Cancel \(song.title)", size: 15) { downloads.cancel(d.id) }
             }
         }

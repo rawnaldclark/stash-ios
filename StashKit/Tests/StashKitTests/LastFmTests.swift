@@ -50,8 +50,21 @@ final class MusicWorld: @unchecked Sendable {
         set("track.getinfo", [song.artist, song.title], ##"{"track":{"name":"\##(song.title)","duration":"\##(ms)","album":{"image":[{"#text":"\##(art)","size":"extralarge"},{"#text":"","size":"mega"}]}}}"##)
     }
     func artists(of user: String, _ names: String...) { set("user.gettopartists", [user], #"{"topartists":{"artist":[\#(names.map { #"{"name":"\#($0)"}"# }.joined(separator: ","))]}}"#) }
+    /// Who is like an artist, the nearest first.
+    func artists(like artist: String, all names: [String]) {
+        set("artist.getsimilar", [artist], #"{"similarartists":{"artist":[\#(names.enumerated().map { #"{"name":"\#($1)","match":"\#(max(0.05, 1 - Double($0) * 0.01))"}"# }.joined(separator: ","))]}}"#)
+    }
     func say(_ method: String, _ answer: String) { set(method, [], answer) }
     func fail(_ statuses: Int...) { lock.withLock { trouble = statuses } }
+
+    /// An artist on MusicBrainz, and whom they are also: name, kind of relation, and whether that is a person.
+    func people(_ artist: String, id: String, isPerson: Bool = true, _ related: [(name: String, id: String, relation: String, isPerson: Bool)]) {
+        let rows = related.map { #"{"type":"\#($0.relation)","artist":{"id":"\#($0.id)","name":"\#($0.name)","type":"\#($0.isPerson ? "Person" : "Group")"}}"# }.joined(separator: ",")
+        lock.withLock {
+            answers["people|" + artist.lowercased()] = #"{"artists":[{"id":"\#(id)","score":100,"name":"\#(artist)","type":"\#(isPerson ? "Person" : "Group")"}]}"#
+            answers["people|" + id] = #"{"id":"\#(id)","name":"\#(artist)","relations":[\#(rows)]}"#
+        }
+    }
 
     /// What MusicBrainz says to a question like this, the newest rule first: artist, title, date. Nil is "busy"; several are given in turn.
     func recordings(where match: @escaping (String) -> Bool, _ answers: [(String, String, String)]?...) { lock.withLock { recordings.insert((match, answers), at: 0) } }
@@ -63,6 +76,10 @@ final class MusicWorld: @unchecked Sendable {
             func give(_ status: Int, _ body: String) -> (Data, HTTPURLResponse) { (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!) }
             let f = Self.fields(r)
             if r.url!.host == "musicbrainz.org" {
+                if r.url!.path.contains("/artist") {
+                    let about = f["query"].map { String($0.dropFirst(8).dropLast()).lowercased() } ?? r.url!.lastPathComponent
+                    return give(200, answers["people|" + about] ?? #"{"artists":[]}"#)
+                }
                 guard let n = recordings.firstIndex(where: { $0.match(f["query"] ?? "") }) else { return give(200, #"{"count":0,"recordings":[]}"#) }
                 let list = recordings[n].answers.count > 1 ? recordings[n].answers.removeFirst() : recordings[n].answers.first ?? nil
                 guard let list else { return give(503, "busy") }

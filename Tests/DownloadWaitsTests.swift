@@ -87,7 +87,7 @@ final class DownloadWaitsTests: XCTestCase {
         let source = Lossless(find: { try await pretend.find($0) }, sound: { track, _ in try await pretend.sound(track) }, pieces: { _ in "" }, allowance: { _ in nil })
         let settings = DownloadSettings(source: tidal ? source : nil, defaults: defaults)
         settings.choice.youtubeFallback = fallback
-        return Downloads(library: library, defaults: defaults, settings: settings, sound: { try await pretend.youtube($0) },
+        return Downloads(library: library, defaults: defaults, settings: settings, sound: { song, _ in try await pretend.youtube(song) },
                          fetch: { try await pretend.file($0, $1) }, watchesNetwork: false, patience: patience)
     }
 
@@ -95,10 +95,10 @@ final class DownloadWaitsTests: XCTestCase {
         ids.map { RemoteTrack(id: $0, title: "Song " + $0, artists: ["Ann"], album: "Record", durationMs: 3_000) }
     }
 
-    private func wait(for what: String, _ met: () async -> Bool) async throws {
-        let end = Date().addingTimeInterval(30)
+    private func wait(_ seconds: Double = 30, for what: String, _ met: () async -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
         while !(await met()) {
-            guard Date() < end else { return XCTFail("Waited 30 s for: \(what)") }
+            guard Date() < end else { return XCTFail("Waited \(seconds) s for: \(what)") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -356,10 +356,11 @@ final class DownloadWaitsTests: XCTestCase {
     /// Nor when the others' files take longer than the wait: Stash is at work all that time.
     func testABusyTidalForOneSongIsNoticedWhileLongFilesComeIn() async throws {
         await pretend.fail(.find, "a", Array(repeating: TidalProblem.busy(seconds: 1), count: 100))
-        await pretend.set(takes: 7)
-        let downloads = downloads(fallback: false, patience: 4)
+        // Stash starts again a second after a wait, and a quarter of the patience later it would call that late. Two seconds leave room.
+        await pretend.set(takes: 9)
+        let downloads = downloads(fallback: false, patience: 8)
         downloads.pick(songs(["a"] + (1...12).map { "s\($0)" }))
-        try await wait(for: "the song to be given up") { downloads.failedCount == 1 }
+        try await wait(60, for: "the song to be given up") { downloads.failedCount == 1 }
         XCTAssertLessThan(library.tracks.count, 12, "while the others still come in")
         downloads.pause()
         await downloads.finish()

@@ -43,7 +43,7 @@ final class ListeningTests: XCTestCase {
         let plays = try store.plays()
         XCTAssertEqual(plays.map(\.id), [second, first])
         XCTAssertEqual(plays[0].heardMs, 187_500)
-        XCTAssertEqual(plays[1], Play(id: first, title: "Own", artist: "Me", album: "Mine", durationMs: 200_000, startedAt: start, heardMs: 100_000, track: track.id))
+        XCTAssertEqual(plays[1], Play(id: first, title: "Own", artist: "Me", album: "Mine", durationMs: 200_000, startedAt: start, heardMs: 100_000, track: track.id, day: 20_833, minute: 180))
         XCTAssertEqual(try store.plays(since: start.addingTimeInterval(1)).count, 1)
         XCTAssertEqual(try store.plays(limit: 1).map(\.id), [second])
         XCTAssertEqual(try store.tracks()[0].playCount, 2)

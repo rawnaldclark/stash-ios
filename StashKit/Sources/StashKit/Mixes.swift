@@ -118,7 +118,8 @@ extension LibraryStore {
             let now = date.timeIntervalSince1970, month = now - 30 * 86_400
             try db.run("DELETE FROM finds WHERE song_id IS NULL AND found_at < ?", [.real(month)])
             var known = Set(try db.query("SELECT words FROM finds WHERE mix_id = ? AND found_at >= ?", [.int(mix), .real(month)]) { $0.text(0) ?? "" })
-            for f in finds {
+            let blocks = try blocks()
+            for f in finds where !blocks.has(f.artist, f.title) {
                 let words = SongWords.key(f.artist, f.title)
                 guard !SongWords.isBlank(words), known.insert(words).inserted else { continue }
                 try db.run("INSERT INTO finds (mix_id, words, artist, title, found_at) VALUES (?, ?, ?, ?, ?)", [.int(mix), .text(words), .text(f.artist), .text(f.title), .real(now)])
@@ -163,6 +164,19 @@ extension LibraryStore {
             SELECT DISTINCT s.id, s.artists, s.title FROM mix_songs m JOIN songs s ON s.id = m.song_id
             WHERE s.service = ? AND (s.art_url IS NULL OR s.duration_ms = 0) AND (s.looked_up_at IS NULL OR s.looked_up_at < ?) ORDER BY m.mix_id, m.position
             """, [.text(Self.found), .real(date.timeIntervalSince1970 - 14 * 86_400)]) { ($0.int(0), $0.text(1) ?? "", $0.text(2) ?? "") }
+    }
+
+    /// The songs in the listener's playlists that have no cover, no more than [limit]: a followed mix says what its songs are called, not
+    /// what they look like. None that was looked up in the last two weeks, and none whose file is on this phone.
+    func playlistSongsWithoutCover(at date: Date, _ limit: Int = 500) throws -> [(id: Int64, artist: String, title: String)] {
+        try db.query("""
+            SELECT s.id, s.artists, s.title FROM playlist_songs l JOIN playlists p ON p.id = l.playlist_id JOIN songs s ON s.id = l.song_id
+            WHERE p.service IN \(Self.ours) AND s.track_id IS NULL AND s.art_url IS NULL AND s.artists <> '' AND s.title <> ''
+                AND (s.looked_up_at IS NULL OR s.looked_up_at < ?) GROUP BY s.id ORDER BY MIN(l.position), s.id LIMIT ?
+            """, [.real(date.timeIntervalSince1970 - 14 * 86_400), .int(Int64(limit))]) {
+            // Last.fm knows a song by who made it, not by everyone who is on it.
+            ($0.int(0), ($0.text(1) ?? "").replacingOccurrences(of: Self.artistMark, with: ", ").firstArtist, $0.text(2) ?? "")
+        }
     }
 
     func setAbout(_ song: Int64, art: String?, durationMs: Int?, at date: Date) throws {

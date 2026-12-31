@@ -13,7 +13,9 @@ extension Lossless {
         let store = Keychain(service: "app.stashfm.ios.stash")
         let new = StashTidal.newInstall(), install: @Sendable () -> String = { Self.install(in: store, new: new) }
         let version = info["CFBundleShortVersionString"] as? String ?? "0"
-        let tools = StashTidal.Tools(send: send, verify: verify, kept: { try? store.read("config") }, keep: { data in _ = try? store.save(data, as: "config") })
+        let tools = StashTidal.Tools(send: send, verify: verify, kept: { try? store.read("config") }, keep: { data in _ = try? store.save(data, as: "config") },
+                                     keptPass: { try? store.read("pass") },
+                                     keepPass: { data in if let data { _ = try? store.save(data, as: "pass") } else { _ = try? store.remove("pass") } })
         let tidal = StashTidal(config: address, key: key, install: install, agent: "Stash/\(version) (iPhone)", tools: tools)
         return Lossless(find: { try await tidal.find($0) }, sound: { try await tidal.sound(of: $0, $1) }, pieces: { url in
             let (data, response) = try await send(URLRequest(url: url, timeoutInterval: 20))
@@ -22,7 +24,7 @@ extension Lossless {
         }, allowance: { asking in
             if asking { _ = try? await tidal.askAllowance() }
             return await tidal.allowance
-        })
+        }, checkPage: { Included.tidalCheck ? await tidal.checkPage() : nil }, register: { try await tidal.register(solved: $0) })
     }
 
     /// This install's id: the one in [store], or [new] where there is none. One that can't be read yet, as before the first unlock after a
@@ -48,6 +50,10 @@ extension Lossless {
 final class DownloadSettings {
     var choice: DownloadChoice { didSet { if choice != oldValue { save() } } }
     private(set) var allowance: Allowance?
+    /// The quick check of Stash's Tidal, while this phone should pass it; why the last try gave nothing; and whether it is being handed in.
+    private(set) var checkPage: URL?
+    private(set) var checkProblem: String?
+    private(set) var isChecking = false
     /// Nil in a build without Stash's Tidal: every download is from YouTube, and there is nothing to choose.
     @ObservationIgnored let source: Lossless?
     @ObservationIgnored private let defaults: UserDefaults
@@ -83,6 +89,24 @@ final class DownloadSettings {
 
     /// Asks the source, for the page that shows it.
     func askAllowance() async { heard(await source?.allowance(true)) }
+
+    /// Asks whether there is a check to pass. Not while one is being handed in.
+    func lookForCheck() async {
+        guard !isChecking else { return }
+        let page = await source?.checkPage()
+        if !isChecking { checkPage = page }
+    }
+
+    /// The listener has solved the check.
+    func pass(_ token: String) async {
+        guard let source, !isChecking else { return }
+        (isChecking, checkProblem) = (true, nil)
+        do {
+            try await source.register(token)
+            checkPage = nil
+        } catch { checkProblem = (error as? StashPass.Problem)?.words ?? "Something went wrong. Try again." }
+        isChecking = false
+    }
 
     /// Settings' own row: "Lossless · Hi-Res".
     var summary: String {

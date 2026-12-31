@@ -17,6 +17,7 @@ struct LyricsHeader: View {
             .lineLimit(1)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
+                SleepButton()
                 LikeButton(track: track)
                 LyricsMenu()
             }
@@ -168,20 +169,23 @@ struct ViewLyricsBar: View {
 struct CoverLine: View {
     let rows: [LyricsRow]
     let side: CGFloat
+    /// It stands on Full art, which brings a shade of its own.
+    var isOnFullArt = false
     let open: () -> Void
     @Environment(Player.self) private var player
     @Environment(LyricsModel.self) private var lyrics
+    @Environment(PlayerLook.self) private var look
     @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.ground) private var ground
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let size: CGFloat = 28
 
     var body: some View {
         // Behind the words the cover fades into the page, so that no picture swallows them.
-        let page = Color(ARGB(scheme == .light ? 0xFFF4F1FA : 0xFF06060C))
+        let page = Color(ground == .light ? ARGB(0xFFF4F1FA) : ground.palette.background)
         ZStack(alignment: .bottomLeading) {
-            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.72), location: 0.55), .init(color: page.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom)
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isPlaying)) { Line(date: $0.date, rows: rows, reduceMotion: reduceMotion) }.padding(16)
+            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.72), location: 0.55), .init(color: page.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom).opacity(isOnFullArt ? 0 : 1)
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isPlaying)) { Line(date: $0.date, rows: rows, isCentered: look.isCentered, reduceMotion: reduceMotion) }.padding(16)
         }
         .frame(width: side, height: 2 * Self.size * 1.25 + 72)
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
@@ -196,6 +200,8 @@ struct CoverLine: View {
     private struct Line: View {
         let date: Date
         let rows: [LyricsRow]
+        /// Under the title's own alignment.
+        let isCentered: Bool
         let reduceMotion: Bool
         @Environment(Player.self) private var player
         @Environment(LyricsModel.self) private var lyrics
@@ -203,17 +209,18 @@ struct CoverLine: View {
 
         var body: some View {
             let ms = lyrics.clock(player.isPlaying ? player.heard : player.position), row = rows[min(LyricsRow.current(in: rows, at: ms), rows.count - 1)]
-            ZStack(alignment: .bottomLeading) {
+            ZStack(alignment: isCentered ? .bottom : .bottomLeading) {
                 Group {
                     if row.isRest { RestNotes(row: row, size: CoverLine.size, isLive: true) } else {
                         LitText(words: row.lit(at: ms), ink: Color(palette.text)).font(.custom("SpaceGrotesk-Bold", fixedSize: CoverLine.size)).lineLimit(2).minimumScaleFactor(0.8)
+                            .multilineTextAlignment(isCentered ? .center : .leading)
                     }
                 }
                 .foregroundStyle(Color(palette.text))
                 .id(row.id)
                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity.combined(with: .offset(y: -8))))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: isCentered ? .center : .leading)
             .animation(.easeOut(duration: 0.26), value: row.id)
         }
     }

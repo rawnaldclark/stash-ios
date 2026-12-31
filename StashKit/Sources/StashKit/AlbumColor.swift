@@ -13,11 +13,13 @@ public struct AlbumRoles: Equatable, Sendable {
     public let dom, vib, mut: ARGB
 
     /// Nothing playing, or a song without a readable cover.
-    public static func idle(light: Bool) -> AlbumRoles { CoverPalette.idle.roles(light: light) }
+    public static func idle(on ground: ThemeGround) -> AlbumRoles { CoverPalette.idle.roles(on: ground) }
 }
 
 public struct CoverPalette: Equatable, Sendable {
     enum Kind { case idle, cover, neutral }
+    /// Black and white, or nearly.
+    public var isGrey: Bool { kind == .neutral }
     let hue, vibSaturation, vibLightness: Double
     let dom, vib, mut: ARGB
     let textDark: ARGB
@@ -81,8 +83,8 @@ public struct CoverPalette: Equatable, Sendable {
         self.dom = dom; self.vib = vib; self.mut = mut; self.textDark = textDark; self.kind = kind
     }
 
-    public func roles(light: Bool) -> AlbumRoles {
-        let ground = light ? Ground.light : .dark
+    public func roles(on theme: ThemeGround) -> AlbumRoles {
+        let light = theme == .light, ground = Ground.of(theme)
         let grey = min(vibSaturation, Self.neutralMaxSaturation)
         let lit = light && kind != .idle
         let liftedDom = lit ? ARGB(h: hue, s: kind == .neutral ? grey : clamp(vibSaturation, 0.5, 0.85), l: 0.5) : dom
@@ -120,9 +122,18 @@ private struct Ground {
     let washAlpha: Double
     let text, textSecondary: ARGB
 
+    static func of(_ theme: ThemeGround) -> Ground {
+        switch theme {
+        case .dark: dark
+        case .black: black
+        case .light: light
+        }
+    }
+
     static let dark = Ground(bases: [Palette.dark.background, Palette.dark.surface, Palette.dark.elevated,
                                      Palette.dark.surface.over(Palette.dark.background, alpha: 0.7)],
                              away: 1, washAlpha: 0.16, text: Palette.dark.text, textSecondary: Palette.dark.textSecondary)
+    static let black = Ground(bases: [Palette.black.background, ARGB(0xFF14141E)], away: 1, washAlpha: 0.24, text: Palette.dark.text, textSecondary: Palette.dark.textSecondary)
     static let light = Ground(bases: [Palette.light.background, Palette.light.surface, Palette.light.elevated, ARGB(0xFFF4F1FA)],
                               away: -1, washAlpha: 0.12, text: Palette.light.text, textSecondary: Palette.light.textSecondary)
 
@@ -198,7 +209,7 @@ extension ARGB {
     }
 
     /// This colour at `alpha` over an opaque one.
-    func over(_ base: ARGB, alpha: Double) -> ARGB {
+    public func over(_ base: ARGB, alpha: Double) -> ARGB {
         func mix(_ a: Double, _ b: Double) -> UInt32 { UInt32(clamp(((a * alpha + b * (1 - alpha)) * 255).rounded(), 0, 255)) }
         return ARGB(0xFF00_0000 | mix(red, base.red) << 16 | mix(green, base.green) << 8 | mix(blue, base.blue))
     }
