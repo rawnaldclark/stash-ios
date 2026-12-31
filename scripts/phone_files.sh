@@ -15,6 +15,6 @@ pack() { # <file>
   zip -qry "$1" Payload && ls -l "$1" && shasum -a 256 "$1"
 }
 rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/Stash.app
-say Payload/Stash.app; pack "Stash-over-0.2.0-build-$BUILD.ipa"
+say Payload/Stash.app; pack "Stash-0.2.0-build-$BUILD.ipa"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier app.stashfm.ios.test" -c "Set :CFBundleDisplayName Stash Test" Payload/Stash.app/Info.plist
 say Payload/Stash.app; pack "Stash-Test-beside-build-$BUILD.ipa"

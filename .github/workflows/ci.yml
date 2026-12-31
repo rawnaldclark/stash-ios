@@ -30,22 +30,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The files for a real iPhone, on GitHub's Intel Macs, which are easier to get. Only on this branch, which is for testing alone.
+  # The release as main would build it, for a real iPhone. Only on this branch, which is for testing alone.
   phone:
     name: Files for a phone
     if: inputs.phone
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 60
-    env:
-      # Above 0.2.0, so that nobody takes it for that one, and below whatever comes next.
-      VERSION: 0.2.1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
-          path: /usr/local/Cellar/xcodegen
-          key: xcodegen-intel
-      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+          path: /opt/homebrew/Cellar/xcodegen
+          key: xcodegen-arm
+      - run: if [ -d /opt/homebrew/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - run: xcodegen generate
       - name: Build for a phone (unsigned, for sideloading tools that sign it)
         env:
@@ -61,7 +58,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
             "STASH_CONFIG_URL=$CONFIG_URL" "STASH_CONFIG_KEY=$CONFIG_KEY" \
             "LASTFM_API_KEY=$LASTFM_KEY" "LASTFM_API_SECRET=$LASTFM_SECRET" "LASTFM_PROXY_URL=$LASTFM_SERVER" \
-            "MARKETING_VERSION=$VERSION" "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" build | grep -E 'error:|BUILD|\*\*' | sort -u | tail -40
+            "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" build | grep -E 'error:|BUILD|\*\*' | sort -u | tail -40
           cp -R build/Build/Products/Release-iphoneos/Stash.app .
           bash scripts/phone_files.sh Stash.app "$GITHUB_RUN_NUMBER"
           (cd build/Build/Products/Release-iphoneos && zip -qry "$GITHUB_WORKSPACE/Stash.dSYM.zip" Stash.app.dSYM)
@@ -72,7 +69,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           archive: false
-          path: Stash-over-0.2.0-build-${{ github.run_number }}.ipa
+          path: Stash-0.2.0-build-${{ github.run_number }}.ipa
           retention-days: 30
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
@@ -94,8 +91,9 @@ jobs:
       fail-fast: false
       matrix:
         old:
+          - { name: beta 1, ref: v0.1.0-beta.1 }
           - { name: 0.2.0, ref: 9fddfa3c }
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -106,19 +104,23 @@ jobs:
           fetch-depth: 0
       - uses: actions/cache@v4
         with:
-          path: /usr/local/Cellar/xcodegen
-          key: xcodegen-intel
-      - run: if [ -d /usr/local/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
+          path: /opt/homebrew/Cellar/xcodegen
+          key: xcodegen-arm
+      - run: if [ -d /opt/homebrew/Cellar/xcodegen ]; then brew link xcodegen; else brew install xcodegen; fi
       - name: Build both for the simulator
         run: |
           set -o pipefail
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           git -C old checkout -q ${{ matrix.old.ref }} && git -C old log --oneline -1
           for at in . old; do
+            cp scripts/kept/KeptTests.swift $at/Tests/
             (cd $at && xcodegen generate -q && xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
-              -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGN_IDENTITY=- build | grep -E 'error:|\*\*' | sort -u | tail -20)
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|\*\*' | sort -u | tail -20)
           done
+      - name: Its sign-ins and settings
+        run: bash scripts/kept.sh old "${{ matrix.old.name }}"
       - name: This build over it, and back
+        if: always()
         run: bash scripts/over.sh old/build/Build/Products/Debug-iphonesimulator/Stash.app build/Build/Products/Debug-iphonesimulator/Stash.app "${{ matrix.old.name }}"
 
   kit:
