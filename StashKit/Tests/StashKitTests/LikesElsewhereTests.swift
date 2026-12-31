@@ -34,6 +34,36 @@ final class LikesElsewhereTests: XCTestCase {
         return Track(id: -song.id, title: "Song \(ref)", artist: "Marlow Vane", durationMs: 200_000, fileName: "")
     }
 
+    /// Stash liked it in one account; in the next one the like is the listener's own.
+    func testALikeInAnotherAccountIsntStashs() async throws {
+        let likes = try likes(), before = Taker(), after = Taker(["a"]), a = try song("a", on: "spotify"), b = try song("b", on: "spotify")
+        try store.signedIn("one", to: "spotify")
+        await likes.want(true, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", before)
+        await likes.want(true, b, on: ["spotify"])
+        try store.signedOut(of: "spotify")
+        XCTAssertTrue(try store.signedIn("two", to: "spotify"))
+        await likes.want(false, a, on: ["spotify"])
+        let end = await likes.send(to: "spotify", after), told = await (before.told, after.told)
+        XCTAssertEqual(told.0, ["+a"])
+        XCTAssertEqual(told.1, [], "neither taken away, nor given a heart that was meant for the other account")
+        XCTAssertEqual(end, .sent(0))
+    }
+
+    /// Signed out and in again as the same one: Stash still knows its own.
+    func testTheSameAccountAgainKeepsStashsLikes() async throws {
+        let likes = try likes(), there = Taker(), a = try song("a", on: "spotify")
+        try store.signedIn("one", to: "spotify")
+        await likes.want(true, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", there)
+        try store.signedOut(of: "spotify")
+        XCTAssertFalse(try store.signedIn("one", to: "spotify"))
+        await likes.want(false, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", there)
+        let told = await there.told
+        XCTAssertEqual(told, ["+a", "-a"])
+    }
+
     func testAHeartGoesOutAndIsTakenBack() async throws {
         let likes = try likes(), there = Taker(), a = try song("a")
         await likes.want(true, a, on: ["youtubeMusic"])
