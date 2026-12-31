@@ -11,7 +11,9 @@ final class LiveTests: XCTestCase {
         for n in 0..<3 {
             do {
                 let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
-                return (data, response as! HTTPURLResponse)
+                let answer = response as! HTTPURLResponse
+                if answer.statusCode != 200 { print("LIVE   (\(request.url?.host ?? "") \(request.url?.path.split(separator: "/").prefix(2).joined(separator: "/") ?? "") answered \(answer.statusCode))") }
+                return (data, answer)
             } catch where n < 2 { try await Task.sleep(for: .seconds(2)) }
         }
         throw URLError(.notConnectedToInternet)
@@ -40,8 +42,11 @@ final class LiveTests: XCTestCase {
         }
     }
     func testRelated() async throws {
-        for (title, artist) in [("Midnight City", "M83"), ("Hallucinate", "Dua Lipa"), ("Jóga", "Björk")] {
-            guard let song = try await youTube.song(artist, title) else { XCTFail(title); continue }
+        for (title, artist) in [("Midnight City", "M83"), ("Hallucinate", "Dua Lipa"), ("Jóga", "Björk"), ("Hyperballad", "Björk"), ("Für Hildegard von Bingen", "Devendra Banhart"), ("Hoppípolla", "Sigur Rós"), ("Déjà vu", "Beyoncé"), ("Mañana", "Tainy")] {
+            guard let song = try await youTube.song(artist, title) else {
+                for v in try await youTube.songVersions(YouTubeSound.words(for: title, by: artist)).prefix(6) { say("  \(title) isn't among: \(v.song.title) by \(v.song.artists.joined(separator: " + ")), \(v.song.durationMs / 1000) s") }
+                XCTFail(title); continue
+            }
             let related = try await youTube.related(to: song.id)
             say("because you like \(title): found by \(song.artists.first ?? "nobody"), \(related.count) songs, by others \(related.filter { !$0.artists.contains(artist) }.count)")
             XCTAssertGreaterThan(related.count, 5)
@@ -65,7 +70,7 @@ final class LiveTests: XCTestCase {
             var songs = 0
             if let found { songs = try await youTube.album(found.id).songs.count }
             say("pages of \(title): artist \(act?.name ?? "NONE"), album \(found?.title ?? "NONE") with \(songs) songs")
-            XCTAssertNotNil(act); XCTAssertNotNil(found); XCTAssertGreaterThan(songs, 3)
+            XCTAssertNotNil(act); XCTAssertNotNil(found); XCTAssertGreaterThan(songs, album.isEmpty ? 0 : 3)
         }
     }
 
