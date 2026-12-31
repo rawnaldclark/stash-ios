@@ -12,7 +12,8 @@ final class LiveTests: XCTestCase {
             do {
                 let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
                 let answer = response as! HTTPURLResponse
-                if answer.statusCode != 200 { print("LIVE   (\(request.url?.host ?? "") \(request.url?.path.split(separator: "/").prefix(2).joined(separator: "/") ?? "") answered \(answer.statusCode))") }
+                // Only of the services that everybody knows: Stash's own addresses stay out of the log.
+                if answer.statusCode != 200, let host = request.url?.host, ["musicbrainz.org", "coverartarchive.org", "music.youtube.com", "open.spotify.com"].contains(host) { print("LIVE   (\(host) answered \(answer.statusCode))") }
                 return (data, answer)
             } catch where n < 2 { try await Task.sleep(for: .seconds(2)) }
         }
@@ -157,6 +158,25 @@ final class LiveTests: XCTestCase {
         say("radio of an artist: \(songs.count) songs")
         XCTAssertGreaterThan(songs.count, 5)
     }
+
+    // 47: only the search, no sound: that would count against the day's songs.
+    func testFindInFlac() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let config = StashConfig.address(environment["STASH_CONFIG_URL"] ?? ""), let key = environment["STASH_CONFIG_KEY"], !key.isEmpty else { return say("FLAC: not tried, this run was given no address") }
+        let install = StashTidal.newInstall(), kept = Kept()
+        let tidal = StashTidal(config: config, key: key, install: { install }, agent: "Stash/0.2.0 (iPhone)",
+                               tools: .init(send: Self.send, verify: { _, _, _ in true }, kept: { nil }, keep: { _ in }, keptPass: { kept.pass }, keepPass: { kept.pass = $0 }))
+        for (artist, title, length) in [("Radiohead", "Karma Police", 264_000), ("Daft Punk", "One More Time", 320_000), ("Björk", "Hyperballad", 321_000)] {
+            do {
+                let found = try await tidal.find(RemoteTrack(id: "", title: title, artists: [artist], durationMs: length))
+                say("FLAC of \(title): \(found.map { "\($0.song.title) by \($0.song.artists.joined(separator: ", ")), lossless \($0.isLossless), \($0.song.durationMs / 1000) s" } ?? "NOT FOUND")")
+                XCTAssertNotNil(found)
+            } catch { say("FLAC of \(title): FAILED, \((error as? TidalProblem).map { "\($0)" } ?? "\(type(of: error)) \((error as NSError).code)")"); XCTFail("\(title)") }
+        }
+        let page = await tidal.checkPage()
+        say("Tidal's quick check: \(page == nil ? "not offered" : "offered")")
+    }
+    private final class Kept: @unchecked Sendable { var pass: Data? }
 
     /// Where the sound of a found song is: YouTube may ask a Mac or a server at GitHub whether it is a bot, which says nothing about a phone at home.
     func testWhereTheSoundIs() async throws {
