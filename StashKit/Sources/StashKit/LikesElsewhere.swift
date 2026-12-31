@@ -34,7 +34,8 @@ extension SpotifyClient: LikeTaker {
         return Self.isSaved(answer)
     }
     static func isSaved(_ json: JSON) -> Bool? {
-        guard case .bool(let isSaved)? = json["data"]?["lookup"]?.array?.first?["data"]?["saved"] else { return nil }
+        // Half an answer is none: what is missing in it could read as "no".
+        guard json["errors"] == nil, case .bool(let isSaved)? = json["data"]?["lookup"]?.array?.first?["data"]?["saved"] else { return nil }
         return isSaved
     }
     public func setLiked(_ song: String, _ isLiked: Bool) async throws {

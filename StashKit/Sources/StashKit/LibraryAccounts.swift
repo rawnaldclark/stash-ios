@@ -32,6 +32,8 @@ extension LibraryStore {
             try db.run("DELETE FROM playlists WHERE service = ? AND ref = ?", [.text(service), .text(Self.liked(of: before))])
             try db.run("UPDATE playlists SET ref = ? WHERE service = ? AND ref = 'liked'", [.text(Self.liked(of: before)), .text(service)])
             try db.run("UPDATE playlists SET ref = 'liked', is_gone = 0 WHERE service = ? AND ref = ?", [.text(service), .text(Self.liked(of: account))])
+            // A like that Stash gave in the account before may be the listener's own in this one, and a heart that still waits was meant for the other.
+            try db.run("DELETE FROM service_likes WHERE service = ?", [.text(service)])
             // Undoing a sync of the account before would bring its lists back.
             try forgetUndo()
             return true

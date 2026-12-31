@@ -34,6 +34,36 @@ final class LikesElsewhereTests: XCTestCase {
         return Track(id: -song.id, title: "Song \(ref)", artist: "Marlow Vane", durationMs: 200_000, fileName: "")
     }
 
+    /// Stash liked it in one account; in the next one the like is the listener's own.
+    func testALikeInAnotherAccountIsntStashs() async throws {
+        let likes = try likes(), before = Taker(), after = Taker(["a"]), a = try song("a", on: "spotify"), b = try song("b", on: "spotify")
+        try store.signedIn("one", to: "spotify")
+        await likes.want(true, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", before)
+        await likes.want(true, b, on: ["spotify"])
+        try store.signedOut(of: "spotify")
+        XCTAssertTrue(try store.signedIn("two", to: "spotify"))
+        await likes.want(false, a, on: ["spotify"])
+        let end = await likes.send(to: "spotify", after), told = await (before.told, after.told)
+        XCTAssertEqual(told.0, ["+a"])
+        XCTAssertEqual(told.1, [], "neither taken away, nor given a heart that was meant for the other account")
+        XCTAssertEqual(end, .sent(0))
+    }
+
+    /// Signed out and in again as the same one: Stash still knows its own.
+    func testTheSameAccountAgainKeepsStashsLikes() async throws {
+        let likes = try likes(), there = Taker(), a = try song("a", on: "spotify")
+        try store.signedIn("one", to: "spotify")
+        await likes.want(true, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", there)
+        try store.signedOut(of: "spotify")
+        XCTAssertFalse(try store.signedIn("one", to: "spotify"))
+        await likes.want(false, a, on: ["spotify"])
+        _ = await likes.send(to: "spotify", there)
+        let told = await there.told
+        XCTAssertEqual(told, ["+a", "-a"])
+    }
+
     func testAHeartGoesOutAndIsTakenBack() async throws {
         let likes = try likes(), there = Taker(), a = try song("a")
         await likes.want(true, a, on: ["youtubeMusic"])
@@ -96,14 +126,15 @@ final class LikesElsewhereTests: XCTestCase {
                 let asked = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 guard asked.first(where: { $0.name == "operationName" })?.value == "areEntitiesInLibrary" else { return (400, "", [:]) }
                 let variables = asked.first { $0.name == "variables" }?.value ?? ""
+                if variables.contains("spotify:track:half") { return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"TrackResponseWrapper\",\"data\":{\"__typename\":\"Track\",\"saved\":false}}]},\"errors\":[{\"message\":\"no\"}]}", [:]) }
                 if variables.contains("spotify:track:odd") { return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"UnknownType\"}]}}", [:]) }
                 return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"TrackResponseWrapper\",\"data\":{\"__typename\":\"Track\",\"saved\":\(variables.contains("spotify:track:mine"))}}]}}", [:])
             default: return (200, "", [:])
             }
         }
         let spotify = SpotifyClient(cookie: "c", send: web.send)
-        let mine = await spotify.isLiked("mine"), other = await spotify.isLiked("other"), odd = await spotify.isLiked("odd")
-        XCTAssertEqual([mine, other, odd], [true, false, nil])
+        let mine = await spotify.isLiked("mine"), other = await spotify.isLiked("other"), odd = await spotify.isLiked("odd"), half = await spotify.isLiked("half")
+        XCTAssertEqual([mine, other, odd, half], [true, false, nil, nil])
     }
 
     func testASongFromElsewhereIsLookedFor() async throws {
