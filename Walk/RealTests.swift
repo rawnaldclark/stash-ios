@@ -144,23 +144,31 @@ final class RealTests: XCTestCase {
             return "its words are there"
         }
         step("Starts a radio") {
-            if let radio = try? find(app.buttons, "label == 'Start radio' OR label == 'Radio'", within: 3) { radio.tap() } else {
-                try tap(app.buttons, "label BEGINSWITH 'More options'"); try tap(app.buttons, "label == 'Start radio'")
+            // Where the queue ended, Autoplay radio has already begun one by itself.
+            let radio = try find(app.buttons, "label IN {'Start radio', 'Stop radio', 'Tuning radio'}")
+            for _ in 0..<40 where radio.exists && radio.label == "Tuning radio" { Thread.sleep(forTimeInterval: 0.5) }
+            let onAir = try find(app.buttons, "label IN {'Start radio', 'Stop radio'}", within: 20)
+            let wasOn = onAir.label == "Stop radio"
+            if wasOn {
+                onAir.tap()
+                _ = try find(app.buttons, "label == 'Start radio'")
             }
+            try tap(app.buttons, "label == 'Start radio'")
             // The sheet looks for what it opens with, and has a button of the same name.
             Thread.sleep(forTimeInterval: 14)
             let starts = app.buttons.matching(NSPredicate(format: "label == 'Start radio'")).allElementsBoundByIndex.filter { $0.isHittable }
             guard let go = starts.max(by: { $0.frame.width < $1.frame.width }) else { throw Missing(what: "no way to start it") }
             go.tap()
-            Thread.sleep(forTimeInterval: 12)
+            _ = try find(app.buttons, "label == 'Stop radio'", within: 40)
             try tap(app.buttons, "label == 'Up next' OR label == 'Queue'")
             Thread.sleep(forTimeInterval: 2)
             let next = app.buttons.count
             _ = try? tap(app.buttons, "label == 'Close'", within: 3)
             guard next > 8 else { throw Missing(what: "only \(next) things in the queue's page") }
-            return "\(next) things to tap in the queue"
+            return "\(wasOn ? "one was on by itself, and stopped; " : "")\(next) things to tap in the queue"
         }
         step("The artist's page") {
+            if !app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More options'")).firstMatch.isHittable { closeAnyMenu() }
             try tap(app.buttons, "label BEGINSWITH 'More options'")
             try tap(app.buttons, "label CONTAINS[c] 'View Artist'")
             _ = try find(app.staticTexts, "label CONTAINS[c] 'albums' OR label CONTAINS[c] 'popular' OR label CONTAINS[c] 'top songs' OR label CONTAINS[c] 'singles'", within: 20)

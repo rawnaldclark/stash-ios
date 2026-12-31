@@ -60,6 +60,7 @@ struct Shell: View {
             }
             if playerOpen, let message = library.message { Notice(message: message, undo: library.undo(of: message)) { library.message = nil }.zIndex(2) }
         }
+        .overlay(alignment: .top) { if UserDefaults.standard.bool(forKey: "tellBehind") { TellBehind() } }
         .animation(.spring(duration: 0.35, bounce: 0), value: playerOpen)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: tab, initial: true) { _, new in opened.insert(new); pages.tab = new }
@@ -186,6 +187,25 @@ private struct ClearsChrome: ViewModifier {
     @Environment(\.bottomChrome) private var height
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height) }
+    }
+}
+
+/// Test only: what UIKit has been told of each tab that is built, as VoiceOver reads it: whether it, or anything around it, is hidden from it.
+private struct TellBehind: View {
+    @State private var words = "TELL nothing yet"
+    var body: some View {
+        Text(verbatim: words).font(.system(size: 8)).padding(.top, 60).allowsHitTesting(false)
+            .task { while !Task.isCancelled { words = Self.look(); try? await Task.sleep(for: .seconds(0.5)) } }
+    }
+    private static func look() -> String {
+        var out: [String] = []
+        func walk(_ view: UIView, _ isHidden: Bool, _ isClear: Bool) {
+            let hidden = isHidden || view.accessibilityElementsHidden, clear = isClear || view.isHidden || view.alpha < 0.01 || view.layer.opacity < 0.01
+            if let stack = view.next as? UINavigationController, stack.view === view { out.append("hidden \(hidden) clear \(clear)") }
+            for inside in view.subviews { walk(inside, hidden, clear) }
+        }
+        for window in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) { walk(window, false, false) }
+        return "TELL " + out.joined(separator: "; ")
     }
 }
 
