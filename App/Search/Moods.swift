@@ -78,15 +78,26 @@ struct MoodGrid: View {
         .clearsChrome()
     }
 
+    @ViewBuilder private func card(_ tile: MoodTile) -> some View {
+        let covers = moods.covers[tile.params] ?? []
+        if MoodTry.has("style") {
+            Button { open(tile) } label: { MoodCard(tile: tile, covers: covers) }.buttonStyle(.plain).task { await moods.show(tile) }
+        } else if MoodTry.has("id") {
+            Button { open(tile) } label: { MoodCard(tile: tile, covers: covers).id(covers.count) }.buttonStyle(Pressed()).task { await moods.show(tile) }
+        } else {
+            Button { open(tile) } label: { MoodCard(tile: tile, covers: covers) }.buttonStyle(Pressed()).task { await moods.show(tile) }
+        }
+    }
+
     @ViewBuilder private func section(_ title: String, _ tiles: [MoodTile]) -> some View {
         if !tiles.isEmpty {
             Text(title).stashFont(.title).accessibilityAddTraits(.isHeader).padding(.top, 14).padding(.bottom, 10)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                ForEach(tiles) { tile in
-                    Button { open(tile) } label: { MoodCard(tile: tile, covers: moods.covers[tile.params] ?? []) }
-                        .buttonStyle(Pressed())
-                        .task { await moods.show(tile) }
+            if MoodTry.has("grid") {
+                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                    ForEach(Array(stride(from: 0, to: tiles.count - 1, by: 2)), id: \.self) { n in GridRow { card(tiles[n]); card(tiles[n + 1]) } }
                 }
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) { ForEach(tiles) { card($0) } }
             }
             .padding(.bottom, 10)
         }
@@ -104,7 +115,11 @@ struct MoodCard: View {
     /// The title keeps this far from the left, and from the right as far as the covers reach.
     private static let start: CGFloat = 14, clear: CGFloat = 70
 
-    var body: some View {
+    var body: some View { if MoodTry.has("flat") { flat } else { whole } }
+    private var flat: some View {
+        ZStack(alignment: .leading) { Color.gray; if !covers.isEmpty { fan(fades: false).frame(maxWidth: .infinity, alignment: .trailing) }; Text("\(tile.title) \(covers.count)") }.frame(height: Self.height)
+    }
+    private var whole: some View {
         GeometryReader { g in
             let lines = Self.lines(of: tile.title, in: g.size.width - Self.start - Self.clear)
             // A title that would cut a word, or lose its end, runs on over the covers, which fade under it.
@@ -113,7 +128,7 @@ struct MoodCard: View {
                 LinearGradient(colors: [Color(tile.tint).opacity(0.55), Color(tile.tint).opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .background(Color(palette.elevated))
                 if !covers.isEmpty, MoodTry.how != "C" { fan(fades: runsOn || lines == 2).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 2).transition(MoodTry.how == "D" ? .identity : .opacity) }
-                Text(tile.title)
+                Text("\(tile.title) \(covers.count)")
                     .font(.custom(Self.face, size: Self.size, relativeTo: .headline))
                     .foregroundStyle(Color(palette.text))
                     .lineLimit(2)
@@ -155,7 +170,7 @@ struct MoodCard: View {
     }
 
     private func cover(_ url: String, _ side: CGFloat, _ turn: Double) -> some View {
-        RemoteCover(url: url, corner: 8, size: 48).frame(width: side, height: side).rotationEffect(.degrees(turn))
+        Group { if MoodTry.has("red") { Color.red } else { RemoteCover(url: url, corner: 8, size: 48) } }.frame(width: side, height: side).rotationEffect(.degrees(turn))
     }
 }
 
@@ -198,10 +213,11 @@ struct MoodView: View {
 /// Test only: how the covers are masked, by `-moodTry`.
 struct MoodTry: ViewModifier {
     static let how = UserDefaults.standard.string(forKey: "moodTry") ?? "now"
+    static func has(_ part: String) -> Bool { how.contains(part) }
     let fades: Bool
     private var fade: LinearGradient { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.55), location: 0.42), .init(color: .black, location: 0.7)], startPoint: .leading, endPoint: .trailing) }
     func body(content: Content) -> some View {
-        if Self.how == "now" {
+        if true {
             content.mask { if fades { fade } else { Color.black.padding(-20) } }
         } else if fades { content.mask { fade } } else { content }
     }

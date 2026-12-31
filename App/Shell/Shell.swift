@@ -61,6 +61,7 @@ struct Shell: View {
             if playerOpen, let message = library.message { Notice(message: message, undo: library.undo(of: message)) { library.message = nil }.zIndex(2) }
         }
         .animation(.spring(duration: 0.35, bounce: 0), value: playerOpen)
+        .task { if let then = UserDefaults.standard.string(forKey: "thenTab").flatMap(StashTab.init) { try? await Task.sleep(for: .seconds(3)); tab = then } }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: tab, initial: true) { _, new in opened.insert(new); pages.tab = new }
         .onChange(of: playerOpen, initial: true) { _, now in pages.isPlayerOpen = now }
