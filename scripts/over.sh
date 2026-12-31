@@ -17,7 +17,7 @@ run() { # <seconds> <launch arguments...>
 }
 
 kept() { # <file>: every song with its heart, plays and file, and every playlist with its songs
-  xcrun simctl terminate "$PHONE" $ID; sleep 1
+  xcrun simctl terminate "$PHONE" $ID 2> /dev/null || true; sleep 1
   local stash; stash="$(xcrun simctl get_app_container "$PHONE" $ID data)/Library/Application Support/Stash"
   {
     sqlite3 "$stash/library.db" "select 'song', id, title, artist, album, duration_ms, file_name, format, added_at, liked_at, play_count from tracks order by id"
