@@ -10,6 +10,7 @@ struct StashApp: App {
     @State private var sleep: Sleep
     @State private var sound: Sound
     @State private var crossfading: Crossfading
+    @State private var headphones: Headphones
     @State private var evenness: Evenness
     @State private var tuner: Tuner
     @State private var match: BetterMatch
@@ -150,6 +151,8 @@ struct StashApp: App {
         _sound = State(initialValue: sound)
         let crossfading = Crossfading(player: player)
         _crossfading = State(initialValue: crossfading)
+        let headphones = Headphones(player: player)
+        _headphones = State(initialValue: headphones)
         UIDevice.current.isBatteryMonitoringEnabled = true
         let evenness = Evenness(player: player, library: library)
         _evenness = State(initialValue: evenness)
@@ -301,6 +304,7 @@ struct StashApp: App {
             moods.read()
             sound.read()
             crossfading.read()
+            headphones.read()
             evenness.read()
             tuner.read()
             fullArt.read()
@@ -380,6 +384,7 @@ struct StashApp: App {
                 .environment(sleep)
                 .environment(sound)
                 .environment(crossfading)
+                .environment(headphones)
                 .environment(evenness)
                 .environment(tuner)
                 .environment(match)

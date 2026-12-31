@@ -52,6 +52,7 @@ private struct PlayerFace: View {
     @State private var isDownload = false
     @State private var asksWhatIsWrong = false
     @State private var isPinning = UserDefaults.standard.string(forKey: "ask") == "buttons"
+    @State private var speakers = AirPlayList()
     /// The top bar's: how many buttons it has room for.
     @State private var width: CGFloat = 360
     @State private var height: CGFloat = 760
@@ -139,6 +140,7 @@ private struct PlayerFace: View {
                     FullArtLayer(state: art, square: square, isReading: isReading)
                 }
             }
+            .background { AirPlayPicker(list: speakers).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false).accessibilityHidden(true) }
             .overlay { if art.isOut, !isReading { PagesPace() } }
             .task(id: WidePage(art: track.art, page: fullArt.isOn ? albumPages.page : 0)) {
                 guard track.art != nil else { return art.show(nil, still: true) }
@@ -207,6 +209,12 @@ private struct PlayerFace: View {
 
     private func act(_ action: PlayerAction, on track: Track) {
         switch action {
+        case .airplay:
+            // The menu goes first: the list doesn't come up over it.
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                if !speakers.open() { library.message = "Choose a speaker in Control Center" }
+            }
         case .radio:
             if stations.isTuning { return }
             if stations.onAir != nil { stations.stop() } else { stations.ask(.song(track), keepsPlaying: true) }

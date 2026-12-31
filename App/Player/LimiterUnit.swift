@@ -1,7 +1,7 @@
 import AVFoundation
 import StashKit
 
-/// `Limiter` as a stop on the sound's way through iOS's engine.
+/// `Limiter` as a stop on the sound's way through iOS's engine, with the volume boost in front of it.
 final class LimiterUnit: AUAudioUnit {
     private static var what: AudioComponentDescription {
         AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: 0x6c69_6d74, componentManufacturer: 0x5374_7368, componentFlags: 0, componentFlagsMask: 0)
@@ -26,6 +26,11 @@ final class LimiterUnit: AUAudioUnit {
         for bus in [inlet, outlet] { bus.maximumChannelCount = 8 }
         try super.init(componentDescription: componentDescription, options: options)
     }
+
+    /// How much louder all that comes in is made: the volume boost. The limiter is right behind it.
+    func boost(to factor: Float) { limiter.boost(to: factor) }
+    /// See `Limiter.comesIn`.
+    func comesIn() { limiter.comesIn() }
 
     override var inputBusses: AUAudioUnitBusArray { inlets }
     override var outputBusses: AUAudioUnitBusArray { outlets }

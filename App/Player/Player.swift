@@ -12,7 +12,7 @@ final class Player {
     /// The listener wants it to play. While the sound of a song that streams isn't here yet, `isBuffering` is true too.
     var isPlaying: Bool { room == nil ? isOn : isMeant }
     var isBuffering: Bool { isDry || (room != nil && isMeant && !isOn) }
-    private var isOn = false
+    private var isOn = false { didSet { if isOn { waitsUntil = nil } } }
     private var isDry = false
     /// The session that leads this player: what is asked of the player is asked of the room, and only the room moves it.
     private(set) var room: RoomSession?
@@ -59,6 +59,9 @@ final class Player {
     @ObservationIgnored private var way = Way()
     @ObservationIgnored private var equalizer = Equalizer()
     @ObservationIgnored private var isComparing = false
+    /// The volume boost in decibels, and whether a finger is on its slider.
+    @ObservationIgnored private var boost = 0
+    @ObservationIgnored private var isBoostHeld = false
     @ObservationIgnored private var sounding: Voice? {
         didSet {
             if fade == nil { node.volume = sounding?.gain ?? 1 }
@@ -71,8 +74,10 @@ final class Player {
     @ObservationIgnored private var fade: Fade?
     /// How many seconds one song fades into the next; 0 is not at all.
     @ObservationIgnored private var crossfade = 0.0
-    /// What each song's sound is multiplied by, so that all are equally loud; nil without loudness normalization.
-    @ObservationIgnored private var level: ((Track) -> Float)?
+    /// What a song's sound is multiplied by, so that all are equally loud; for one that streams, by how loud its service says it is.
+    typealias Level = (_ track: Track, _ stated: Loudness?) -> Float
+    /// Nil without loudness normalization.
+    @ObservationIgnored private var level: Level?
     /// The concert pitch that every song is brought to, and what is known of each song's own.
     @ObservationIgnored private var tuning = Tuning.standard
     @ObservationIgnored private var tuningOf: ((Track) -> SongTuning)?
@@ -109,6 +114,33 @@ final class Player {
     @ObservationIgnored private var soundsSince: TimeInterval?
     @ObservationIgnored private let rule: Listen.Rule
     @ObservationIgnored private var resumeAfterInterruption = false
+    /// The listener wants the music to go on when headphones that were pulled out are back.
+    @ObservationIgnored var resumesOnReconnect = false {
+        didSet {
+            guard resumesOnReconnect != oldValue else { return }
+            leavesUnpluggingToUs()
+            if !resumesOnReconnect { stopWaiting() }
+        }
+    }
+    /// How long it waits for them, in seconds: as Android does.
+    @ObservationIgnored var patience = 300.0
+    /// They were pulled out while the music played, and nothing else has happened since. Until then they start it again.
+    @ObservationIgnored private var waitsUntil: ContinuousClock.Instant? {
+        didSet {
+            waiting?.cancel()
+            waiting = waitsUntil.map { end in
+                Task { [weak self] in
+                    try? await Task.sleep(until: end, clock: .continuous)
+                    if !Task.isCancelled { self?.stopWaiting() }
+                }
+            }
+        }
+    }
+    @ObservationIgnored private var waiting: Task<Void, Never>?
+    var isWaitingForHeadphones: Bool { waitsUntil != nil }
+    /// Where the sound goes now.
+    private(set) var outputs: [AVAudioSession.Port] = []
+    var isOnAirPlay: Bool { outputs.contains(.airPlay) }
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// What was last written, so a queue is only written when it changed.
@@ -138,6 +170,7 @@ final class Player {
     /// The volume of the song that is on, and whether its sound goes by a mixer of its own: for the tests.
     var songVolume: Float { node.volume }
     var isMixed: Bool { way.isBlended }
+    var isShaped: Bool { way.isShaped }
     /// How far the song that is on and the other node's are moved, in cents: for the tests.
     var pitches: (Float, Float) { let lane = lane(of: node); return (tuners[lane].pitch, tuners[1 - lane].pitch) }
     /// How loud the song that is on and the next one are, during a fade: for the tests.
@@ -218,6 +251,7 @@ final class Player {
         for unit in units { engine.attach(unit) }
         for stage in tuners + [stretch] { stage.pitch = 0 }
         engine.connect(node, to: engine.mainMixerNode, format: nil)
+        outputs = Self.route
         listen()
         takeRemoteCommands()
         library.onArrival = { [weak self] in self?.arrived($0, $1) }
@@ -300,6 +334,7 @@ final class Player {
 
     func pause() {
         if let room { return room.pause() }
+        stopWaiting()
         halt(keepsAwake: false)
     }
     /// [keepsAwake]: iOS would end Stash in the background, and the room plays on.
@@ -344,7 +379,15 @@ final class Player {
         shape()
         takeWay(from: now())
     }
-    private func shape() { if equalizer.on { shaper.set(equalizer, comparing: isComparing, rate: front.outputFormat(forBus: 0).sampleRate) } }
+    private func shape() { if equalizer.on || way.isShaped || boost > 0 { shaper.set(equalizer, comparing: isComparing, boost: boost, rate: front.outputFormat(forBus: 0).sampleRate) } }
+
+    /// The volume boost, in whole decibels. [isHeld]: its slider is being moved, so a stop at 0 on the way doesn't take the song out of it and back.
+    func setBoost(_ db: Int, isHeld: Bool = false) {
+        guard db != boost || isHeld != isBoostHeld else { return }
+        (boost, isBoostHeld) = (db, isHeld)
+        shape()
+        takeWay(from: now())
+    }
     /// Where the way through the units that shape the sound begins.
     private var front: AVAudioNode { if way.isBlended { meeting } else { node } }
 
@@ -357,15 +400,15 @@ final class Player {
     }
 
     /// Every song at a volume of its own from here on, or none.
-    func setLevels(_ new: ((Track) -> Float)?) {
+    func setLevels(_ new: Level?) {
         level = new
         for voice in [sounding, handedOver, incoming] {
-            if let voice, let entry = queue.entries.first(where: { $0.id == voice.id }) { voice.gain = gain(of: library.current(entry.track)) }
+            if let voice, let entry = queue.entries.first(where: { $0.id == voice.id }) { voice.gain = gain(of: library.current(entry.track), voice.reader) }
         }
         if fade == nil { node.volume = sounding?.gain ?? 1 }
         takeWay(from: now())
     }
-    private func gain(of track: Track) -> Float { level?(track) ?? 1 }
+    private func gain(of track: Track, _ reader: StreamReader? = nil) -> Float { level?(track, reader?.about?.loudness) ?? 1 }
 
     // MARK: Tuning
 
@@ -458,7 +501,10 @@ final class Player {
     nonisolated private static func block(_ ear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) -> AVAudioNodeTapBlock { { buffer, _ in ear(buffer) } }
 
     /// A node's own volume reaches only a mixer that comes right after it: with the equalizer or another speed in between, the song goes through one first.
-    private var wantedWay: Way { Way(isStretched: speed != 1 || room != nil, isShaped: equalizer.on, isBlended: crossfade > 0 || isTuned || level != nil && (speed != 1 || room != nil || equalizer.on), isTuned: isTuned) }
+    private var wantedWay: Way {
+        let isStretched = speed != 1 || room != nil, isShaped = equalizer.on || boost > 0 || isBoostHeld && way.isShaped
+        return Way(isStretched: isStretched, isShaped: isShaped, isBlended: crossfade > 0 || isTuned || level != nil && (isStretched || isShaped), isTuned: isTuned)
+    }
     /// Where the sound's way through the engine isn't the wanted one, the song goes on by the new one from [place].
     @discardableResult
     private func takeWay(from place: Double) -> Bool {
@@ -561,7 +607,7 @@ final class Player {
             takeSpeed(1)
         }
         self.room = room
-        guard room == nil else { return }
+        guard room == nil else { return stopWaiting() }
         (isMeant, hasEnded, isTold) = (false, false, false)
         takeSpeed(1)
         discard()
@@ -617,6 +663,7 @@ final class Player {
     // MARK: The engine
 
     private func stop() {
+        stopWaiting()
         endHearing()
         discard()
         dropAhead()
@@ -714,6 +761,7 @@ final class Player {
         guard node.outputFormat(forBus: 0) != format || way != wantedWay else { return }
         // The way behind the blend stays as it is: only this song comes in by another format.
         if way == wantedWay, way.isBlended { return join(node, format) }
+        if !way.isShaped, wantedWay.isShaped { shaper.comesIn() }
         way = wantedWay
         let ear = ear
         listen(with: nil)
@@ -749,6 +797,7 @@ final class Player {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default)
+            leavesUnpluggingToUs()
             try session.setActive(true)
             if !engine.isRunning { try engine.start() }
             return true
@@ -840,7 +889,7 @@ final class Player {
             }
             guard left < ready(12), sounding.isWhole, let reader = ahead?.reader, reader.format == sounding.format else { return }
             ahead = nil
-            let voice = Voice(next.id, on: node, sounding.format, track.id, gain: gain(of: track), own: own(of: track, at: next.id), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
+            let voice = Voice(next.id, on: node, sounding.format, track.id, gain: gain(of: track, reader), own: own(of: track, at: next.id), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: nodeStart, reader: reader)
             handedOver = voice
             feed(voice)
         }
@@ -866,7 +915,7 @@ final class Player {
                 }
                 guard left < crossfade + 12, let reader = ahead?.reader else { return }
                 ahead = nil
-                let voice = Voice(next.id, on: spare, reader.format, track.id, gain: gain(of: track), own: own(of: track, at: next.id), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: 0, reader: reader)
+                let voice = Voice(next.id, on: spare, reader.format, track.id, gain: gain(of: track, reader), own: own(of: track, at: next.id), start: 0, length: AVAudioFramePosition(reader.length), nodeStart: 0, reader: reader)
                 incoming = voice
                 join(spare, voice.format)
                 feed(voice)
@@ -975,7 +1024,7 @@ final class Player {
     private func begin(_ id: UUID, _ reader: StreamReader, at seconds: Double, after before: Task<Void, Never>? = nil) {
         let rate = reader.format.sampleRate, length = AVAudioFramePosition(reader.length), start = max(0, min(AVAudioFramePosition(seconds * rate), length - 1))
         let track = queue.entries.first { $0.id == id }.map { library.current($0.track) }
-        let voice = Voice(id, on: node, reader.format, track?.id ?? 0, gain: track.map(gain(of:)) ?? 1, own: versions[id] == nil ? track.map { own(of: $0, at: id) } ?? .unmeasured : .unmeasured, start: start, length: length, nodeStart: 0, reader: reader)
+        let voice = Voice(id, on: node, reader.format, track?.id ?? 0, gain: track.map { gain(of: $0, reader) } ?? 1, own: versions[id] == nil ? track.map { own(of: $0, at: id) } ?? .unmeasured : .unmeasured, start: start, length: length, nodeStart: 0, reader: reader)
         connect(voice.format)
         sounding = voice
         about = reader.about
@@ -1229,7 +1278,12 @@ final class Player {
         }
         on(AVAudioSession.interruptionNotification, nil) { player, note in
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
-            if type == .began {
+            let reason = (note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt).flatMap(AVAudioSession.InterruptionReason.init)
+            if type == .began, reason == .routeDisconnected {
+                Self.note("interrupted: the headphones went")
+                player.resumeAfterInterruption = false
+                player.unplugged(from: player.outputs)
+            } else if type == .began {
                 Self.note("interrupted\(player.isOn ? " while playing" : "")")
                 player.resumeAfterInterruption = player.isPlaying
                 player.wasPaused()
@@ -1240,20 +1294,69 @@ final class Player {
             }
         }
         on(AVAudioSession.routeChangeNotification, nil) { player, note in
-            // Headphones pulled out: pause, never play on out loud.
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
-            if reason == .oldDeviceUnavailable { player.wasPaused() }
-            let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ", ")
+            let before = (note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)?.outputs.map(\.portType) ?? player.outputs
+            player.routeChanged(reason, from: before, to: Self.route)
+            let outputs = player.outputs.map(\.rawValue).joined(separator: ", ")
             Self.note("sound goes to \(outputs.isEmpty ? "nothing" : outputs) (reason \(reason?.rawValue ?? 0))")
         }
         on(.AVAudioEngineConfigurationChange, engine) { player, _ in
             // The output changed and the engine stopped itself: carry on from the same place.
-            if !player.engine.isRunning, player.isOn { player.reload() }
+            guard !player.engine.isRunning else { return }
+            if player.isOn { return player.reload() }
+            guard player.isWaitingForHeadphones else { return }
+            player.reload()
+            player.stayAwake()
         }
         on(AVAudioSession.mediaServicesWereResetNotification, nil) { player, _ in
             Self.note("iOS started its audio again")
             if player.current != nil { player.reload() }
         }
+    }
+
+    private static var route: [AVAudioSession.Port] { AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType) }
+
+    func routeChanged(_ reason: AVAudioSession.RouteChangeReason?, from before: [AVAudioSession.Port], to now: [AVAudioSession.Port]) {
+        if outputs != now { outputs = now }
+        switch reason {
+        case .oldDeviceUnavailable: unplugged(from: before)
+        case .newDeviceAvailable where isWaitingForHeadphones && now.contains(where: \.isHeadphones):
+            // A pair that connects may change the route several times (Android's DEBOUNCE_MS).
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                self?.goOnInHeadphones()
+            }
+        default: break
+        }
+    }
+    /// Headphones pulled out: pause, never play on out loud.
+    private func unplugged(from before: [AVAudioSession.Port]) {
+        // iOS may tell it twice, and what is waiting goes on waiting. Music that was paused already stays paused, whoever did it.
+        if isWaitingForHeadphones { return stayAwake() }
+        guard resumesOnReconnect, room == nil, isOn, before.contains(where: \.isHeadphones) else { return wasPaused() }
+        halt(keepsAwake: true)
+        waitsUntil = ContinuousClock.now + .seconds(patience)
+        stayAwake()
+    }
+    private func goOnInHeadphones() {
+        guard let waitsUntil, ContinuousClock.now < waitsUntil, outputs.contains(where: \.isHeadphones) else { return }
+        Self.note("the headphones are back: the music goes on")
+        resume()
+    }
+    /// iOS puts a player to sleep that plays nothing, and one that sleeps isn't told of headphones: the engine runs on, silent.
+    private func stayAwake() {
+        guard !engine.isRunning else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try engine.start()
+        } catch { Self.note("couldn't wait for the headphones: \(Journal.words(error))") }
+    }
+    /// From iOS 17 on it interrupts the music itself when headphones go, which would end the waiting before it began: `unplugged` pauses it here.
+    private func leavesUnpluggingToUs() { try? AVAudioSession.sharedInstance().setPrefersInterruptionOnRouteDisconnect(!resumesOnReconnect) }
+    private func stopWaiting() {
+        guard isWaitingForHeadphones else { return }
+        waitsUntil = nil
+        if !isOn, room == nil { engine.pause() }
     }
 
     /// From outside of Stash. In a session that is this phone's alone, but for its host's.
@@ -1318,4 +1421,9 @@ final class Player {
     private nonisolated static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
+}
+
+extension AVAudioSession.Port {
+    /// What Android counts too: in the ear, on a cable or without one, or behind a DAC.
+    var isHeadphones: Bool { [.headphones, .bluetoothA2DP, .bluetoothLE, .usbAudio].contains(self) }
 }

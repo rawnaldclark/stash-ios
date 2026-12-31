@@ -8,14 +8,14 @@ final class PlayerButtonsTests: XCTestCase {
         let name = UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let buttons = PlayerButtons(defaults: defaults)
-        XCTAssertEqual(buttons.pins, [.radio, .queue])
+        XCTAssertEqual(buttons.pins, [.airplay, .radio, .queue])
         XCTAssertEqual(buttons.title, .sleep)
-        for action in [PlayerAction.lyrics, .save, .share] { XCTAssertTrue(buttons.toggle(action)) }
+        for action in [PlayerAction.lyrics, .save] { XCTAssertTrue(buttons.toggle(action)) }
         XCTAssertFalse(buttons.toggle(.speed), "the bar is full")
         XCTAssertTrue(buttons.toggle(.radio))
         buttons.title = .action(.speed)
         let again = PlayerButtons(defaults: defaults)
-        XCTAssertEqual(again.pins, [.lyrics, .queue, .save, .share])
+        XCTAssertEqual(again.pins, [.airplay, .lyrics, .queue, .save])
         XCTAssertEqual(again.title, .action(.speed))
         again.reset()
         again.title = .nothing
@@ -28,8 +28,7 @@ final class PlayerButtonsTests: XCTestCase {
         let name = UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let buttons = PlayerButtons(defaults: defaults)
-        buttons.toggle(.radio)
-        buttons.toggle(.queue)
+        for action in PlayerAction.usualPins { buttons.toggle(action) }
         XCTAssertEqual(PlayerButtons(defaults: defaults).pins, [])
     }
 

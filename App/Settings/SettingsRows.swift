@@ -105,3 +105,8 @@ struct SettingsSegments<Value: Hashable>: View {
         .background(Color(palette.elevated), in: RoundedRectangle(cornerRadius: 14))
     }
 }
+
+extension View {
+    /// The screenshots show the lower part of a long page too: `-at end`.
+    func asPictured() -> some View { defaultScrollAnchor(UserDefaults.standard.string(forKey: "at") == "end" ? .bottom : nil) }
+}

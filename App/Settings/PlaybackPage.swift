@@ -44,10 +44,13 @@ struct PlaybackPage: View {
                         CrossfadeRows()
                     }
                     .glassCard()
+                    SettingsLabel("Headphones")
+                    VStack(spacing: 0) { HeadphoneRows() }.glassCard()
                 }
                 .padding(.horizontal, 16)
             }
             .clearsChrome()
+            .asPictured()
         }
         .background(Color(palette.background).ignoresSafeArea())
         .stashPage()

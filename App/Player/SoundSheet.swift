@@ -1,8 +1,10 @@
 import StashKit
 import SwiftUI
 
-/// Android's Sound sheet: the equalizer, whose curve is what you drag.
+/// Android's Sound sheet: the equalizer, whose curve is what you drag, and under it the volume boost.
 struct SoundSheet: View {
+    /// Opened for the boost, which a small phone has to scroll to.
+    var atBoost = false
     @Environment(Sound.self) private var sound
     @Environment(\.palette) private var palette
     @Environment(\.album) private var album
@@ -15,6 +17,7 @@ struct SoundSheet: View {
 
     var body: some View {
         let eq = sound.equalizer
+        ScrollViewReader { sheet in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 header(eq)
@@ -27,9 +30,16 @@ struct SoundSheet: View {
                 }
                 .padding(.horizontal, 16)
                 buttons(eq)
+                BoostPart().padding(.horizontal, 16).id("boost")
             }
             .padding(.top, 20)
             .padding(.bottom, 16)
+        }
+        .task {
+            // Laid out first: until then there is nothing to go to.
+            guard atBoost, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+            withAnimation(.easeInOut(duration: 0.35)) { sheet.scrollTo("boost", anchor: .bottom) }
+        }
         }
         .scrollBounceBehavior(.basedOnSize)
         .foregroundStyle(Color(palette.text))
@@ -111,7 +121,7 @@ struct SoundSheet: View {
 
     private func compare(_ eq: Equalizer) -> some View {
         HStack(spacing: 12) {
-            Text(sound.isComparing ? "Without the equalizer, at the same loudness" : eq.on ? "" : "Equalizer off. You hear the song as it was made.")
+            Text(sound.isComparing ? "Without the equalizer, at the same loudness" : eq.on ? "" : sound.boost > 0 ? "Equalizer off." : "Equalizer off. You hear the song as it was made.")
                 .stashFont(.bodySmall).foregroundStyle(Color(palette.textSecondary)).frame(maxWidth: .infinity, alignment: .leading)
             Label("Hold to compare", systemImage: "circle.lefthalf.filled")
                 .stashFont(.label)
@@ -158,6 +168,60 @@ struct SoundSheet: View {
         }
         .buttonStyle(Pressed())
         .padding(.horizontal, 16)
+    }
+}
+
+/// The volume boost, under a line of its own: it isn't the equalizer's, whose switch, Reset and looks leave it alone. Below the slider what it does, and a word of care once it is up.
+private struct BoostPart: View {
+    @Environment(Sound.self) private var sound
+    @Environment(\.palette) private var palette
+    @Environment(\.album) private var album
+
+    private static let care = "Loud music can harm your hearing and small speakers. Songs that are already loud change less."
+
+    var body: some View {
+        let db = sound.boost
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Color(palette.text).opacity(0.08)).frame(height: 1).padding(.bottom, 12)
+            HStack {
+                Text("Volume boost").stashFont(.body)
+                Spacer(minLength: 0)
+                Text(verbatim: VolumeBoost.words(db)).stashFont(.body).monospacedDigit().foregroundStyle(Color(db == 0 ? palette.textSecondary : palette.text))
+            }
+            .accessibilityHidden(true)
+            GeometryReader { g in
+                let width: Double = g.size.width - 16, x = width * Double(db) / Double(VolumeBoost.most)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(palette.text).opacity(0.14)).frame(height: 4)
+                    Capsule().fill(album.accent).frame(width: db == 0 ? 0 : x + 8, height: 4)
+                    Circle().fill(Color(palette.text)).frame(width: 16, height: 16).offset(x: x)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { finger in
+                        let share: Double = (finger.location.x - 8) / max(1, width)
+                        sound.setBoost(Int((min(1, max(0, share)) * Double(VolumeBoost.most)).rounded()), isHeld: true)
+                    }
+                    .onEnded { _ in sound.setBoost(sound.boost) })
+            }
+            .frame(height: 44)
+            .accessibilityElement()
+            .accessibilityLabel("Volume boost")
+            .accessibilityValue(VolumeBoost.words(db))
+            .accessibilityAdjustableAction { sound.setBoost(db + ($0 == .increment ? 1 : -1)) }
+            // The word of care keeps its room, so nothing moves when it comes.
+            ZStack(alignment: .topLeading) {
+                Text(Self.care).opacity(0).accessibilityHidden(true)
+                Text(db > 0 ? Self.care : "Plays music louder than your phone's highest volume.").id(db > 0).transition(.opacity)
+            }
+            .stashFont(.bodySmall)
+            .foregroundStyle(Color(palette.textSecondary))
+            .fixedSize(horizontal: false, vertical: true)
+            .animation(.easeInOut(duration: 0.35), value: db > 0)
+        }
+        // A finger that was still on it as the sheet went.
+        .onDisappear { sound.setBoost(sound.boost) }
     }
 }
 
