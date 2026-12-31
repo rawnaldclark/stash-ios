@@ -126,14 +126,15 @@ final class LikesElsewhereTests: XCTestCase {
                 let asked = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 guard asked.first(where: { $0.name == "operationName" })?.value == "areEntitiesInLibrary" else { return (400, "", [:]) }
                 let variables = asked.first { $0.name == "variables" }?.value ?? ""
+                if variables.contains("spotify:track:half") { return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"TrackResponseWrapper\",\"data\":{\"__typename\":\"Track\",\"saved\":false}}]},\"errors\":[{\"message\":\"no\"}]}", [:]) }
                 if variables.contains("spotify:track:odd") { return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"UnknownType\"}]}}", [:]) }
                 return (200, "{\"data\":{\"lookup\":[{\"__typename\":\"TrackResponseWrapper\",\"data\":{\"__typename\":\"Track\",\"saved\":\(variables.contains("spotify:track:mine"))}}]}}", [:])
             default: return (200, "", [:])
             }
         }
         let spotify = SpotifyClient(cookie: "c", send: web.send)
-        let mine = await spotify.isLiked("mine"), other = await spotify.isLiked("other"), odd = await spotify.isLiked("odd")
-        XCTAssertEqual([mine, other, odd], [true, false, nil])
+        let mine = await spotify.isLiked("mine"), other = await spotify.isLiked("other"), odd = await spotify.isLiked("odd"), half = await spotify.isLiked("half")
+        XCTAssertEqual([mine, other, odd, half], [true, false, nil, nil])
     }
 
     func testASongFromElsewhereIsLookedFor() async throws {
