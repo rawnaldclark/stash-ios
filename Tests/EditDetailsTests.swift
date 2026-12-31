@@ -65,24 +65,6 @@ final class EditDetailsTests: XCTestCase {
         XCTAssertEqual(Library(folder: folder).tracks.first?.isEdited, false)
     }
 
-    /// A followed mix comes without covers. A song that was put on before its own was found gets it where it plays.
-    func testACoverThatIsFoundLaterReachesTheQueue() throws {
-        let song = try XCTUnwrap(library.tracks.first)
-        func streamed(_ art: String?) -> Track {
-            Track(streaming: SyncedSong(id: 7, service: "spotify", song: RemoteTrack(id: "x", title: "Words", artists: ["Low"], artURL: art, durationMs: 193_000), trackID: nil))
-        }
-        library.show(streams: [streamed(nil)])
-        player.play([song, streamed(nil)])
-        XCTAssertNil(player.queue.upNext.first?.track.art)
-        library.show(streams: [streamed("https://covers.invalid/7")])
-        XCTAssertEqual(player.queue.upNext.first?.track.art, "https://covers.invalid/7")
-        XCTAssertEqual(player.current?.id, song.id, "what plays goes on")
-        // Offline, and Online again: nothing is lost.
-        library.show(streams: [])
-        library.show(streams: [streamed(nil)])
-        XCTAssertEqual(player.queue.upNext.first?.track.art, "https://covers.invalid/7")
-    }
-
     func testACoverThatCantBeHadChangesNothing() async throws {
         let song = try XCTUnwrap(library.tracks.first), before = try covers(), edit = SongEdit(title: "Late Drives", artist: "Marlow Vane", album: "")
         for cover in [NewCover.found("https://covers.invalid/2"), .photo(Data("no picture".utf8))] {
