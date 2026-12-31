@@ -38,7 +38,8 @@ final class WalkTests: XCTestCase {
             guard Date() < end else { break }
             let dark = !shot.name.hasPrefix("light")
             if dark != isDark { XCUIDevice.shared.appearance = dark ? .dark : .light; isDark = dark }
-            app.launchArguments = shot.arguments
+            // As in screenshots.sh: with the parts that wait for their first try, but for the last screens, which are Stash as people get it.
+            app.launchArguments = ["-everything", shot.name.contains("-released-") ? "NO" : "YES"] + shot.arguments
             app.launch()
             Thread.sleep(forTimeInterval: shot.wait)
             XCTAssertEqual(app.state, .runningForeground, "Stash isn't running on \(shot.name)")
