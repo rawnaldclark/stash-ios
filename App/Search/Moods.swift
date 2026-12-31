@@ -92,13 +92,13 @@ struct MoodGrid: View {
     @ViewBuilder private func section(_ title: String, _ tiles: [MoodTile]) -> some View {
         if !tiles.isEmpty {
             Text(title).stashFont(.title).accessibilityAddTraits(.isHeader).padding(.top, 14).padding(.bottom, 10)
-            if MoodTry.has("grid") {
+            Group { if MoodTry.has("grid") {
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                     ForEach(Array(stride(from: 0, to: tiles.count - 1, by: 2)), id: \.self) { n in GridRow { card(tiles[n]); card(tiles[n + 1]) } }
                 }
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) { ForEach(tiles) { card($0) } }
-            }
+            } }
             .padding(.bottom, 10)
         }
     }
