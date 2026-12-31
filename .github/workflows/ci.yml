@@ -120,7 +120,7 @@ jobs:
       - name: Its sign-ins and settings
         run: bash scripts/kept.sh old "${{ matrix.old.name }}"
       - name: This build over it, and back
-        if: always()
+        if: ${{ !cancelled() }}
         run: bash scripts/over.sh old/build/Build/Products/Debug-iphonesimulator/Stash.app build/Build/Products/Debug-iphonesimulator/Stash.app "${{ matrix.old.name }}"
 
   kit:
