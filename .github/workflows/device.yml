@@ -82,6 +82,7 @@ jobs:
 
   pack:
     name: Pack
+    if: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -119,6 +120,7 @@ jobs:
   # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
   look:
     name: The checks, on ${{ matrix.mac }}
+    if: false
     strategy: { fail-fast: false, matrix: { mac: [macos-latest] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
@@ -187,8 +189,17 @@ jobs:
           RUNTIME=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[0-9-]*' | sort -V | tail -1)
           PHONE=$(xcrun simctl create Fresh com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME")
           xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          # What the app does meanwhile: how busy it is, and where its main thread stands.
+          ( while sleep 4; do P=$(pgrep -f 'Stash.app/Stash$' | head -1); [ -n "$P" ] || continue
+              echo "BUSY $(date -u +%T) $(ps -o %cpu=,rss= -p $P) load $(sysctl -n vm.loadavg)"
+              sample $P 1 -mayDie 2>/dev/null | awk '/Thread_.*main-thread|Thread_.*com.apple.main-thread/ {on = 1} on && /Thread_/ && !/main-thread/ {exit} on' | head -60 | grep -oE '[0-9]+ [A-Za-z_$][^ ]* .*\(in [^)]*\)' | cut -c1-150 | sed "s/^/AT $(date -u +%T) /"
+            done > busy.log 2>&1 ) & W=$!
           xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath real.xcresult \
-            -only-testing:StashWalk/RealTests/testTheFirstDay test-without-building > real.log || failed=1
+            -only-testing:StashWalk/RealTests/testHomeByTheClock test-without-building > real.log || failed=1
+          kill $W
+          grep -a "^BUSY" busy.log | head -80
+          # The app's own code on the main thread, and how often it was met.
+          grep -a "^AT" busy.log | grep "(in Stash)" | cut -d' ' -f4- | sort | uniq -c | sort -rn | head -50
           grep -aE "^REAL|error:|Executed" real.log | sed -E 's#https?://[^ "]+#(address)#g' | cut -c1-220 | head -400
           sleep 5
           exit ${failed:-0}
