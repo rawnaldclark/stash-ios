@@ -3,11 +3,15 @@ import Foundation
 /// Android's limiter, for what the equalizer's boosts take over full scale: it sees a peak coming and has the sound turned down by the time it arrives, so nothing is clipped, and it
 /// looks between the samples too. Under the ceiling it is a short delay and nothing else, bit for bit.
 ///
+/// In front of it everything can be made louder, by `boost(to:)`: Android's volume boost, whose peaks are the limiter's then.
+///
 /// All its memory is taken by `configure`; `process` takes none and waits for nothing, so it can run where iOS asks for the sound.
 public final class Limiter {
     /// −1 dBFS: room for what a phone draws between the samples, and for Bluetooth.
     public static let ceiling: Float = 0.891
 
+    /// How long the boost takes to a new value: a rise the ear can follow, also when the slider's end is tapped.
+    private static let glideMs = 120.0
     private static let lookAheadMs = 5.0, fastReleaseMs = 50.0, slowAttackMs = 80.0, slowReleaseMs = 800.0
     /// Up to this rate the peaks between samples are looked for at four times the rate, up to twice this at twice, above not.
     private static let oversampleUpTo = 48_000.0
@@ -29,10 +33,25 @@ public final class Limiter {
     private var fast = 1.0, slow = 1.0, fastRelease = 0.0, slowAttack = 0.0, slowRelease = 0.0
     /// Frames since the sound last had to be turned down; `rest` once it goes through untouched again.
     private var quiet = Limiter.rest
+    /// What the boost is to come to: written by whoever sets it, and read where the sound is made.
+    private let wanted: UnsafeMutablePointer<Float>
+    /// Where it is, where it is on its way to, and how far it goes with each frame.
+    private var gain: Float = 1, target: Float = 1, step: Float = 0, glide: Float = 1
 
-    public init() {}
+    public init() {
+        wanted = .allocate(capacity: 1)
+        wanted.initialize(to: 1)
+    }
 
-    deinit { release() }
+    deinit {
+        release()
+        wanted.deallocate()
+    }
+
+    /// Everything that comes in from here on is multiplied by [factor], once it has glided there. A song that begins, or another place in it, finds the boost as it is.
+    public func boost(to factor: Float) { wanted.pointee = factor }
+    /// The sound goes through here from now on, and didn't before: it comes in as loud as it was. Nothing may be going through while this is called.
+    public func comesIn() { (gain, target) = (1, 1) }
 
     private func release() {
         for part in [taps, history, line, queueValue, meanA, meanB] { part?.deallocate() }
@@ -49,6 +68,9 @@ public final class Limiter {
         phases = rate <= Self.oversampleUpTo ? 4 : rate <= 2 * Self.oversampleUpTo ? 2 : 1
         detectDelay = phases > 1 ? Self.tapCount / 2 : 0
         settled = window + 2 * half
+        glide = Float(max(1, rate * Self.glideMs / 1000))
+        // On its way still: from here on in the frames of this rate.
+        step = (target - gain) / glide
         let coefficient = { (ms: Double) in 1 - exp(-1 / (rate * ms / 1000)) }
         fastRelease = coefficient(Self.fastReleaseMs)
         slowAttack = coefficient(Self.slowAttackMs)
@@ -85,7 +107,14 @@ public final class Limiter {
     /// Limits `frames` frames in place; [samples] gives a channel's. Each comes out `delay` frames later.
     public func process(frames: Int, samples: (Int) -> UnsafeMutablePointer<Float>) {
         guard delay > 0, let line, let queueValue, let queueFrame, let meanA, let meanB else { return }
+        let wanted = wanted.pointee
+        if wanted != target { (target, step) = (wanted, (wanted - gain) / glide) }
         for at in 0..<frames {
+            if gain != target {
+                gain += step
+                if step >= 0 ? gain >= target : gain <= target { gain = target }
+            }
+            if gain != 1 { for channel in 0..<channels { samples(channel)[at] *= gain } }
             let envelope = envelope(peak(at, samples))
             // The lowest envelope of the last `window` frames: the one too old goes, then all that this one undercuts.
             if queueCount > 0, queueFrame[queueHead] <= frame - window {

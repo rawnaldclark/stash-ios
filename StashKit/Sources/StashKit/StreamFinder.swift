@@ -135,7 +135,7 @@ public actor StreamFinder {
     /// YouTube's file, under a name of its own for each length: another app's may be another file, and parts of two don't fit together.
     private static func found(_ file: SoundFile, _ name: String, settles: Int) -> FoundSound {
         let length = file.length.map { "-\($0)" } ?? ""
-        return FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC", video: file.video), key: name + ".youtube" + length, settles: settles)
+        return FoundSound(place: .file(file.url, length: file.length), about: SoundAbout(source: "youtube", codec: "AAC", video: file.video, loudness: file.loudness), key: name + ".youtube" + length, settles: settles)
     }
 
     private func fromTidal(_ tidal: Lossless, _ song: RemoteTrack, _ choice: DownloadChoice, _ name: String) async throws -> FoundSound {
@@ -143,7 +143,7 @@ public actor StreamFinder {
         let sound = try await tidal.sound(match.id, choice), rate = sound.sampleRate ?? 44_100, bits = sound.bitDepth ?? 16
         let place: FoundSound.Place = sound.inPieces ? .pieces(try Dash.plan(try await tidal.pieces(sound.url), from: sound.url)) : .file(sound.url, length: nil)
         // A quality of its own under a name of its own: parts of two don't fit together.
-        return FoundSound(place: place, about: SoundAbout(source: "tidal", codec: sound.isLossless ? "FLAC" : "AAC", bitDepth: sound.bitDepth, sampleRate: sound.sampleRate),
+        return FoundSound(place: place, about: SoundAbout(source: "tidal", codec: sound.isLossless ? "FLAC" : "AAC", bitDepth: sound.bitDepth, sampleRate: sound.sampleRate, loudness: sound.loudness),
                           key: name + ".tidal" + (sound.isLossless ? "-\(bits)-\(rate)" : "") + (sound.inPieces ? "-pieces" : ""), settles: SongCache.rank(choice))
     }
 }

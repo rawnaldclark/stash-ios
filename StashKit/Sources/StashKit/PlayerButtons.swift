@@ -3,12 +3,13 @@ import Foundation
 /// What the player can do with its song (Android's NowPlayingAction): a button in its top bar, or a row of its menu. They stand there in this order. Their names are what is
 /// kept, so none of them can be renamed.
 public enum PlayerAction: String, CaseIterable, Identifiable, Sendable {
-    case radio, lyrics, queue, session, save, share, post, album, artist, speed, sound, quality, download
+    case airplay, radio, lyrics, queue, session, save, share, post, album, artist, speed, sound, quality, download
     public var id: Self { self }
 
     /// How many fit in the bar on a small phone.
     public static let mostPins = 5
-    public static let usualPins: Set<PlayerAction> = [.radio, .queue]
+    /// AirPlay is among them: on an iPhone the way to a speaker is looked for on the screen, where Android starts with its own in the menu.
+    public static let usualPins: Set<PlayerAction> = [.airplay, .radio, .queue]
 
     /// The pins as they were kept; the usual ones when none ever were. A name that nothing has any more is passed over.
     public static func pins(_ kept: [String]?) -> Set<PlayerAction> {
@@ -21,6 +22,7 @@ public enum PlayerAction: String, CaseIterable, Identifiable, Sendable {
     /// What it is, whatever state it is in.
     public var name: String {
         switch self {
+        case .airplay: "AirPlay"
         case .radio: "Radio"
         case .lyrics: "Lyrics"
         case .queue: "Queue"

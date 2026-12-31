@@ -1,7 +1,7 @@
 import Foundation
 
 /// How loud a song is as a whole, in LUFS, and its highest true peak, in dBFS: what Android asks ffmpeg's ebur128 for.
-public struct Loudness: Equatable, Sendable {
+public struct Loudness: Codable, Equatable, Sendable {
     public let lufs, peak: Double
     public init(lufs: Double, peak: Double) { self.lufs = lufs; self.peak = peak }
 
@@ -13,6 +13,38 @@ public struct Loudness: Equatable, Sendable {
     public var gain: Double { min(min(12, max(-15, Self.target - lufs)), -1 - peak) }
     /// The same as what a sample is multiplied by.
     public var factor: Float { Float(pow(10, gain / 20)) }
+}
+
+/// How loud a song that streams is, by the word of its service (Android's StatedLevel): only files on this phone are measured. It is about that service's own copy, so it stays with
+/// the stream and is never kept for the song.
+extension Loudness {
+    /// What a recording can be: anything outside is a number that means something else, or nothing.
+    private static let believable = -60.0...0, believablePeak = -60.0...12
+
+    /// [peak] nil: the service doesn't say. The song is taken to reach full scale then, as a mastered one does: it is turned down, and never up.
+    static func stated(_ lufs: Double, peak: Double?) -> Loudness? {
+        guard believable.contains(lufs) else { return nil }
+        return Loudness(lufs: lufs, peak: peak.flatMap { believablePeak.contains($0) ? $0 : nil } ?? 0)
+    }
+
+    /// YouTube's `loudnessDb`: how far a song is over -14 LUFS, or under it.
+    static func youTube(_ db: Double?) -> Loudness? { db.flatMap { stated(-14 + $0, peak: nil) } }
+
+    /// Tidal's: the decibels that would bring the song to -18 LUFS, and its peak as a share of full scale. Both 0 is a song that was never measured.
+    static func replayGain(_ db: Double?, peak: Double?) -> Loudness? {
+        guard let db, db != 0 || peak ?? 0 != 0 else { return nil }
+        return stated(-18 - db, peak: peak.flatMap { $0 > 0 ? 20 * log10($0) : nil })
+    }
+}
+
+/// How much louder than the phone goes everything plays, in whole decibels (Android's boostDb); 0 is off. It has nothing to do with the above: either works without the other.
+public enum VolumeBoost {
+    /// To the ear about twice as loud. Past it a song hardly gets louder: its peaks are already as high as they go.
+    public static let most = 10
+    public static func within(_ db: Int) -> Int { min(most, max(0, db)) }
+    /// "Off", "+6 dB".
+    public static func words(_ db: Int) -> String { db > 0 ? "+\(db) dB" : "Off" }
+    public static func factor(_ db: Int) -> Float { db > 0 ? Float(pow(10, Double(db) / 20)) : 1 }
 }
 
 /// Measures that as a song goes through it, as ITU-R BS.1770-4 and EBU R 128 say.

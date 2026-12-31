@@ -49,10 +49,12 @@ public struct TidalSound: Equatable, Sendable {
     public let codec: String
     public let bitDepth: Int?
     public let sampleRate: Int?
+    /// How loud Tidal says it is.
+    public let loudness: Loudness?
     public var isLossless: Bool { codec == "flac" }
 
-    public init(url: URL, inPieces: Bool, codec: String, bitDepth: Int? = nil, sampleRate: Int? = nil) {
-        self.url = url; self.inPieces = inPieces; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate
+    public init(url: URL, inPieces: Bool, codec: String, bitDepth: Int? = nil, sampleRate: Int? = nil, loudness: Loudness? = nil) {
+        self.url = url; self.inPieces = inPieces; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate; self.loudness = loudness
     }
 }
 
@@ -176,7 +178,7 @@ public actor StashTidal {
         guard let url = answer["url"]?.text.flatMap({ URL(string: $0) }), url.scheme == "https" || url.host == "127.0.0.1", let codec = answer["codec"]?.text,
               ["flac", "aac"].contains(codec) else { throw ServiceProblem.unreadable }
         return TidalSound(url: url, inPieces: answer["manifest"]?.text == "dash", codec: codec, bitDepth: answer["bitDepth"]?.number.map { Int($0) },
-                          sampleRate: answer["sampleRate"]?.number.map { Int($0) })
+                          sampleRate: answer["sampleRate"]?.number.map { Int($0) }, loudness: .replayGain(answer["replayGain"]?.number, peak: answer["peakAmplitude"]?.number))
     }
 
     /// Asks the source how much of today's allowance is used.
