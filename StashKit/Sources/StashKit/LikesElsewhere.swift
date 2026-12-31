@@ -37,11 +37,18 @@ extension SpotifyClient: LikeTaker {
     public func find(_ song: RemoteTrack) async throws -> String? {
         let answer = try await query(.searchDesktop, variables: Self.variables(["searchTerm": SongMatch.query(song), "offset": 0, "limit": 20, "numberOfTopResults": 5,
                                                                                 "includeAudiobooks": false, "includePreReleases": false]))
-        let found = (answer["data"]?["searchV2"]?["tracksV2"]?["items"]?.array ?? []).compactMap { item in
-            let data = item["item"]?["data"] ?? item["data"]
-            return Self.track(data, uri: data?["uri"]?.text)
-        }
+        guard let found = Self.searchedSongs(answer) else { throw ServiceProblem.unreadable }
         return SongMatch.pick(song, from: found)?.id
+    }
+    /// The songs among a search's results. Which of the two shapes comes goes by the query's hash: today's has the first (Android's `parseSearchDesktop`).
+    /// Nil when it is neither: that says nothing about whether the song is there.
+    static func searchedSongs(_ json: JSON) -> [RemoteTrack]? {
+        guard let items = json["data"]?["search"]?["tracks"]?["items"]?.array ?? json["data"]?["searchV2"]?["tracksV2"]?["items"]?.array else { return nil }
+        let found = items.compactMap { item in
+            let data = item["track"] ?? item["item"]?["data"] ?? item["data"]
+            return track(data, uri: data?["uri"]?.text)
+        }
+        return found.isEmpty && !items.isEmpty ? nil : found
     }
 }
 
@@ -53,7 +60,9 @@ public actor LikesElsewhere {
         public enum Why: Equatable, Sendable { case upToDate, waiting, offline, retrying, signedOut, needsYou }
         public var why = Why.upToDate
         public var waiting = 0
-        public init(_ why: Why = .upToDate, waiting: Int = 0) { self.why = why; self.waiting = waiting }
+        /// The last song hearted that the service was asked for and doesn't surely have.
+        public var missing: String?
+        public init(_ why: Why = .upToDate, waiting: Int = 0, missing: String? = nil) { self.why = why; self.waiting = waiting; self.missing = missing }
     }
     static let mostTries = 10, atOnce = 20
 
@@ -62,7 +71,7 @@ public actor LikesElsewhere {
     private let rest: @Sendable (Double) async -> Void
     /// Two never send the same heart.
     private var last: Task<End, Never>?
-    private var offline: Set<String> = [], out: Set<String> = []
+    private var offline: Set<String> = [], out: Set<String> = [], missing: [String: String] = [:]
 
     public init(path: String, now: @escaping @Sendable () -> Date = { Date() }, rest: @escaping @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) throws {
         store = try LibraryStore(path: path)
@@ -70,12 +79,18 @@ public actor LikesElsewhere {
     }
 
     /// A song was hearted, or no longer is. [known]: its ids by service, where the listener or its file says so.
-    public func want(_ isLiked: Bool, _ track: Track, on services: [String], known: [String: String] = [:]) { try? store.wantLiked(isLiked, track, on: services, known: known, at: now()) }
+    public func want(_ isLiked: Bool, _ track: Track, on services: [String], known: [String: String] = [:]) {
+        for service in services { missing[service] = nil }
+        try? store.wantLiked(isLiked, track, on: services, known: known, at: now())
+    }
     /// Switched off: what waited for it goes nowhere.
-    public func forget(_ service: String) { try? store.forgetWantedLikes(on: service) }
+    public func forget(_ service: String) {
+        missing[service] = nil
+        try? store.forgetWantedLikes(on: service)
+    }
     public func state(_ service: String) -> State {
         let rows = (try? store.wantedLikes(on: service)) ?? []
-        if rows.isEmpty { return State() }
+        if rows.isEmpty { return State(missing: missing[service]) }
         if out.contains(service) { return State(.signedOut, waiting: rows.count) }
         if rows.contains(where: { $0.tries >= Self.mostTries }) { return State(.needsYou, waiting: rows.count) }
         return State(offline.contains(service) ? .offline : rows.contains { $0.tries > 0 } ? .retrying : .waiting, waiting: rows.count)
@@ -104,7 +119,11 @@ public actor LikesElsewhere {
                 var id = heart.ref
                 if id == nil { id = try await find(heart.song) }
                 // It isn't there.
-                guard let id else { try? store.settle(heart, isOurs: false); continue }
+                guard let id else {
+                    if heart.isWanted { missing[service] = heart.song.title }
+                    try? store.settle(heart, isOurs: false)
+                    continue
+                }
                 try? store.found(id, for: heart)
                 var was: Bool?
                 if heart.isWanted {

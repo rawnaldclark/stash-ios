@@ -106,16 +106,17 @@ struct HeartsRow: View {
     private var line: some View {
         let state = hearts.states[service] ?? .init(), needsYou = state.why == .needsYou || state.why == .signedOut
         return Button { Task { await hearts.send(byHand: true) } } label: {
-            Text(verbatim: Self.words(state)).stashFont(.bodySmall).foregroundStyle(needsYou ? Color(Palette.error) : state.why == .upToDate ? album.ink : Color(palette.textSecondary))
-                .padding(.horizontal, 15).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Text(verbatim: Self.words(state, on: service)).stashFont(.bodySmall)
+                .foregroundStyle(needsYou ? Color(Palette.error) : state.why == .upToDate && state.missing == nil ? album.ink : Color(palette.textSecondary))
+                .multilineTextAlignment(.leading).padding(.horizontal, 15).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!needsYou)
     }
 
-    static func words(_ state: LikesElsewhere.State) -> String {
+    static func words(_ state: LikesElsewhere.State, on service: Service) -> String {
         switch state.why {
-        case .upToDate: "Up to date"
+        case .upToDate: state.missing.map { "Not found on \(service.name): \($0)" } ?? "Up to date"
         case .waiting: "\(state.waiting) waiting"
         case .offline: "\(state.waiting) waiting for a connection"
         case .retrying: "\(state.waiting) waiting · retrying"
@@ -133,7 +134,7 @@ struct AsksAboutHearts: ViewModifier {
             Button("Cancel", role: .cancel) {}
             Button("I understand") { hearts.set(service, true) }
         } message: { service in
-            Text(verbatim: "Hearting a song in Stash will also Like it on \(service.name), and removing the heart takes that Like away again, but never a Like that was already there. Only likes you add from now on are mirrored.\n\nThis uses the private endpoint the \(service.name) web player uses, not an official API. It can stop working at any time, and in rare cases unofficial access can get an account flagged.")
+            Text(verbatim: "Hearting a song in Stash will also Like it on \(service.name). Removing the heart takes that Like away again when Stash is sure that you hadn't liked the song there yourself. Otherwise the Like stays. Only likes you add from now on are mirrored.\n\nThis uses the private endpoint the \(service.name) web player uses, not an official API. It can stop working at any time, and in rare cases unofficial access can get an account flagged.")
         }
     }
 }
