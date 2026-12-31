@@ -259,10 +259,12 @@ final class Player {
         restore()
     }
 
-    /// A song of the queue goes by other names now.
+    /// A song of the queue goes by other names now, or has another cover.
     private func edited(_ track: Track) {
         guard queue.entries.contains(where: { $0.track.id == track.id }) else { return }
         queue.replace(track.id, with: track)
+        // The lock screen has them too.
+        if current?.id == track.id { return publish() }
         keepQueue()
         onChange()
     }

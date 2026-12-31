@@ -30,10 +30,9 @@ struct SoundSheet: View {
                 }
                 .padding(.horizontal, 16)
                 buttons(eq)
-                BoostPart().padding(.horizontal, 16).id("boost")
+                BoostPart().padding(.horizontal, 16).padding(.bottom, 16).id("boost")
             }
             .padding(.top, 20)
-            .padding(.bottom, 16)
         }
         .task {
             // Laid out first: until then there is nothing to go to.

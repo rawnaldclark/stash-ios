@@ -205,7 +205,13 @@ final class Library {
     // MARK: Songs that stream
 
     /// What the services' playlists have that isn't on this phone; nothing while Stash is Offline.
-    func show(streams new: [Track]) { if new != streams { streams = new } }
+    func show(streams new: [Track]) {
+        guard new != streams else { return }
+        let bare = Set(streams.filter { $0.art == nil }.map(\.id))
+        streams = new
+        // One whose cover was found since may be playing without it.
+        if !bare.isEmpty { for track in new where track.art != nil && bare.contains(track.id) { onEdit(track) } }
+    }
 
     /// Files songs of a service, and returns what plays for each: its file here, or the song itself, to stream.
     func file(_ found: [RemoteTrack], from service: String = "youtubeMusic") -> [Track] {

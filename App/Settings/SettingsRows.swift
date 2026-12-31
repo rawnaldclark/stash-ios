@@ -108,5 +108,15 @@ struct SettingsSegments<Value: Hashable>: View {
 
 extension View {
     /// The screenshots show the lower part of a long page too: `-at end`.
-    func asPictured() -> some View { defaultScrollAnchor(UserDefaults.standard.string(forKey: "at") == "end" ? .bottom : nil) }
+    func asPictured() -> some View { modifier(AsPictured()) }
+}
+private struct AsPictured: ViewModifier {
+    @State private var isAtEnd = false
+    func body(content: Content) -> some View {
+        content.defaultScrollAnchor(isAtEnd ? .bottom : nil).id(isAtEnd).task {
+            // Laid out anew once the tab bar's height is known: the end is behind it before.
+            guard UserDefaults.standard.string(forKey: "at") == "end", (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            isAtEnd = true
+        }
+    }
 }
