@@ -82,7 +82,6 @@ jobs:
 
   pack:
     name: Pack
-    if: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -98,6 +97,14 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
       - run: scripts/device_zip.sh Stash 3-all-tests.zip
+      - env:
+          CONFIGURATION: Release
+          CONFIG_URL: ${{ secrets.STASH_CONFIG_URL }}
+          CONFIG_KEY: ${{ secrets.STASH_CONFIG_KEY }}
+          LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          LASTFM_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
+        run: scripts/device_zip.sh StashWalk 4-first-day-real-services.zip:RealTests/testTheFirstDay
       - run: scripts/device_zip.sh StashWalk 1-pictures-one-half.zip:WalkTests/testOneHalf 2-pictures-the-other-half.zip:WalkTests/testTheOtherHalf
       # As they are, not in a zip once more: Test Lab takes them the way they are downloaded.
       - uses: actions/upload-artifact@v7
@@ -106,6 +113,8 @@ jobs:
         with: { archive: false, path: 2-pictures-the-other-half.zip, retention-days: 30, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
         with: { archive: false, path: 3-all-tests.zip, retention-days: 30, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { archive: false, path: 4-first-day-real-services.zip, retention-days: 30, if-no-files-found: error }
 
   # The same walk in a simulator of the phone that Google has, so that there is something to compare its findings with.
   look:
@@ -139,8 +148,11 @@ jobs:
             TEST_RUNNER_SCREENS=$2 TEST_RUNNER_AGAIN=$3 TEST_RUNNER_SHOTS=$4 TEST_RUNNER_TREE=1 xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -resultBundlePath $1.xcresult \
               -only-testing:StashWalk/WalkTests/testOneHalf test-without-building > $1.log || failed=1
           }
-          xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -only-testing:StashWalk/WalkTests/testTheTabsBehind test-without-building > behind.log || failed=1
-          grep -aE "^BEHIND|error:|Executed" behind.log | cut -c1-260
+          TEST_RUNNER_SCREENS= xcodebuild -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" -collect-test-diagnostics never -only-testing:StashWalk/WalkTests/testTheChecks test-without-building > checks.log || failed=1
+          grep -aE "error:|TEST|Executed" checks.log | cut -c1-200 | sort -u | head
+          walk player dark-player 1 9
+          walk released dark-released 1 9
+          for at in player released; do echo "== $at"; grep -aE "^LOOK|error:|TEST|^NAMES" $at.log | cut -c1-160 | head -150; done
           sleep 8
           exit ${failed:-0}
 
