@@ -32,7 +32,7 @@ final class WalkTests: XCTestCase {
         let end = began.addingTimeInterval(60 * (environment["MINUTES"].flatMap(Double.init) ?? 38)), most = environment["SHOTS"].flatMap(Int.init) ?? .max
         let app = XCUIApplication()
         var isDark: Bool?, seen = 0, odd = 0, pictures: [(name: String, jpeg: Data)] = []
-        let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element).filter { environment["SCREENS"].map($0.name.contains) ?? true }
+        let all = try shots().enumerated().filter { $0.offset % 2 == half }.map(\.element).filter { shot in environment["SCREENS"].map { $0.isEmpty || shot.name.contains($0) } ?? true }
         let again = environment["AGAIN"].flatMap(Int.init) ?? 1
         for shot in Array(repeating: all.prefix(most), count: again).joined() {
             guard Date() < end else { break }
