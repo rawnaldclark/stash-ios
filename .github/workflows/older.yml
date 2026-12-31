@@ -6,7 +6,7 @@ concurrency: { group: older-tests, cancel-in-progress: true }
 jobs:
   older:
     name: iOS ${{ matrix.ios }}
-    strategy: { fail-fast: false, matrix: { ios: ['17'] } }
+    strategy: { fail-fast: false, matrix: { ios: ['17', '18'] } }
     runs-on: macos-15
     timeout-minutes: 90
     steps:
