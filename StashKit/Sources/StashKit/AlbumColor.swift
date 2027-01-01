@@ -9,6 +9,8 @@ public struct AlbumRoles: Equatable, Sendable {
     public let onAccent: ARGB
     /// Text in the song's colour, 4.5:1.
     public let ink: ARGB
+    /// How strong a tint of `accent` may be with the theme's text on it.
+    public let washAlpha: Double
     /// Now Playing's three background lights.
     public let dom, vib, mut: ARGB
 
@@ -92,7 +94,7 @@ public struct CoverPalette: Equatable, Sendable {
 
         func dress(accent start: HSL, ink inkStart: HSL) -> AlbumRoles? {
             guard let (accent, on) = ground.accent(from: start), let ink = ground.ink(from: inkStart, accent: accent) else { return nil }
-            return AlbumRoles(accent: accent, onAccent: on, ink: ink, dom: liftedDom, vib: vib, mut: liftedMut)
+            return AlbumRoles(accent: accent, onAccent: on, ink: ink, washAlpha: ground.wash(of: accent), dom: liftedDom, vib: vib, mut: liftedMut)
         }
         if kind == .cover {
             let ink = light ? textLight(on: liftedDom, saturation: 0.55) : textDark.hsl
@@ -102,7 +104,7 @@ public struct CoverPalette: Equatable, Sendable {
         let start = HSL(h: hue, s: grey, l: light ? 0.30 : 0.80)
         return dress(accent: start, ink: kind == .neutral && light ? textLight(on: liftedDom, saturation: grey) : start)
             ?? AlbumRoles(accent: ARGB(0xFF808080), onAccent: ARGB(0xFF121212), ink: light ? Palette.light.text : Palette.dark.text,
-                          dom: liftedDom, vib: vib, mut: liftedMut)
+                          washAlpha: ground.wash(of: ARGB(0xFF808080)), dom: liftedDom, vib: vib, mut: liftedMut)
     }
 
     /// Dark enough to hold 5:1 on the light theme's wash of `dom` (yellows need it).
@@ -166,7 +168,7 @@ private struct Ground {
         return nil
     }
 
-    private func wash(of accent: ARGB) -> Double {
+    func wash(of accent: ARGB) -> Double {
         var alpha = washAlpha
         while alpha > 0 {
             let holds = bases.allSatisfy { base in

@@ -16,6 +16,9 @@ final class AlbumColorTests: XCTestCase {
                         for base in [p.background, p.surface, raised] {
                             XCTAssertGreaterThanOrEqual(r.accent.contrast(with: base), 3, at)
                             XCTAssertGreaterThanOrEqual(r.ink.contrast(with: base), 4.5, at)
+                            let tinted = r.accent.over(base, alpha: r.washAlpha)
+                            XCTAssertGreaterThanOrEqual(p.text.contrast(with: tinted), 7, at)
+                            XCTAssertGreaterThanOrEqual(r.ink.contrast(with: tinted), 4.5, at)
                         }
                     }
                 }
