@@ -55,7 +55,16 @@ targets:
     sources: [Tests]
     dependencies: [{ target: Stash }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+  StashWalk:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Walk]
+    dependencies: [{ target: Stash }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
 schemes:
+  StashWalk:
+    build: { targets: { Stash: all, StashWalk: [test] } }
+    test: { targets: [StashWalk] }
   Stash:
     build: { targets: { Stash: all, StashTests: [test] } }
     test: { targets: [StashTests] }

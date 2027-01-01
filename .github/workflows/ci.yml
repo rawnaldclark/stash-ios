@@ -1,98 +1,45 @@
-# StashKit's tests run on Linux; the app is built and tried on a Mac.
+# Test only, never merged: Search's mood cards with the real YouTube Music, in a debug and a release build, on iOS 18 and the newest, light and dark.
 name: CI
-
 on:
-  push:
-  pull_request:
   workflow_dispatch:
-    inputs:
-      pictures:
-        description: Photograph the screens too (twenty minutes more)
-        type: boolean
-        default: true
-      only:
-        description: One class of tests, such as LyricsPageTests, instead of all
-        type: string
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+permissions: { contents: read }
+concurrency: { group: "ci-moods", cancel-in-progress: true }
 jobs:
-  kit:
-    name: StashKit tests
-    runs-on: ubuntu-24.04
-    container: swift:6.2
-    timeout-minutes: 15
+  moods:
+    name: iOS ${{ matrix.ios }}
+    strategy: { fail-fast: false, matrix: { ios: ['18', '26'], build: [Debug] } }
+    runs-on: macos-15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: apt-get update -qq && apt-get install -yqq libsqlite3-dev > /dev/null
-      - run: swift test --package-path StashKit
-
-  app:
-    name: iPhone app
-    needs: kit
-    # A branch push runs only the cheap tests; run the workflow by hand, or open a PR, to build the app.
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-    runs-on: macos-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 -m unittest discover -s scripts
       - run: brew install xcodegen
       - run: xcodegen generate
-      # Signed to run locally: the Keychain refuses an app with no signature at all.
-      - name: Build for the simulator, with the tests
-        id: build
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; xcrun simctl list runtimes available | grep iOS
+      - name: Build
         run: |
           set -o pipefail
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|warning: .*\.swift|\.swift:.*warning:|BUILD|\*\*' | sort -u | tail -80
-      - name: Tests in the simulator
-        env:
-          ONLY: ${{ inputs.only }}
+          xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration ${{ matrix.build }} -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- build-for-testing | grep -E 'error:|\*\*' | sort -u
+      - name: Walk
         run: |
-          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Debug -destination "id=$PHONE" -derivedDataPath build \
-            ARCHS=arm64 CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics never ${ONLY:+"-only-testing:StashTests/$ONLY"} test-without-building > tests.log || failed=1
-          grep -E "error:|Executed|TEST|crash" tests.log | grep -v ProcessSuspension | tail -60
-          exit ${failed:-0}
-      - name: Screenshots
-        if: always() && steps.build.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.pictures)
-        run: bash scripts/screenshots.sh build/Build/Products/Debug-iphonesimulator/Stash.app shots
+          mkdir -p shots
+          for v in ${{ matrix.ios }}; do
+            R=$(xcrun simctl list runtimes available | grep -oE "com\.apple\.CoreSimulator\.SimRuntime\.iOS-$v-[0-9-]*" | sort -V | tail -1)
+            PHONE=$(xcrun simctl create "mood $v" com.apple.CoreSimulator.SimDeviceType.iPhone-13-Pro "$R") || PHONE=$(xcrun simctl create "mood $v" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$R")
+            xcrun simctl bootstatus "$PHONE" -b > /dev/null; xcrun simctl ui "$PHONE" appearance light
+            xcrun simctl io "$PHONE" recordVideo --codec h264 --force "shots/$v.mp4" & REC=$!
+            xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration ${{ matrix.build }} -destination "id=$PHONE" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- \
+              -parallel-testing-enabled NO -collect-test-diagnostics never -only-testing:StashWalk/ModeWalk test-without-building > "shots/$v.log" 2>&1 || true
+            kill -INT $REC; wait $REC || true; grep -E "error:|Executed" "shots/$v.log" | tail -3
+            shot() { xcrun simctl launch --terminate-running-process "$PHONE" app.stashfm.ios -everything YES -accounts YES -connected YES -pretend YES -onlineExplained YES "${@:2}" > /dev/null; sleep 6; xcrun simctl io "$PHONE" screenshot "shots/$v-$1.png" 2> /dev/null; }
+            xcrun simctl install "$PHONE" build/Build/Products/${{ matrix.build }}-iphonesimulator/Stash.app
+            for look in dark light; do
+              xcrun simctl ui "$PHONE" appearance $look
+              shot $look-offline -tab home -online NO; shot $look-online -tab home -online YES; shot $look-choice-online -tab home -online YES -sheet mode; shot $look-choice-offline -tab home -online NO -sheet mode
+              shot $look-sync -tab sync -online NO; shot $look-album -tab search -search 'marlow vane' -album YES -online NO
+            done
+            xcrun simctl shutdown "$PHONE"
+          done
       - uses: actions/upload-artifact@v4
-        if: always() && steps.build.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.pictures)
-        with:
-          name: screenshots
-          path: shots
-          if-no-files-found: error
-      - name: Build for a phone (unsigned, for sideloading tools that sign it)
-        if: github.ref == 'refs/heads/main'
-        env:
-          # Without these the app downloads from YouTube alone.
-          CONFIG_URL: ${{ secrets.STASH_CONFIG_URL }}
-          CONFIG_KEY: ${{ secrets.STASH_CONFIG_KEY }}
-          # Without these it makes no mixes of its own.
-          LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-          LASTFM_SERVER: ${{ secrets.LASTFM_PROXY_URL }}
-        run: |
-          set -o pipefail
-          xcodebuild -project Stash.xcodeproj -scheme Stash -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            "STASH_CONFIG_URL=$CONFIG_URL" "STASH_CONFIG_KEY=$CONFIG_KEY" \
-            "LASTFM_API_KEY=$LASTFM_KEY" "LASTFM_API_SECRET=$LASTFM_SECRET" "LASTFM_PROXY_URL=$LASTFM_SERVER" "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" build | tail -40
-          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Stash.app Payload/ && zip -qry Stash-unsigned.ipa Payload
-          # Finds the lines of the source behind a crash report of this build.
-          (cd build/Build/Products/Release-iphoneos && zip -qry "$GITHUB_WORKSPACE/Stash.dSYM.zip" Stash.app.dSYM)
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
-        with:
-          name: stash-unsigned-ipa
-          path: |
-            Stash-unsigned.ipa
-            Stash.dSYM.zip
-          if-no-files-found: error
+        if: always()
+        with: { name: "mark-${{ matrix.ios }}", path: shots }
