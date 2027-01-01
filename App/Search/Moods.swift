@@ -13,7 +13,7 @@ final class Moods {
     @ObservationIgnored let book: MoodBook?
     @ObservationIgnored private let streams: Streams
     @ObservationIgnored private let defaults: UserDefaults
-    /// The tiles whose covers have been asked for since Search was opened.
+    /// The tiles whose covers have been read, or couldn't be, since Search was opened.
     @ObservationIgnored private var asked: Set<String> = []
 
     init(book: MoodBook?, streams: Streams, defaults: UserDefaults = .standard) {
@@ -48,8 +48,12 @@ final class Moods {
     /// reads none.
     func show(_ tile: MoodTile) async {
         try? await Task.sleep(for: .milliseconds(250))
-        guard let book, !Task.isCancelled, streams.hasNetwork, !streams.isSaving, asked.insert(tile.params).inserted else { return }
-        if let found = await book.covers(of: tile) { if covers[tile.params] != found { covers[tile.params] = found } } else if Task.isCancelled { asked.remove(tile.params) }
+        guard let book, !Task.isCancelled, streams.hasNetwork, !streams.isSaving, !asked.contains(tile.params) else { return }
+        let found = await book.covers(of: tile)
+        // It left the screen before its turn: it asks again when it is back.
+        if found == nil, Task.isCancelled { return }
+        asked.insert(tile.params)
+        if let found, covers[tile.params] != found { covers[tile.params] = found }
     }
 
     /// Its page. The covers that came with it go on the tile.
@@ -81,14 +85,25 @@ struct MoodGrid: View {
         if !tiles.isEmpty {
             Text(title).stashFont(.title).accessibilityAddTraits(.isHeader).padding(.top, 14).padding(.bottom, 10)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                ForEach(tiles) { tile in
-                    Button { open(tile) } label: { MoodCard(tile: tile, covers: moods.covers[tile.params] ?? []) }
-                        .buttonStyle(Pressed())
-                        .task { await moods.show(tile) }
-                }
+                ForEach(tiles) { MoodButton(tile: $0, open: open) }
             }
             .padding(.bottom, 10)
         }
+    }
+}
+
+/// A tile to tap. Its covers are asked for while it can be seen: iOS may build every tile of both grids at once, also those far below.
+private struct MoodButton: View {
+    let tile: MoodTile
+    let open: (MoodTile) -> Void
+    @Environment(Moods.self) private var moods
+    @State private var isSeen = false
+
+    var body: some View {
+        Button { open(tile) } label: { MoodCard(tile: tile, covers: moods.covers[tile.params] ?? []) }
+            .buttonStyle(Pressed())
+            .onGeometryChange(for: Bool.self) { g in g.bounds(of: .scrollView).map { $0.intersects(CGRect(origin: .zero, size: g.size)) } ?? true } action: { isSeen = $0 }
+            .task(id: isSeen) { if isSeen { await moods.show(tile) } }
     }
 }
 

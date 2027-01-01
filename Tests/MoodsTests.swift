@@ -1,4 +1,5 @@
 import StashKit
+import SwiftUI
 import XCTest
 @testable import Stash
 
@@ -62,6 +63,59 @@ final class MoodsTests: XCTestCase {
         XCTAssertEqual(moods.covers, ["chill": ["https://example.com/a"]])
         let pages = await asked.pages
         XCTAssertEqual(pages, ["Chill"])
+    }
+
+    /// What left the cards blank on a phone: the genres further down were asked for before the moods on the screen.
+    func testTheTilesOnTheScreenGetTheirCoversAndThoseFarBelowAreNotAskedFor() async throws {
+        streams.isOnline = true
+        func tiles(_ name: String, _ count: Int) -> [MoodTile] { (1...count).map { MoodTile(title: "\(name) \($0)", params: "\(name)\($0)") } }
+        let grids = MoodGrids(moods: tiles("Mood", 12), genres: tiles("Genre", 27)), asked = asked
+        let moods = Moods(book: MoodBook(folder: folder, grids: { grids }, page: { tile in
+            await asked.page(tile.title)
+            try await Task.sleep(for: .milliseconds(60))
+            return MoodPage(title: tile.title, shelves: [MoodShelf(title: "Playlists", cards: [FoundAlbum(id: "VLa", title: "A", artist: "", cover: "https://example.invalid/\(tile.params)")])])
+        }), streams: streams, defaults: defaults)
+        await moods.look()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first), window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: MoodGrid { _ in }.environment(moods))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for _ in 0..<200 where !grids.moods.allSatisfy({ moods.covers[$0.params] != nil }) { try await Task.sleep(for: .milliseconds(50)) }
+        // As long again, for those that have no business to come.
+        try await Task.sleep(for: .seconds(2))
+        let pages = await asked.pages
+        XCTAssertTrue(Set(grids.moods.map(\.title)).isSubset(of: pages.prefix(14)), "the moods come first: \(pages)")
+        XCTAssertFalse(pages.contains("Genre 27"), "nobody has scrolled there: \(pages)")
+        XCTAssertEqual(Set(pages).count, pages.count, "each once")
+    }
+
+    private actor Gate {
+        private(set) var isOpen = false
+        func open() { isOpen = true }
+    }
+
+    /// Away and back while it waits behind two others: the tile isn't forgotten.
+    func testATileThatComesBackBeforeItsTurnStillGetsItsCovers() async throws {
+        streams.isOnline = true
+        let gate = Gate(), asked = asked, sad = MoodTile(title: "Sad", params: "sad"), grids = MoodGrids(moods: [sad], genres: [rock, chill])
+        let moods = Moods(book: MoodBook(folder: folder, grids: { grids }, page: { tile in
+            await asked.page(tile.title)
+            while await !gate.isOpen { try await Task.sleep(for: .milliseconds(5)) }
+            return MoodPage(title: tile.title, shelves: [MoodShelf(title: "Playlists", cards: [FoundAlbum(id: "VLa", title: "A", artist: "", cover: "https://example.com/a")])])
+        }), streams: streams, defaults: defaults)
+        await moods.look()
+        let others = [Task { await moods.show(rock) }, Task { await moods.show(chill) }]
+        for _ in 0..<200 { if await asked.pages.count == 2 { break }; try await Task.sleep(for: .milliseconds(20)) }
+        let gone = Task { await moods.show(sad) }
+        try await Task.sleep(for: .milliseconds(600))
+        gone.cancel()
+        let back = Task { await moods.show(sad) }
+        try await Task.sleep(for: .milliseconds(600))
+        await gate.open()
+        for task in others + [gone, back] { await task.value }
+        XCTAssertEqual(moods.covers["sad"], ["https://example.com/a"])
+        let pages = await asked.pages
+        XCTAssertEqual(pages.filter { $0 == "Sad" }.count, 1)
     }
 
     func testWithDataSaverMobileDataReadsNoCoversButOpensATile() async throws {
