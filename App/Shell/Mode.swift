@@ -82,7 +82,7 @@ private struct ModeSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 ModeIcon(isOffline: !isOnline, tint: ink.opacity(lit ? 1 : 0.6)).padding(.bottom, 10)
-                Text(name).font(.custom("Inter-SemiBold", size: 16, relativeTo: .body)).foregroundStyle(ink.opacity(lit ? 1 : 0.8))
+                Text(name).stashFont(.titleSmall).foregroundStyle(ink.opacity(lit ? 1 : 0.8))
                 Text(caption).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
