@@ -196,7 +196,7 @@ public actor MoodBook {
     private var pages: [(params: String, at: Date, page: MoodPage)] = []
     private var reading: [String: Task<MoodPage, any Error>] = [:]
     private var busy = 0
-    private var line: [CheckedContinuation<Void, Never>] = []
+    private var line: [(place: Int, go: CheckedContinuation<Void, Never>)] = []
 
     public init(folder: URL, now: @escaping @Sendable () -> Date = { Date() }, grids: @escaping @Sendable () async throws -> MoodGrids,
                 page: @escaping @Sendable (MoodTile) async throws -> MoodPage) {
@@ -269,12 +269,15 @@ public actor MoodBook {
 
     private func fresh(_ tile: MoodTile) -> [String]? { covers()[tile.params].flatMap { (0..<Self.coverDays).contains(today - $0.day) ? $0.urls : nil } }
 
+    /// Where a tile is on the page, from the top.
+    private func place(of tile: MoodTile) -> Int { let grids = grids().grids; return (grids.moods + grids.genres).firstIndex { $0.params == tile.params } ?? .max }
+
     /// A tile's two covers: the kept ones while they are under a week old, and otherwise from its page. Nil when none were read. A
-    /// tile that has left the screen before its turn has come, and whose task is cancelled, costs nothing.
+    /// tile that has left the screen before its turn has come, and whose task is cancelled, costs nothing. Of those that wait, the one nearest the top is next.
     public func covers(of tile: MoodTile) async -> [String]? {
         if let known = fresh(tile) { return known }
-        if busy < 2 { busy += 1 } else { await withCheckedContinuation { line.append($0) } }
-        defer { if line.isEmpty { busy -= 1 } else { line.removeFirst().resume() } }
+        if busy < 2 { busy += 1 } else { let place = place(of: tile); await withCheckedContinuation { line.append((place, $0)) } }
+        defer { if let next = line.indices.min(by: { line[$0].place < line[$1].place }) { line.remove(at: next).go.resume() } else { busy -= 1 } }
         if let known = fresh(tile) { return known }
         guard !Task.isCancelled, (try? await page(of: tile)) != nil else { return nil }
         return covers()[tile.params]?.urls
