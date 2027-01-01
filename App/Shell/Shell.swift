@@ -30,7 +30,7 @@ struct Shell: View {
         ZStack(alignment: .bottom) {
             Color(palette.background).ignoresSafeArea()
             ForEach(StashTab.allCases) { t in
-                if opened.contains(t) || t == tab {
+                if opened.contains(t) || t == tab || MoodTry.has("=built") {
                     NavigationStack { TabRoot(tab: t, isInFront: t == tab && !playerOpen, openTab: { tab = $0 }) }
                         .modifier(ShowsTab(isShown: t == tab))
                         .allowsHitTesting(t == tab)

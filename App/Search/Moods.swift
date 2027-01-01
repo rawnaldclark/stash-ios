@@ -70,23 +70,22 @@ struct MoodGrid: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                section("Moods \(MoodTry.how) \(moods.covers.count)", moods.grids.moods)
+                section("Moods \(MoodTry.how) covers \(moods.covers.count) of these \(moods.grids.moods.filter { moods.covers[$0.params] != nil }.count)", moods.grids.moods)
                 section("Genres", moods.grids.genres)
             }
             .padding(.horizontal, 20)
         }
         .clearsChrome()
+        .task { if MoodTry.has("=notask") { for t in moods.grids.moods { await moods.show(t) } } }
     }
 
-    @ViewBuilder private func card(_ tile: MoodTile) -> some View {
-        let covers = moods.covers[tile.params] ?? []
-        if MoodTry.has("style") {
-            Button { open(tile) } label: { MoodCard(tile: tile, covers: covers) }.buttonStyle(.plain).task { await moods.show(tile) }
-        } else if MoodTry.has("id") {
-            Button { open(tile) } label: { MoodCard(tile: tile, covers: covers).id(covers.count) }.buttonStyle(Pressed()).task { await moods.show(tile) }
-        } else {
-            Button { open(tile) } label: { MoodCard(tile: tile, covers: covers) }.buttonStyle(Pressed()).task { await moods.show(tile) }
-        }
+    @ViewBuilder private func card(_ tile: MoodTile, _ known: [String: [String]]?) -> some View {
+        let covers = (known ?? moods.covers)[tile.params] ?? []
+        if MoodTry.has("=env") { MoodEnvCard(tile: tile, open: open) }
+        else if MoodTry.has("=nobutton") { MoodCard(tile: tile, covers: covers).task { await moods.show(tile) } }
+        else if MoodTry.has("=bare") { Text("\(tile.title) \(covers.count)").frame(height: 76).task { await moods.show(tile) } }
+        else if MoodTry.has("=notask") { Button { open(tile) } label: { MoodCard(tile: tile, covers: covers) }.buttonStyle(Pressed()) }
+        else { Button { open(tile) } label: { MoodCard(tile: tile, covers: covers) }.buttonStyle(Pressed()).task { await moods.show(tile) } }
     }
 
     @ViewBuilder private func section(_ title: String, _ tiles: [MoodTile]) -> some View {
@@ -94,13 +93,23 @@ struct MoodGrid: View {
             Text(title).stashFont(.title).accessibilityAddTraits(.isHeader).padding(.top, 14).padding(.bottom, 10)
             Group { if MoodTry.has("grid") {
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                    ForEach(Array(stride(from: 0, to: tiles.count - 1, by: 2)), id: \.self) { n in GridRow { card(tiles[n]); card(tiles[n + 1]) } }
+                    ForEach(Array(stride(from: 0, to: tiles.count - 1, by: 2)), id: \.self) { n in GridRow { card(tiles[n], nil); card(tiles[n + 1], nil) } }
                 }
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) { ForEach(tiles) { card($0) } }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) { let known = MoodTry.has("=before") ? moods.covers : nil; ForEach(tiles) { card($0, known) } }
             } }
             .padding(.bottom, 10)
         }
+    }
+}
+
+/// Test only: a card that looks its covers up by itself.
+private struct MoodEnvCard: View {
+    let tile: MoodTile
+    let open: (MoodTile) -> Void
+    @Environment(Moods.self) private var moods
+    var body: some View {
+        Button { open(tile) } label: { MoodCard(tile: tile, covers: moods.covers[tile.params] ?? []) }.buttonStyle(Pressed()).task { await moods.show(tile) }
     }
 }
 
@@ -143,7 +152,7 @@ struct MoodCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tile.title)
+        .accessibilityLabel("\(tile.title) \(covers.count)")
         .accessibilityAddTraits(.isButton)
     }
 

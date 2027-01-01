@@ -30,14 +30,14 @@ jobs:
             (n=0; while true; do n=$((n+1)); xcrun simctl io "$PHONE" screenshot --type=jpeg "shots/$v-$(printf %03d $n).jpg" 2> /dev/null; sleep 1.5; done) & LOOP=$!
             # Nobody at the controls: the app changes to Search by itself.
             APP=build/Build/Products/${{ matrix.build }}-iphonesimulator/Stash.app; xcrun simctl install "$PHONE" "$APP"
-            for how in selfplain selfanim; do
+            for how in; do
               xcrun simctl launch --terminate-running-process "$PHONE" app.stashfm.ios -moodTry $how -moodFresh YES -online YES -thenTab search > /dev/null; sleep 13
             done
             xcrun simctl ui "$PHONE" appearance light; xcrun simctl terminate "$PHONE" app.stashfm.ios
             xcodebuild -project Stash.xcodeproj -scheme StashWalk -configuration ${{ matrix.build }} -destination "id=$PHONE" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- \
               -parallel-testing-enabled NO -collect-test-diagnostics never test-without-building > "shots/$v.log" 2>&1 || true
-            kill $LOOP; grep -E "WALK|error:|Executed" "shots/$v.log" | tail -20; xcrun simctl shutdown "$PHONE"
+            kill $LOOP; grep -E "^SAID|error:|Executed" "shots/$v.log" | tail -20; xcrun simctl shutdown "$PHONE"
           done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "fade-${{ matrix.ios }}", path: shots }
+        with: { name: "said-${{ matrix.ios }}", path: shots }

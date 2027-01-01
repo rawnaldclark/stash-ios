@@ -13,7 +13,7 @@ struct TabBar: View {
         HStack(spacing: 8) {
             ForEach(StashTab.allCases) { tab in
                 Button {
-                    if MoodTry.has("noanim") || MoodTry.has("scoped") { selection = tab } else { withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.18)) { selection = tab } }
+                    if MoodTry.has("=later") { Task { try? await Task.sleep(for: .milliseconds(300)); selection = tab } } else { withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.18)) { selection = tab } }
                 } label: {
                     item(tab, selected: tab == selection)
                 }
