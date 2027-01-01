@@ -32,7 +32,7 @@ struct Shell: View {
             ForEach(StashTab.allCases) { t in
                 if opened.contains(t) || t == tab {
                     NavigationStack { TabRoot(tab: t, isInFront: t == tab && !playerOpen, openTab: { tab = $0 }) }
-                        .opacity(t == tab ? 1 : 0)
+                        .modifier(ShowsTab(isShown: t == tab))
                         .allowsHitTesting(t == tab)
                         .accessibilityHidden(t != tab)
                         .environment(\.tab, t)
@@ -61,7 +61,7 @@ struct Shell: View {
             if playerOpen, let message = library.message { Notice(message: message, undo: library.undo(of: message)) { library.message = nil }.zIndex(2) }
         }
         .animation(.spring(duration: 0.35, bounce: 0), value: playerOpen)
-        .task { if let then = UserDefaults.standard.string(forKey: "thenTab").flatMap(StashTab.init) { try? await Task.sleep(for: .seconds(3)); tab = then } }
+        .task { if let then = UserDefaults.standard.string(forKey: "thenTab").flatMap(StashTab.init) { try? await Task.sleep(for: .seconds(3)); if MoodTry.has("selfanim") { withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.18)) { tab = then } } else { tab = then } } }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: tab, initial: true) { _, new in opened.insert(new); pages.tab = new }
         .onChange(of: playerOpen, initial: true) { _, now in pages.isPlayerOpen = now }
@@ -220,6 +220,16 @@ struct Notice: View {
                 try? await Task.sleep(for: .seconds(undo == nil ? 4 : 10))
                 if !Task.isCancelled { dismiss() }
             }
+    }
+}
+
+/// Test only.
+private struct ShowsTab: ViewModifier {
+    let isShown: Bool
+    func body(content: Content) -> some View {
+        if MoodTry.has("scoped") { content.animation(.timingCurve(0.2, 0, 0, 1, duration: 0.18)) { $0.opacity(isShown ? 1 : 0) } }
+        else if MoodTry.has("still") { content.opacity(isShown ? 1 : 0).transition(.identity) }
+        else { content.opacity(isShown ? 1 : 0) }
     }
 }
 
