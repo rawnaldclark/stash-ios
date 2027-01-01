@@ -15,6 +15,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.2.0",
+          "buildVersion": "812",
+          "date": "2027-01-01",
+          "localizedDescription": "The first full version. Songs stream now, and there are playlists of your own, radio, lyrics, an equalizer, crossfade, a sleep timer, Daily Discover, Share mix, Community and sessions. Install it over the beta with the same Apple ID and your music stays.",
+          "downloadURL": "https://github.com/rawnaldclark/stash-ios/releases/download/v0.2.0/Stash-iPhone-0.2.0.ipa",
+          "size": 12151385,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.1.0",
           "buildVersion": "130",
           "date": "2026-12-24",
@@ -26,7 +35,9 @@
       ],
       "appPermissions": {
         "entitlements": [],
-        "privacy": {}
+        "privacy": {
+          "NSPhotoLibraryAddUsageDescription": "Stash saves a picture of your recap when you ask it to."
+        }
       }
     }
   ]
