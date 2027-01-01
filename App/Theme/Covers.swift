@@ -143,6 +143,8 @@ struct AlbumLook: Equatable {
     var accent: Color { Color(roles.accent) }
     var onAccent: Color { Color(roles.onAccent) }
     var ink: Color { Color(roles.ink) }
+    /// The accent as a tint behind text.
+    var wash: Color { accent.opacity(roles.washAlpha) }
 }
 
 private struct AlbumLookKey: EnvironmentKey { static let defaultValue = AlbumLook() }

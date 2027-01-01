@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Android's StreamingModeChip: a quiet globe while Online; Offline, the mode that hides songs, says so. A tap opens the choice.
+/// Android's StreamingModeChip: a quiet globe while Online. Offline, the mode that hides songs, says so: the globe fills into a disc and the word slides out
+/// beside it. A tap opens the choice.
 struct ModeChip: View {
     @Environment(Streams.self) private var streams
     @Environment(\.palette) private var palette
@@ -13,22 +14,22 @@ struct ModeChip: View {
     var body: some View {
         let isOnline = streams.isOnline
         Button { isOpen = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: isOnline ? "globe" : "arrow.down.circle.fill")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Color(isOnline ? palette.textSecondary : palette.text))
+            HStack(spacing: 0) {
+                ModeGlyph(isOffline: !isOnline, tint: Color(palette.textSecondary), disc: Color(palette.text), ink: Color(palette.background))
                 if !isOnline {
-                    Text("Offline").font(.custom("Inter-SemiBold", size: 14, relativeTo: .body)).foregroundStyle(Color(palette.text)).padding(.trailing, 6)
+                    Text("Offline").font(.custom("Inter-SemiBold", size: 14, relativeTo: .body)).foregroundStyle(Color(palette.text))
+                        .lineLimit(1).fixedSize().padding(.leading, 8).padding(.trailing, 6).transition(.opacity)
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 36)
-            .background(isOnline ? Color.clear : album.accent.opacity(0.16), in: Capsule())
+            .frame(minHeight: isOnline ? 40 : 36)
+            .background(album.wash.opacity(isOnline ? 0 : 1))
+            .clipShape(Capsule())
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(Pressed())
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isOnline)
+        .animation(reduceMotion ? nil : ModeGlyph.move(ModeGlyph.long), value: isOnline)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isOnline ? "Online. Songs that aren't downloaded stream" : "Offline. Only downloaded songs play")
         .accessibilityHint("Change mode")
@@ -59,8 +60,8 @@ private struct ModeSheet: View {
         VStack(spacing: 16) {
             Text("Online or offline").stashFont(.titleSmall).accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
-                tile("globe", "Online", "Streams and plays downloads", true)
-                tile("arrow.down.circle", "Offline", "Downloads only", false)
+                tile("Online", "Streams and plays downloads", true)
+                tile("Offline", "Downloads only", false)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -73,14 +74,14 @@ private struct ModeSheet: View {
         .presentationBackground(Color(palette.elevated))
     }
 
-    private func tile(_ icon: String, _ name: String, _ caption: String, _ isOnline: Bool) -> some View {
+    private func tile(_ name: String, _ caption: String, _ isOnline: Bool) -> some View {
         let lit = streams.isOnline == isOnline, ink = Color(palette.text)
         return Button {
             streams.isOnline = isOnline
             dismiss()
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Image(systemName: icon).font(.system(size: 24)).foregroundStyle(ink.opacity(lit ? 1 : 0.6)).padding(.bottom, 10)
+                ModeIcon(isOffline: !isOnline, tint: ink.opacity(lit ? 1 : 0.6)).padding(.bottom, 10)
                 Text(name).font(.custom("Inter-SemiBold", size: 16, relativeTo: .body)).foregroundStyle(ink.opacity(lit ? 1 : 0.8))
                 Text(caption).stashFont(.body).foregroundStyle(Color(palette.textSecondary)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -90,7 +91,7 @@ private struct ModeSheet: View {
             .background(ink.opacity(lit ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 16))
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(ink.opacity(lit ? 1 : 0.07), lineWidth: lit ? 1.5 : 1) }
             .overlay(alignment: .topTrailing) {
-                if lit { Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(ink).padding(12) }
+                if lit { ModeTick(disc: ink, ink: Color(palette.background)).padding(12) }
             }
             .contentShape(Rectangle())
         }
