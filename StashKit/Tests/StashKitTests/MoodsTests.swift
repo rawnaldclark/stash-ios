@@ -254,6 +254,25 @@ final class MoodsTests: XCTestCase {
         XCTAssertFalse(world.opened.contains("Pop"))
     }
 
+    /// iOS starts the tiles in any order, the last ones of the page first too.
+    func testOfTheTilesThatWaitTheOneNearestTheTopIsNext() async {
+        let world = World(), book = world.book(), jazz = MoodTile(title: "Jazz", params: "jazz"), folk = MoodTile(title: "Folk", params: "folk")
+        world.grids = MoodGrids(moods: [chill, pop], genres: [rock, jazz, folk])
+        _ = await book.current()
+        world.shelves = [shelf("a", "b")]
+        world.hold(true)
+        var reads: [Task<[String]?, Never>] = []
+        for tile in [folk, jazz, rock, pop, chill] {
+            reads.append(Task { await book.covers(of: tile) })
+            while reads.count <= 2, world.lock.withLock({ world.together }) < reads.count { await Task.yield() }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        world.hold(false)
+        for read in reads { _ = await read.value }
+        XCTAssertEqual(Array(world.opened.prefix(3)), ["Folk", "Jazz", "Chill"])
+        XCTAssertEqual(Set(world.opened.suffix(2)), ["Pop", "Rock"])
+    }
+
     func testATileOpenedWhileItsCoversAreReadTakesThatPage() async throws {
         let world = World(), book = world.book()
         world.shelves = [shelf("a", "b")]
